@@ -1,0 +1,6 @@
+{
+  "files": ["apps/vue3-web/index.html", "apps/react-web/index.html"],
+  "insertBefore": "</body>",
+  "commentSyntax": "html",
+  "cspChecked": true
+}

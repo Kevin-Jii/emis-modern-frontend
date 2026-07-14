@@ -1,0 +1,9 @@
+{
+  "extends": "./packages/config/tsconfig.base.json",
+  "files": [],
+  "references": [
+    { "path": "./apps/vue3-web" },
+    { "path": "./packages/ui-wc" },
+    { "path": "./packages/ui-vue" }
+  ]
+}

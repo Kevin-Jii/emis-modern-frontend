@@ -1,0 +1,38 @@
+{
+  "code": 200,
+  "data": {
+    "menuDTO": {
+      "buttonList": [],
+      "menuList": [
+        {
+          "path": "/room-observation",
+          "name": "RoomObservation",
+          "meta": {"title": "诊室管理", "icon": "RM"},
+          "children": [
+            {"path": "/patient-list", "name": "PatientList", "meta": {"title": "患者列表", "icon": "PL"}},
+            {"path": "/patient-card", "name": "PatientCard", "meta": {"title": "床位卡片", "icon": "PC"}}
+          ]
+        },
+        {
+          "path": "/registration",
+          "name": "Registration",
+          "meta": {"title": "分诊登记", "icon": "TR"},
+          "children": [
+            {"path": "/general-patients", "name": "GeneralPatients", "meta": {"title": "普通患者登记", "icon": "GP"}},
+            {"path": "/fever-patients", "name": "FeverPatients", "meta": {"title": "发热患者登记", "icon": "FP"}}
+          ]
+        },
+        {
+          "path": "/basic-manage",
+          "name": "BasicManage",
+          "meta": {"title": "基础管理", "icon": "BM"},
+          "children": [
+            {"path": "/medical-items", "name": "MedicalItems", "meta": {"title": "医疗项目", "icon": "MI"}},
+            {"path": "/system-templates", "name": "SystemTemplates", "meta": {"title": "系统模板", "icon": "ST"}}
+          ]
+        },
+        {"path": "/statistics", "name": "Statistics", "meta": {"title": "统计查询", "icon": "ST"}}
+      ]
+    }
+  }
+}
