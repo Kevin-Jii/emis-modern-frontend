@@ -10,8 +10,13 @@ import type {
 } from '@emis/ui-wc';
 import '@emis/ui-wc';
 
+type AdminUserLoadedDetail = {
+  user: Record<string, unknown>;
+};
+
 const props = withDefaults(defineProps<{
   menuUrl?: string;
+  userInfoUrl?: string;
   systemId?: string;
   systemName?: string;
   userName?: string;
@@ -19,10 +24,11 @@ const props = withDefaults(defineProps<{
   hospitalName?: string;
   requestParams?: AdminMenuRequestParams;
 }>(), {
-  menuUrl: '/emis/sso/getSsoSystemByEmpidAndSystemidDtoWbXt.json',
+  menuUrl: '',
+  userInfoUrl: '/api/v1/auth/me',
   systemId: '',
-  systemName: '急诊管理系统',
-  userName: '当前用户',
+  systemName: '',
+  userName: '',
   departmentName: '',
   hospitalName: '',
   requestParams: () => ({})
@@ -32,6 +38,8 @@ const emit = defineEmits<{
   menuSelected: [detail: {path: string; menu?: AdminMenu}];
   menusLoaded: [detail: AdminMenusLoadedDetail];
   menusError: [detail: {message: string}];
+  userLoaded: [detail: AdminUserLoadedDetail];
+  userError: [detail: {message: string}];
 }>();
 
 type AdminShellElement = HTMLElement & {
@@ -112,6 +120,8 @@ const handleMenusError = (event: Event) => {
   errorMessage.value = (event as CustomEvent<{message: string}>).detail.message;
   emit('menusError', {message: errorMessage.value});
 };
+const handleUserLoaded = (event: Event) => emit('userLoaded', (event as CustomEvent<AdminUserLoadedDetail>).detail);
+const handleUserError = (event: Event) => emit('userError', (event as CustomEvent<{message: string}>).detail);
 const handleSidebarToggled = (event: Event) => {
   collapsed.value = (event as CustomEvent<AdminSidebarToggledDetail>).detail.collapsed;
 };
@@ -134,6 +144,8 @@ onMounted(() => {
   element.value?.addEventListener('emis-menu-selected', handleMenuSelected);
   element.value?.addEventListener('emis-menus-loaded', handleMenusLoaded);
   element.value?.addEventListener('emis-menus-error', handleMenusError);
+  element.value?.addEventListener('emis-user-loaded', handleUserLoaded);
+  element.value?.addEventListener('emis-user-error', handleUserError);
   element.value?.addEventListener('emis-sidebar-toggled', handleSidebarToggled);
   setRequestParams(props.requestParams);
 });
@@ -144,6 +156,8 @@ onBeforeUnmount(() => {
   element.value?.removeEventListener('emis-menu-selected', handleMenuSelected);
   element.value?.removeEventListener('emis-menus-loaded', handleMenusLoaded);
   element.value?.removeEventListener('emis-menus-error', handleMenusError);
+  element.value?.removeEventListener('emis-user-loaded', handleUserLoaded);
+  element.value?.removeEventListener('emis-user-error', handleUserError);
   element.value?.removeEventListener('emis-sidebar-toggled', handleSidebarToggled);
 });
 </script>
@@ -152,6 +166,7 @@ onBeforeUnmount(() => {
   <emis-admin-shell
     ref="element"
     :menu-url="props.menuUrl"
+    :user-info-url="props.userInfoUrl"
     :system-id="props.systemId"
     :system-name="props.systemName"
     :user-name="props.userName"
