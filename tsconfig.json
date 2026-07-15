@@ -3,6 +3,7 @@
   "files": [],
   "references": [
     { "path": "./apps/vue3-web" },
+    { "path": "./packages/shared-store" },
     { "path": "./packages/ui-wc" },
     { "path": "./packages/ui-vue" }
   ]

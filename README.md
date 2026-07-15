@@ -20,11 +20,15 @@ pnpm typecheck
 
 Vue 应用运行在 `8706` 端口。
 
+编码规范见 [CODING_STANDARDS.md](CODING_STANDARDS.md)。它以旧版 Vue 2 项目的实际代码风格为基础，同时规定 Vue 3、Lit、动态菜单、院区变体和清晰注释的迁移边界。
+
 路由 SQL 生成器位于业务项目的 `tools/` 目录中，因为它需要读取业务项目的 `src/views` 目录树。它不属于当前前端项目的运行时和构建依赖图。
 
 ## 建设原则
 
 共享壳层行为、权限数据请求和跨边界事件应优先在 `packages/ui-wc` 中实现。Vue 包只保留轻量适配逻辑，左侧导航使用 Element Plus 的 `el-menu`、`el-sub-menu` 和 `el-menu-item` 渲染请求得到的菜单树。应用状态、路由和页面组合逻辑放在 `apps/vue3-web` 中。
+
+legacy `src/components` 的公共控件迁移清单见 [`COMPONENT-MIGRATION.md`](./COMPONENT-MIGRATION.md)。已迁移控件的 Lit Web Component 是唯一实现，Vue 3 适配器不重复实现业务逻辑。
 
 ## 后台管理示例
 
@@ -46,6 +50,21 @@ const requestParams = {
 
 Vue 适配器会将该对象转发给 Lit 元素，但不负责接口请求或路由转换。`access_token` 只保存在当前标签页的 `sessionStorage`，不会写入用户资料缓存。
 
+## 后台壳层插槽与路由白名单
+
+`AdminShell` 不生成业务页面模板。宿主通过 `brand` 插槽提供左上角系统名称，通过 `content` 插槽提供真实页面：
+
+```vue
+<AdminShell>
+  <template #brand>急诊管理中心</template>
+  <template #content>
+    <RouterView />
+  </template>
+</AdminShell>
+```
+
+业务页面路径统一登记在 `apps/vue3-web/src/router/route-whitelist.ts`。未登记的菜单路径显示“缺少路由配置”404 页面；已登记但组件为 `null` 的路径显示“空空如也”状态页。两种状态页使用医疗主题图片，不再显示业务模板占位内容。
+
 ## 用户身份初始化
 
 页面进入时，`emis-admin-shell` 请求 `GET /api/v1/auth/me`，开发环境由 Vite 代理到 `http://127.0.0.1:8921/api/v1/auth/me`，并携带 `credentials: include`。如果宿主传入 `requestParams.access_token`，请求同时使用 Bearer Token。菜单请求使用 `GET /api/v1/projects/{projectId}/session`，从 `data.menus` 组装权限树。响应兼容新接口的 `data` 结构和 RuoYi 兼容接口的 `user` 结构，壳层会统一读取 `userName`、`empName`、`deptName` 和 `hospitalName` 并显示到顶部。
@@ -53,6 +72,31 @@ Vue 适配器会将该对象转发给 Lit 元素，但不负责接口请求或�
 壳层只将非敏感用户资料持久化到 `localStorage` 的 `emis.admin.user-profile`，不会把 access token 写入用户资料缓存。Vue 宿主会将单点登录 URL 中的 `access_token` 保存到当前标签页的 `sessionStorage`，让菜单和用户信息请求复用同一会话。兼容后端可通过 `user-info-url` 或 `VITE_EMIS_USER_INFO_URL` 切换用户信息接口。
 
 用户信息请求成功后派发 `emis-user-loaded` 并显示登录成功提示；请求失败派发 `emis-user-error` 并显示实际错误，不再静默使用“当前用户”。项目菜单请求失败时也直接显示后端错误，不使用本地菜单数据。
+
+## 患者列表模块
+
+患者列表页面位于 `apps/vue3-web/src/modules/patient-list/PatientListPage.vue`，通过动态菜单路径 `patientList` 注册到宿主白名单。页面调用真实接口：
+
+```text
+GET /api/v1/projects/{projectId}/patients
+GET /api/v1/projects/{projectId}/patients/fields
+```
+
+查询条件覆盖日期范围、姓名、就诊卡号、快速检索、急诊分级编码、首诊/转归编码、分科编码、已占用床位、未写病历和临时输液筛选；分页参数由后端处理，页面支持 20、50、100 条每页。字段元数据中的敏感字段不会默认渲染。当前后端只提供列表和字段接口，因此新增、编辑、删除、打印和业务抽屉操作暂不显示，待对应真实接口准备完成后再扩展。
+
+## 挂号表单模块
+
+截图中的挂号表单菜单已映射到以下 Vue 3 路由：
+
+| 页面 | 路由 | 项目级登记资源 |
+| --- | --- | --- |
+| 犬伤注射登记 | `/registrationDogInjection` | `dog-vaccinations` |
+| 犬伤门诊登记 | `/registrationDogOutpatient` | `dog-injuries` |
+| 普通患者登记 | `/registrationGeneralPatients` | `general-patients` |
+| 发热患者登记 | `/registrationTriageFever` | `fever-patients` |
+| 传染病登记 | `/registrationTriageInfectious` | `infectious-diseases` |
+
+页面实现位于 `apps/vue3-web/src/modules/registration/`。页面统一使用 `/api/v1/projects/{projectId}/registrations/{resource}` 的 Bearer 认证 REST 接口；字典使用 `/api/v1/projects/{projectId}/dictionaries/items`，发热页面还接入 `fever-patients/{id}/epidemiology` 流行病学子资源。开发环境可通过 `VITE_EMIS_API_TARGET` 覆盖后端代理地址。
 
 ## 床位卡公共组件
 
@@ -82,9 +126,9 @@ Vue 宿主可以直接使用 `BedCardList`：
 - `index.ts` 只负责注册和导出模块，不是页面组件。
 - 适配器包中的 Vue 文件负责绑定属性并重新派发自定义事件；后台壳层适配器还负责渲染 Element Plus 导航桥接层。它们不应重复实现请求、对话框、抽屉或业务逻辑。
 
-## 院区变体治理规则
+## 院区配置治理规则
 
-旧版 EMIS 中存在大量 `index-yw.vue`、`index-yh.vue`、`index-xh.vue`、`index-linan.vue` 等文件。这些文件很多只是为了区分院区、医院版本或历史部署分支，并不代表独立业务页面。迁移时不得按文件数量一对一重写。
+业务系统中可能存在大量 `index-yw.vue`、`index-yh.vue`、`index-xh.vue`、`index-linan.vue` 等入口。这些文件很多只是为了区分院区、医院版本或历史部署分支，并不代表独立业务页面。新项目建设时不得按文件数量一对一复制页面。
 
 ### 页面归并原则
 
@@ -98,7 +142,7 @@ Vue 宿主可以直接使用 `BedCardList`：
   └── 必要时的独立特殊页面
 ```
 
-迁移前先将旧版入口分为以下三类：
+建设新页面前先将现有入口按以下三类识别：
 
 | 差异类型 | 处理方式 |
 | --- | --- |
@@ -191,7 +235,7 @@ emis_route_variant
 - `emis_route` 表示一个逻辑业务能力。
 - `emis_route_variant` 表示该能力在某个院区的配置或策略。
 - 只有真实路径、权限范围或业务流程都不同，才创建独立逻辑路由。
-- `component_variant` 只能作为兼容旧系统的过渡字段，不能继续无限增加新的复制组件。
+- `component_variant` 只能作为兼容部署的临时字段，不能继续无限增加新的复制组件。
 - 真实院区菜单必须以认证后的 `menuList` 或明确的路由映射为准，不能仅根据文件名推断。
 
 ### Web Components 边界
@@ -212,9 +256,9 @@ Lit Web Components 是跨框架 UI 的公共层，不是院区业务逻辑容器
 - Vuex、Pinia、React Context 等框架状态。
 - 某个医院独有的流程编排。
 
-### 迁移流程
+### 页面建设流程
 
-每个旧页面按以下顺序迁移：
+每个业务页面按以下顺序建设：
 
 1. 识别公共逻辑、院区配置和真正的业务差异。
 2. 将多个院区入口归并为一个逻辑页面。
@@ -222,9 +266,9 @@ Lit Web Components 是跨框架 UI 的公共层，不是院区业务逻辑容器
 4. 把可跨框架复用的 UI 提取到 Lit。
 5. 把院区差异实现为配置或策略。
 6. 用至少两个院区配置验证同一页面，不允许只验证默认院区。
-7. 确认新页面与旧页面的字段、权限、接口和提交结果一致后，再删除旧变体入口。
+7. 确认页面与接口契约、权限和提交结果一致后，再决定是否保留或下线不再需要的兼容入口。
 
-迁移验收至少包含：
+建设验收至少包含：
 
 - 页面入口数量不因院区增加而线性增长。
 - 同一逻辑页面只维护一份公共页面代码。

@@ -9,6 +9,11 @@ export default defineConfig(({mode}) => {
       target: apiTarget,
       changeOrigin: true,
       secure: false
+    },
+    '/emis': {
+      target: apiTarget,
+      changeOrigin: true,
+      secure: false
     }
   };
 

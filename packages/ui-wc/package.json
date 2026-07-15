@@ -19,6 +19,7 @@
     "clean": "rimraf dist"
   },
   "dependencies": {
+    "@emis/shared-store": "workspace:*",
     "@shoelace-style/shoelace": "^2.20.1",
     "lit": "^3.2.1"
   },

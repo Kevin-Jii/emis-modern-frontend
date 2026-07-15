@@ -1,5 +1,7 @@
 import {LitElement, css, html} from 'lit';
 import {customElement, property, state} from 'lit/decorators.js';
+import {authStore, fetchAuthUser, fetchProjectSession, queryClient} from '@emis/shared-store';
+import type {ProjectSessionPayload} from '@emis/shared-store';
 import '@shoelace-style/shoelace/dist/components/badge/badge.js';
 import '@shoelace-style/shoelace/dist/components/button/button.js';
 import '@shoelace-style/shoelace/dist/components/spinner/spinner.js';
@@ -15,7 +17,7 @@ import type {
 
 const DEFAULT_MENU_URL = '';
 const DEFAULT_USER_INFO_URL = '/api/v1/auth/me';
-const USER_PROFILE_STORAGE_KEY = 'emis.admin.user-profile';
+const EMIS_PROJECT_ICON = new URL('../../assets/emis-project-icon.svg', import.meta.url).href;
 
 type AuthNotice = {type: 'success' | 'error'; message: string};
 
@@ -43,7 +45,7 @@ export class AdminShell extends LitElement {
 
     .admin-shell {
       display: grid;
-      grid-template-rows: 38px minmax(0, 1fr);
+      grid-template-rows: 36px minmax(0, 1fr);
       min-height: 100vh;
     }
 
@@ -52,8 +54,8 @@ export class AdminShell extends LitElement {
       z-index: 2;
       align-items: center;
       justify-content: space-between;
-      gap: 18px;
-      padding: 0 20px;
+      gap: 14px;
+      padding: 0 16px;
       color: #fff;
       background: linear-gradient(90deg, var(--admin-blue), var(--admin-blue-deep));
     }
@@ -65,24 +67,29 @@ export class AdminShell extends LitElement {
       align-items: center;
     }
 
-    .brand { min-width: 0; gap: 10px; }
+    .brand { min-width: 0; gap: 8px; }
 
-    .brand-mark {
-      display: grid;
-      width: 24px;
-      height: 24px;
-      place-items: center;
-      border: 1px solid rgba(255, 255, 255, .65);
-      color: #fff;
-      font-size: 12px;
-      font-weight: 800;
-      letter-spacing: -.04em;
+    .brand-icon {
+      display: block;
+      width: 22px;
+      height: 22px;
+      flex: 0 0 auto;
+      border-radius: 4px;
     }
 
-    .brand-title {
+    .brand-content {
+      min-width: 0;
       overflow: hidden;
-      font-size: 14px;
-      font-weight: 750;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 650;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    ::slotted(.admin-brand-slot) {
+      display: block;
+      overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
@@ -95,10 +102,10 @@ export class AdminShell extends LitElement {
     }
 
     .context-item { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .topbar-actions { min-width: 0; flex: 0 0 auto; gap: 14px; }
-    .topbar-actions .context-item { max-width: 22ch; }
+    .topbar-actions { min-width: 0; flex: 0 0 auto; gap: 10px; color: rgba(255, 255, 255, .8); font-size: 11px; }
+    .topbar-actions .context-item { max-width: 18ch; }
     .topbar-actions .context-item + .context-item {
-      padding-left: 14px;
+      padding-left: 10px;
       border-left: 1px solid rgba(255, 255, 255, .28);
     }
     .topbar sl-button::part(base) { border-color: rgba(255, 255, 255, .32); color: #fff; }
@@ -133,6 +140,7 @@ export class AdminShell extends LitElement {
     .workspace {
       display: grid;
       grid-template-columns: 240px minmax(0, 1fr);
+      min-width: 0;
       min-height: 0;
     }
 
@@ -181,21 +189,32 @@ export class AdminShell extends LitElement {
       color: var(--admin-light);
     }
 
-    .content { min-width: 0; padding: 24px clamp(20px, 4vw, 44px) 48px; overflow: auto; }
-
-    .content-head {
+    .content {
       display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 24px;
-      margin-bottom: 24px;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      padding: 0;
+      overflow: auto;
     }
 
-    .crumb { display: block; margin-bottom: 8px; color: var(--admin-light); font-size: 11px; letter-spacing: .06em; }
-    h1, h2, h3, p { margin-top: 0; }
-    h1 { margin-bottom: 8px; color: var(--admin-ink); font-size: 26px; font-weight: 650; line-height: 1.2; text-wrap: balance; }
-    .content-lede { max-width: 60ch; margin-bottom: 0; color: var(--admin-muted); font-size: 13px; line-height: 1.6; }
-    .content-actions { display: flex; flex: 0 0 auto; gap: 8px; }
+    .content > slot[name="content"] {
+      display: flex;
+      min-width: 0;
+      min-height: 0;
+      flex: 1 1 auto;
+      flex-direction: column;
+    }
+
+    ::slotted(.admin-content-slot) {
+      display: block;
+      flex: 1 1 auto;
+      height: auto;
+      width: 100%;
+      min-width: 0;
+      min-height: 0;
+    }
+
     sl-button::part(base) { border-radius: 3px; font-weight: 650; }
 
     .request-state,
@@ -223,12 +242,6 @@ export class AdminShell extends LitElement {
     .error-state strong { color: #bd5838; }
     .error-state p { margin-bottom: 0; font-size: 13px; }
 
-    .module-surface { min-height: 320px; border-top: 1px solid var(--admin-line); background: #fff; }
-    .module-placeholder { display: grid; max-width: 620px; gap: 10px; padding: 32px 28px; }
-    .module-placeholder strong { color: var(--admin-ink); font-size: 16px; }
-    .module-placeholder p { margin: 0; color: var(--admin-muted); font-size: 13px; line-height: 1.65; }
-    .route-code { color: var(--admin-light); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
-
     .collapsed { grid-template-columns: 64px minmax(0, 1fr); }
     .collapsed .sidebar-label,
     .collapsed .sidebar-footer span { display: none; }
@@ -243,14 +256,11 @@ export class AdminShell extends LitElement {
     }
 
     @media (max-width: 680px) {
-      .admin-shell { grid-template-rows: 38px auto; }
+      .admin-shell { grid-template-rows: 36px auto; }
       .workspace, .collapsed { display: block; }
       .sidebar { max-height: 310px; border-right: 0; border-bottom: 1px solid var(--admin-line); }
       .collapsed .sidebar { display: none; }
-      .content { padding: 24px 18px 40px; }
-      .content-head { display: block; }
-      .content-actions { margin-top: 16px; }
-      .module-placeholder { padding: 24px 20px; }
+      .content { padding: 0; }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -261,7 +271,7 @@ export class AdminShell extends LitElement {
   @property({type: String, attribute: 'menu-url'}) menuUrl = DEFAULT_MENU_URL;
   @property({type: String, attribute: 'user-info-url'}) userInfoUrl = DEFAULT_USER_INFO_URL;
   @property({type: String, attribute: 'system-id'}) systemId = '';
-  @property({type: String, attribute: 'system-name'}) systemName = '';
+  @property({type: String, attribute: 'system-name'}) systemName = '急诊管理中心';
   @property({type: String, attribute: 'user-name'}) userName = '';
   @property({type: String, attribute: 'department-name'}) departmentName = '';
   @property({type: String, attribute: 'hospital-name'}) hospitalName = '';
@@ -309,47 +319,23 @@ export class AdminShell extends LitElement {
   }
 
   private authToken() {
+    const storedToken = authStore.getState().token;
+    if (storedToken) return storedToken;
     const token = this.requestParams.access_token ?? this.requestParams.token;
     return token === null || token === undefined ? '' : String(token);
   }
 
-  private authHeaders() {
-    const token = this.authToken();
-    const headers: Record<string, string> = {Accept: 'application/json'};
-    if (token) headers.Authorization = `Bearer ${token}`;
-    return headers;
-  }
-
   private restoreUserProfile() {
-    try {
-      const cached = localStorage.getItem(USER_PROFILE_STORAGE_KEY);
-      if (!cached) return;
-      const profile = this.normalizeUserProfile(JSON.parse(cached));
-      if (profile) {
-        this.userProfile = profile;
-        this.applyUserProfile(profile);
-      }
-    } catch {
-      localStorage.removeItem(USER_PROFILE_STORAGE_KEY);
+    const storedUser = authStore.getState().user;
+    const profile = storedUser ? this.normalizeUserProfile(storedUser) : null;
+    if (profile) {
+      this.userProfile = profile;
+      this.applyUserProfile(profile);
     }
   }
 
-  private persistUserProfile(profile: AdminUserProfile) {
-    const persisted = {
-      userId: profile.userId,
-      userName: profile.userName,
-      empName: profile.empName,
-      deptId: profile.deptId,
-      deptName: profile.deptName,
-      hospitalCode: profile.hospitalCode,
-      hospitalRdn: profile.hospitalRdn,
-      hospitalName: profile.hospitalName
-    };
-    try {
-      localStorage.setItem(USER_PROFILE_STORAGE_KEY, JSON.stringify(persisted));
-    } catch {
-      // User info remains available in the current shell when storage is unavailable.
-    }
+  private persistAuth(profile: AdminUserProfile, token: string) {
+    authStore.getState().setAuth({token, user: profile});
   }
 
   private normalizeUserProfile(value: unknown): AdminUserProfile | null {
@@ -372,12 +358,6 @@ export class AdminShell extends LitElement {
     return profile.userName || profile.empName ? profile : null;
   }
 
-  private extractUserProfile(payload: unknown): AdminUserProfile | null {
-    if (!payload || typeof payload !== 'object') return null;
-    const response = payload as Record<string, unknown>;
-    return this.normalizeUserProfile(response.data ?? response.user ?? response);
-  }
-
   private applyUserProfile(profile: AdminUserProfile) {
     if (profile.empName || profile.userName) this.userName = profile.empName || profile.userName || this.userName;
     if (profile.deptName) this.departmentName = profile.deptName;
@@ -395,25 +375,43 @@ export class AdminShell extends LitElement {
 
   async loadUserInfo() {
     this.userLoadedOnce = true;
-    const requestKey = `${this.userInfoUrl || DEFAULT_USER_INFO_URL}|${this.authToken()}`;
+    const storedUser = authStore.getState().user;
+    if (storedUser) {
+      const profile = this.normalizeUserProfile(storedUser);
+      if (profile) {
+        this.userProfile = profile;
+        this.userInfoState = 'ready';
+        this.applyUserProfile(profile);
+        this.loginSuccessShown = true;
+        this.dispatchEvent(new CustomEvent('emis-user-loaded', {bubbles: true, composed: true, detail: {user: profile}}));
+        return;
+      }
+    }
+
+    const token = this.authToken();
+    if (!token) {
+      this.userInfoState = 'error';
+      const message = '未找到持久化登录 token';
+      this.dispatchEvent(new CustomEvent('emis-user-error', {bubbles: true, composed: true, detail: {message}}));
+      this.showAuthNotice('error', `登录身份获取失败：${message}`);
+      return;
+    }
+
+    const userInfoUrl = this.userInfoUrl || DEFAULT_USER_INFO_URL;
+    const requestKey = `${userInfoUrl}|${token}`;
     if (this.lastUserInfoRequestKey === requestKey && this.userInfoState !== 'error') return;
     this.lastUserInfoRequestKey = requestKey;
     this.userInfoState = 'loading';
     try {
-      const response = await fetch(this.userInfoUrl || DEFAULT_USER_INFO_URL, {
-        method: 'GET',
-        credentials: 'include',
-        headers: this.authHeaders()
+      const profile = await queryClient.fetchQuery({
+        queryKey: ['auth-user', userInfoUrl, token],
+        queryFn: () => fetchAuthUser(userInfoUrl, token),
+        staleTime: Infinity
       });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const payload = await response.json() as {code?: number; message?: string; msg?: string; data?: unknown; user?: unknown};
-      if (payload.code !== undefined && payload.code !== 200) throw new Error(payload.message || payload.msg || `接口返回 code ${payload.code}`);
-      const profile = this.extractUserProfile(payload);
-      if (!profile) throw new Error('用户信息接口未返回有效身份');
       this.userProfile = profile;
       this.userInfoState = 'ready';
       this.applyUserProfile(profile);
-      this.persistUserProfile(profile);
+      this.persistAuth(profile, token);
       const detail: AdminUserLoadedDetail = {user: profile};
       this.dispatchEvent(new CustomEvent('emis-user-loaded', {bubbles: true, composed: true, detail}));
       if (!this.loginSuccessShown) {
@@ -435,14 +433,13 @@ export class AdminShell extends LitElement {
     try {
       const menuUrl = (this.menuUrl || DEFAULT_MENU_URL).trim();
       if (!menuUrl) throw new Error('未配置项目 ID，无法请求项目权限菜单');
-      const response = await fetch(menuUrl, {
-        method: 'GET',
-        credentials: 'include',
-        headers: this.authHeaders()
+      const token = this.authToken();
+      if (!token) throw new Error('未找到持久化登录 token');
+      const payload = await queryClient.fetchQuery({
+        queryKey: ['project-session', menuUrl, token],
+        queryFn: () => fetchProjectSession(menuUrl, token),
+        staleTime: 5 * 60 * 1000
       });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const payload = await response.json() as AdminPermissionResponse;
-      if (payload.code !== undefined && payload.code !== 200) throw new Error(payload.message || `接口返回 code ${payload.code}`);
       const menus = this.extractMenus(payload).filter(menu => !this.isHidden(menu));
       if (!menus.length) throw new Error('接口返回的 menuList 为空');
       this.menus = menus;
@@ -460,9 +457,16 @@ export class AdminShell extends LitElement {
     }
   }
 
-  private extractMenus(payload: AdminPermissionResponse) {
-    if (Array.isArray(payload.data?.menus)) return this.buildMenuTree(payload.data.menus);
-    return payload.data?.menuDTO?.menuList ?? payload.data?.menuList ?? payload.menuDTO?.menuList ?? [];
+  private extractMenus(payload: AdminPermissionResponse | ProjectSessionPayload) {
+    const data = payload.data as {
+      menus?: unknown[];
+      menuDTO?: {menuList?: unknown[]};
+      menuList?: unknown[];
+    } | undefined;
+    if (Array.isArray(data?.menus)) return this.buildMenuTree(data.menus);
+    const legacyPayload = payload as AdminPermissionResponse;
+    const menuList = data?.menuDTO?.menuList ?? data?.menuList ?? legacyPayload.menuDTO?.menuList ?? [];
+    return Array.isArray(menuList) ? menuList as AdminMenu[] : [];
   }
 
   private buildMenuTree(items: unknown[]): AdminMenu[] {
@@ -522,19 +526,6 @@ export class AdminShell extends LitElement {
     return menus.reduce((total, menu) => total + 1 + this.countMenus(this.visibleChildren(menu)), 0);
   }
 
-  private findMenu(path: string, menus = this.menus): AdminMenu | undefined {
-    for (const menu of menus) {
-      if (menu.path === path) return menu;
-      const match = this.findMenu(path, this.visibleChildren(menu));
-      if (match) return match;
-    }
-    return undefined;
-  }
-
-  private menuTitle(menu?: AdminMenu) {
-    return menu?.meta?.title || menu?.name || '首页';
-  }
-
   private toggleCollapsed = () => {
     this.collapsed = !this.collapsed;
     this.dispatchEvent(new CustomEvent('emis-sidebar-toggled', {
@@ -545,13 +536,11 @@ export class AdminShell extends LitElement {
   };
 
   render() {
-    const activeMenu = this.findMenu(this.activePath);
-    const activeTitle = this.menuTitle(activeMenu);
     return html`
       <main class="admin-shell ${this.collapsed ? 'collapsed' : ''}">
         ${this.authNotice ? html`<div class="auth-notice auth-notice-${this.authNotice.type}" role="${this.authNotice.type === 'error' ? 'alert' : 'status'}">${this.authNotice.message}</div>` : ''}
         <header class="topbar">
-          <div class="brand"><span class="brand-mark" aria-hidden="true">EM</span><span class="brand-title">${this.systemName}</span></div>
+          <div class="brand"><img class="brand-icon" src=${EMIS_PROJECT_ICON} alt="" aria-hidden="true" /><div class="brand-content"><slot name="brand">${this.systemName}</slot></div></div>
           <div class="topbar-actions" aria-label="当前部门和登录用户">
             ${this.departmentName ? html`<span class="context-item">${this.departmentName}</span>` : ''}
             ${this.hospitalName ? html`<span class="context-item">${this.hospitalName}</span>` : ''}
@@ -562,7 +551,7 @@ export class AdminShell extends LitElement {
           <aside class="sidebar" aria-label="系统菜单">
             <div class="sidebar-head"><span class="sidebar-label">系统菜单</span></div>
             <div class="menu-wrap">
-              <slot name="navigation">${this.menuState === 'loading' ? html`<div class="request-state"><sl-spinner></sl-spinner><span>正在加载权限菜单</span></div>` : this.menuState === 'error' ? html`<div class="error-state"><strong>菜单加载失败</strong><p>${this.errorMessage}</p><sl-button size="small" variant="primary" @click=${this.loadMenus}>重新请求</sl-button></div>` : html`<div class="empty-state">请由宿主提供权限菜单</div>`}</slot>
+              <slot name="navigation">${this.menuState === 'loading' ? html`<div class="request-state"><sl-spinner></sl-spinner><span>正在加载权限菜单</span></div>` : this.menuState === 'error' ? html`<div class="error-state"><strong>菜单加载失败</strong><p>${this.errorMessage}</p></div>` : html`<div class="empty-state">请由宿主提供权限菜单</div>`}</slot>
             </div>
             <div class="sidebar-footer">
               <span>${this.menuState === 'ready' ? `${this.countMenus(this.menus)} 个菜单` : '权限校验中'}</span>
@@ -575,9 +564,8 @@ export class AdminShell extends LitElement {
               >${this.collapsed ? '›' : '‹'}</sl-button>
             </div>
           </aside>
-          <section class="content" aria-labelledby="page-title">
-            <div class="content-head"><div><span class="crumb">${this.systemName} / ${activeTitle}</span><h1 id="page-title">${activeTitle}</h1><p class="content-lede">菜单标题、层级和路径来自后端权限接口；业务页面由宿主应用根据 emis-menu-selected 接管。</p></div><div class="content-actions"><sl-button variant="neutral" outline @click=${this.loadMenus}>刷新权限</sl-button></div></div>
-            ${this.menuState === 'ready' ? html`<div class="module-surface"><slot name="content"><div class="module-placeholder"><strong>业务页面挂载区</strong><span class="route-code">${this.activePath || '/'}</span><p>选择左侧菜单后，Vue Router 可以在这里挂载对应页面。</p></div></slot></div>` : html`<div class="empty-state">菜单加载完成后显示业务页面挂载区</div>`}
+          <section class="content" aria-label="业务内容">
+            <slot name="content"></slot>
           </section>
         </div>
       </main>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {ElButton, ElMenu, ElMenuItem, ElSubMenu} from 'element-plus';
+import {ElMenu, ElMenuItem, ElSubMenu} from 'element-plus';
 import {defineComponent, h, onBeforeUnmount, onMounted, ref, type PropType, type VNode, watch} from 'vue';
 import type {
   AdminMenu,
@@ -27,7 +27,7 @@ const props = withDefaults(defineProps<{
   menuUrl: '',
   userInfoUrl: '/api/v1/auth/me',
   systemId: '',
-  systemName: '',
+  systemName: '急诊管理中心',
   userName: '',
   departmentName: '',
   hospitalName: '',
@@ -35,7 +35,7 @@ const props = withDefaults(defineProps<{
 });
 
 const emit = defineEmits<{
-  menuSelected: [detail: {path: string; menu?: AdminMenu}];
+  menuSelected: [detail: {path: string; menu?: AdminMenu; initial?: boolean}];
   menusLoaded: [detail: AdminMenusLoadedDetail];
   menusError: [detail: {message: string}];
   userLoaded: [detail: AdminUserLoadedDetail];
@@ -113,6 +113,8 @@ const handleMenusLoaded = (event: Event) => {
   openMenuPaths.value = collectParentPaths(detail.activePath);
   menuState.value = 'ready';
   errorMessage.value = '';
+  const menu = findMenu(detail.activePath);
+  if (menu) emit('menuSelected', {path: detail.activePath, menu, initial: true});
   emit('menusLoaded', detail);
 };
 const handleMenusError = (event: Event) => {
@@ -132,10 +134,9 @@ const handleMenuSelect = (path: string) => {
   element.value?.dispatchEvent(new CustomEvent('emis-menu-selected', {
     bubbles: true,
     composed: true,
-    detail: {path, menu}
+    detail: {path, menu, initial: false}
   }));
 };
-const retryMenus = () => element.value?.loadMenus();
 const setRequestParams = (value: AdminMenuRequestParams | undefined) => {
   if (element.value) element.value.requestParams = value ?? {};
 };
@@ -172,13 +173,16 @@ onBeforeUnmount(() => {
     :user-name="props.userName"
     :department-name="props.departmentName"
     :hospital-name="props.hospitalName"
+    :requestParams="props.requestParams"
   >
+    <div v-if="$slots.brand" slot="brand" class="admin-brand-slot">
+      <slot name="brand" />
+    </div>
     <div slot="navigation" class="element-menu-slot">
       <div v-if="menuState === 'loading'" class="element-menu-state">正在加载权限菜单</div>
       <div v-else-if="menuState === 'error'" class="element-menu-error">
         <strong>菜单加载失败</strong>
         <span>{{ errorMessage }}</span>
-        <ElButton size="small" type="primary" @click="retryMenus">重新请求</ElButton>
       </div>
       <ElMenu
         v-else
@@ -192,6 +196,9 @@ onBeforeUnmount(() => {
         <MenuTree :items="menus" />
       </ElMenu>
     </div>
+    <div v-if="$slots.content" slot="content" class="admin-content-slot">
+      <slot name="content" />
+    </div>
   </emis-admin-shell>
 </template>
 
@@ -200,6 +207,11 @@ onBeforeUnmount(() => {
   height: 100%;
   min-height: 180px;
   overflow: auto;
+}
+
+.admin-brand-slot,
+.admin-content-slot {
+  display: block;
 }
 
 .admin-element-menu {
