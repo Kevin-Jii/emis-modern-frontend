@@ -35,6 +35,50 @@ export type MassCasualtyEventPage = {
   pageSize: number;
 };
 
+export type TriageTimeoutRule = {
+  id: number;
+  projectId?: number;
+  triageLevelCode: string;
+  triageLevelName: string;
+  timeoutMinutes: number | null;
+  version: number;
+  updatedAt?: string;
+};
+
+export type TriageTimeoutRuleInput = {
+  triageLevelCode: string;
+  timeoutMinutes: number | null;
+  version: number;
+};
+
+export type TriageTimeoutReminder = {
+  emgSeq: number;
+  emgDat: string;
+  vstCad: string;
+  cstNam: string;
+  cstSexCodName?: string;
+  cstAge?: string;
+  cstAgeCodeNam?: string;
+  emgDepCod: string;
+  emgDepCodName?: string;
+  preDgnCod?: string;
+  emgFkCodName?: string;
+  cstDspCodNameNew?: string;
+  arvChlCodName?: string;
+  grnChlName?: string;
+  preUsrNam?: string;
+  doctorName?: string;
+  outtime: number;
+  timeoutMinutes: number;
+};
+
+export type TriageTimeoutReminderPage = {
+  rows: TriageTimeoutReminder[];
+  total: number;
+  pageNum: number;
+  pageSize: number;
+};
+
 export class TriageApiError extends Error {
   readonly status: number;
   readonly errorCode: string;
@@ -140,6 +184,41 @@ export async function deleteMassCasualtyEvent(context: TriageApiContext, id: num
     context,
     {method: 'DELETE', query: {version}}
   );
+}
+
+export async function getTriageTimeoutRules(context: TriageApiContext) {
+  const data = await requestJson<TriageTimeoutRule[]>(
+    resourceUrl(context, '/triage/timeout-rules'),
+    context,
+    {method: 'GET'}
+  );
+  return Array.isArray(data) ? data : [];
+}
+
+export async function saveTriageTimeoutRules(context: TriageApiContext, rules: TriageTimeoutRuleInput[]) {
+  const data = await requestJson<TriageTimeoutRule[]>(
+    resourceUrl(context, '/triage/timeout-rules'),
+    context,
+    {method: 'PUT', body: {rules}}
+  );
+  return Array.isArray(data) ? data : [];
+}
+
+export async function listTriageTimeoutReminders(
+  context: TriageApiContext,
+  query: {cstNam?: string; vstCad?: string; emgDepCod?: string; startTime?: string; endTime?: string; pageNum: number; pageSize: number}
+) {
+  const data = await requestJson<TriageTimeoutReminderPage>(
+    resourceUrl(context, '/pre-triage/outtimelist'),
+    context,
+    {method: 'GET', query}
+  );
+  return {
+    rows: Array.isArray(data?.rows) ? data.rows : [],
+    total: Number(data?.total || 0),
+    pageNum: Number(data?.pageNum || query.pageNum),
+    pageSize: Number(data?.pageSize || query.pageSize)
+  };
 }
 
 export async function getMassCasualtyEventTypes(context: TriageApiContext) {

@@ -1,0 +1,488 @@
+<script setup lang="ts">
+import {computed, onMounted, reactive, ref, watch} from 'vue';
+import type {AuthUser} from '@emis/shared-store';
+import {Pagination, type PaginationModel} from '@emis/ui-vue';
+import {
+  ElAlert, ElButton, ElDatePicker, ElDialog, ElEmpty, ElForm, ElFormItem, ElInput, ElInputNumber, ElLoading,
+  ElMessage, ElMessageBox, ElOption, ElSelect, ElSkeleton, ElTable, ElTableColumn
+} from 'element-plus';
+import {Delete, Download, Edit, Plus, Refresh, Search} from '@element-plus/icons-vue';
+import {
+  createNurseRecord, deleteNurseRecord, listDepartmentStatistics, listNursePatients, listNurseRecords,
+  transitionNurseRecord, updateNurseRecord, type NurseListQuery, type NursePatient, type NursePermissionSet,
+  type NurseRecord, type NurseRecordInput, type NurseWorkstationApiContext
+} from './nurse-workstation-api';
+import {
+  nurseWorkstationPageContracts, type NurseAction, type NurseFormField, type NurseWorkstationPageContract
+} from './nurse-workstation-contract';
+
+type Props = {projectId: string; apiBaseUrl: string; accessToken?: string; user?: AuthUser | null};
+type DisplayRow = Record<string, unknown> & {recordId?: number; version?: number; state?: string; fields?: Record<string, unknown>};
+
+const props = defineProps<Props>();
+const vLoading = ElLoading.directive;
+const context = computed<NurseWorkstationApiContext>(() => ({
+  apiBaseUrl: props.apiBaseUrl, projectId: props.projectId, accessToken: props.accessToken
+}));
+const currentPath = computed(() => window.location.pathname.replace(/\/+$/, '') || '/');
+const currentPage = computed<NurseWorkstationPageContract>(() => nurseWorkstationPageContracts.find(page => (
+  page.routePath === currentPath.value || `/${page.componentPath}` === currentPath.value
+  || `/src/${page.componentPath}` === currentPath.value || `/${page.legacyRouteName}` === currentPath.value
+)) || nurseWorkstationPageContracts[0]);
+
+const localDateText = (date: Date) => {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+};
+const today = () => localDateText(new Date());
+const weekAgo = () => {
+  const date = new Date();
+  date.setDate(date.getDate() - 6);
+  return localDateText(date);
+};
+const nowText = () => {
+  const date = new Date();
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 19).replace('T', ' ');
+};
+
+const filters = reactive({condition: '', dateRange: [weekAgo(), today()] as [string, string], state: '', pageNum: 1, pageSize: 20});
+const patients = ref<NursePatient[]>([]);
+const rows = ref<DisplayRow[]>([]);
+const total = ref(0);
+const permissions = ref<NursePermissionSet>({query: false, create: false, update: false, delete: false, export: false});
+const selectedEmgSeq = ref<number>();
+const loadingPatients = ref(false);
+const loadingRows = ref(false);
+const initialLoading = ref(true);
+const errorMessage = ref('');
+const formVisible = ref(false);
+const formSaving = ref(false);
+const formMode = ref<'create' | 'edit'>('create');
+const editingRecord = ref<NurseRecord>();
+const formData = reactive<Record<string, unknown>>({});
+
+const selectedPatient = computed(() => patients.value.find(patient => Number(patient.emgSeq) === selectedEmgSeq.value));
+const showPatientPanel = computed(() => Boolean(currentPage.value.patientScoped));
+const canCreate = computed(() => Boolean(
+  currentPage.value.formFields?.length && permissions.value.create
+  && (!currentPage.value.patientScoped || selectedPatient.value)
+));
+const hasRowOperations = computed(() => Boolean(
+  (permissions.value.update && (currentPage.value.actions?.length || currentPage.value.formFields?.length))
+  || (permissions.value.delete && currentPage.value.formFields?.length)
+));
+const pageConfig = computed<PaginationModel>({
+  get: () => ({total: total.value, currentPage: filters.pageNum, pageSize: filters.pageSize}),
+  set: value => {
+    filters.pageNum = value.currentPage ?? value.pageNum ?? 1;
+    filters.pageSize = value.pageSize;
+  }
+});
+
+function listQuery(): NurseListQuery {
+  return {
+    condition: filters.condition.trim(), emgSeq: selectedEmgSeq.value,
+    startDate: filters.dateRange[0], endDate: filters.dateRange[1], state: filters.state,
+    pageNum: filters.pageNum, pageSize: filters.pageSize
+  };
+}
+
+async function loadPatients() {
+  if (!showPatientPanel.value || !props.projectId) {
+    patients.value = [];
+    return;
+  }
+  loadingPatients.value = true;
+  try {
+    const result = await listNursePatients(context.value, currentPage.value.permissionModule, {
+      pageNum: 1, pageSize: 100, startDate: '', endDate: ''
+    });
+    patients.value = result.rows;
+    if (selectedEmgSeq.value && !patients.value.some(patient => Number(patient.emgSeq) === selectedEmgSeq.value)) {
+      selectedEmgSeq.value = undefined;
+    }
+  } catch (error) {
+    patients.value = [];
+    errorMessage.value = error instanceof Error ? error.message : '在床患者查询失败';
+  } finally {
+    loadingPatients.value = false;
+  }
+}
+
+async function loadRows() {
+  if (!props.projectId) {
+    errorMessage.value = '缺少项目上下文';
+    initialLoading.value = false;
+    return;
+  }
+  loadingRows.value = true;
+  errorMessage.value = '';
+  try {
+    const result = currentPage.value.resource === 'department-statistics'
+      ? await listDepartmentStatistics(context.value, currentPage.value.permissionModule, listQuery())
+      : await listNurseRecords(context.value, currentPage.value.permissionModule, currentPage.value.resource, listQuery());
+    rows.value = result.rows.map(row => flattenRow(row));
+    total.value = result.total;
+    permissions.value = result.permissions;
+  } catch (error) {
+    rows.value = [];
+    total.value = 0;
+    errorMessage.value = error instanceof Error ? error.message : `${currentPage.value.title}查询失败`;
+  } finally {
+    loadingRows.value = false;
+    initialLoading.value = false;
+  }
+}
+
+async function loadPage() {
+  initialLoading.value = true;
+  await Promise.all([loadPatients(), loadRows()]);
+}
+
+function flattenRow(row: NurseRecord | Record<string, unknown>): DisplayRow {
+  if ('fields' in row && row.fields && typeof row.fields === 'object') {
+    const record = row as NurseRecord;
+    return {...record, ...record.fields, patientName: record.patientName || String(record.fields.cstNam || '')};
+  }
+  return {...row};
+}
+
+function selectPatient(patient?: NursePatient) {
+  selectedEmgSeq.value = patient?.emgSeq ? Number(patient.emgSeq) : undefined;
+  filters.pageNum = 1;
+  void loadRows();
+}
+
+function submitFilters() {
+  filters.pageNum = 1;
+  void loadRows();
+}
+
+function resetFilters() {
+  Object.assign(filters, {condition: '', dateRange: [weekAgo(), today()], state: '', pageNum: 1, pageSize: 20});
+  selectedEmgSeq.value = undefined;
+  void loadRows();
+}
+
+function handlePageChange(page: number) {
+  filters.pageNum = page;
+  void loadRows();
+}
+
+function handlePageSizeChange(size: number) {
+  filters.pageSize = size;
+  filters.pageNum = 1;
+  void loadRows();
+}
+
+function openCreate() {
+  formMode.value = 'create';
+  editingRecord.value = undefined;
+  resetFormData();
+  formVisible.value = true;
+}
+
+function openEdit(row: DisplayRow) {
+  formMode.value = 'edit';
+  editingRecord.value = row as unknown as NurseRecord;
+  resetFormData();
+  Object.assign(formData, row.fields || {}, {occurredAt: row.occurredAt || nowText()});
+  formVisible.value = true;
+}
+
+function resetFormData() {
+  Object.keys(formData).forEach(key => delete formData[key]);
+  formData.occurredAt = nowText();
+  currentPage.value.formFields?.forEach(field => {
+    if (field.kind === 'number') formData[field.key] = field.key === 'sl' ? 1 : 0;
+    else if (formData[field.key] === undefined) formData[field.key] = '';
+  });
+}
+
+function recordInput(): NurseRecordInput {
+  const patient = selectedPatient.value;
+  const existing = editingRecord.value;
+  const fields = Object.fromEntries((currentPage.value.formFields || []).map(field => [field.key, formData[field.key]]));
+  if (currentPage.value.resource === 'shifts' && patient) {
+    Object.assign(fields, {
+      jzkh: patient.vstCad || '', cstNam: patient.cstNam || '', sexNam: patient.cstSexCodName || '',
+      age: `${patient.cstAge || ''}${patient.cstAgeCodeNam || ''}`, bedNum: patientBed(patient), emgDat: patient.emgDat || ''
+    });
+  }
+  return {
+    emgSeq: existing?.emgSeq || (patient?.emgSeq ? Number(patient.emgSeq) : undefined),
+    patientId: existing?.patientId || (patient?.patientId ? Number(patient.patientId) : undefined),
+    vstCad: existing?.vstCad || patient?.vstCad || '', patientName: existing?.patientName || patient?.cstNam || '',
+    businessNo: existing?.businessNo || '', occurredAt: String(formData.occurredAt || nowText()), fields,
+    version: existing?.version
+  };
+}
+
+function validateForm() {
+  const missing = (currentPage.value.formFields || []).find(field => field.required && emptyValue(formData[field.key]));
+  if (missing) {
+    ElMessage.warning(`请填写${missing.label}`);
+    return false;
+  }
+  if (currentPage.value.patientScoped && !editingRecord.value && !selectedPatient.value) {
+    ElMessage.warning('请先选择患者');
+    return false;
+  }
+  return true;
+}
+
+async function saveForm() {
+  if (!validateForm()) return;
+  formSaving.value = true;
+  try {
+    if (formMode.value === 'edit' && editingRecord.value) {
+      await updateNurseRecord(context.value, currentPage.value.permissionModule, currentPage.value.resource, editingRecord.value.recordId, recordInput());
+      ElMessage.success('保存成功');
+    } else {
+      await createNurseRecord(context.value, currentPage.value.permissionModule, currentPage.value.resource, recordInput());
+      ElMessage.success('新增成功');
+    }
+    formVisible.value = false;
+    await loadRows();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保存失败');
+  } finally {
+    formSaving.value = false;
+  }
+}
+
+async function runAction(row: DisplayRow, action: NurseAction) {
+  if (!row.recordId || !row.version) return;
+  try {
+    await ElMessageBox.confirm(`确认对当前记录执行“${action.label}”吗？`, '操作确认', {
+      type: action.danger ? 'warning' : 'info', confirmButtonText: '确认', cancelButtonText: '取消'
+    });
+    await transitionNurseRecord(
+      context.value, currentPage.value.permissionModule, currentPage.value.resource,
+      row.recordId, action.key, row.version
+    );
+    ElMessage.success(`${action.label}成功`);
+    await loadRows();
+  } catch (error) {
+    if (error === 'cancel' || error === 'close') return;
+    ElMessage.error(error instanceof Error ? error.message : `${action.label}失败`);
+  }
+}
+
+async function removeRecord(row: DisplayRow) {
+  if (!row.recordId || !row.version) return;
+  try {
+    await ElMessageBox.confirm('删除后不可恢复，确认继续吗？', '删除记录', {type: 'warning'});
+    await deleteNurseRecord(context.value, currentPage.value.permissionModule, currentPage.value.resource, row.recordId, row.version);
+    ElMessage.success('删除成功');
+    await loadRows();
+  } catch (error) {
+    if (error === 'cancel' || error === 'close') return;
+    ElMessage.error(error instanceof Error ? error.message : '删除失败');
+  }
+}
+
+function actionDisabled(row: DisplayRow, action: NurseAction) {
+  const state = String(row.state || 'ACTIVE');
+  const allowed: Record<NurseAction['key'], string[]> = {
+    execute: ['PENDING', 'ACTIVE', 'SPLIT'], split: ['PENDING', 'ACTIVE'],
+    cancel: ['PENDING', 'ACTIVE', 'SPLIT', 'CHARGED'], verify: ['PENDING', 'ACTIVE', 'CHARGED'],
+    complete: ['PENDING', 'ACTIVE']
+  };
+  return !permissions.value.update || !allowed[action.key].includes(state);
+}
+
+function readValue(row: DisplayRow, key: string) {
+  const value = row[key];
+  if (key === 'state') return stateLabel(String(value || 'ACTIVE'));
+  if (key === 'type') return String(value) === '1' ? '药品' : String(value) === '2' ? '诊疗' : valueText(value);
+  return valueText(value);
+}
+
+function valueText(value: unknown) {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'boolean') return value ? '是' : '否';
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value);
+}
+
+function stateLabel(state: string) {
+  return {
+    ACTIVE: '进行中', PENDING: '待处理', EXECUTED: '已执行', SPLIT: '已拆分', STOPPED: '已停止', CHARGED: '已收费',
+    VERIFIED: '已核对', COMPLETED: '已完成', CANCELLED: '已撤销'
+  }[state] || state;
+}
+
+function stateClass(state: unknown) { return `state-${String(state || 'ACTIVE').toLowerCase()}`; }
+function patientName(patient: NursePatient) { return String(patient.cstNam || '未命名患者'); }
+function patientBed(patient: NursePatient) { return String(patient.bedNum || patient.lqBedNam || patient.lgBedNam || patient.fssBedNam || '未分床'); }
+function patientMeta(patient: NursePatient) { return [patient.vstCad, patient.cstSexCodName, `${patient.cstAge || ''}${patient.cstAgeCodeNam || ''}`].filter(Boolean).join(' · '); }
+function rowKey(row: DisplayRow) { return String(row.recordId || row.fkcode || JSON.stringify(row)); }
+function emptyValue(value: unknown) { return value === undefined || value === null || String(value).trim() === ''; }
+function textField(key: string) { return valueText(formData[key]); }
+function numberField(key: string) { const value = Number(formData[key]); return Number.isFinite(value) ? value : 0; }
+function setField(key: string, value: unknown) { formData[key] = value ?? ''; }
+
+function exportCsv() {
+  if (!rows.value.length) {
+    ElMessage.warning('当前没有可导出的数据');
+    return;
+  }
+  const columns = currentPage.value.columns;
+  const csvCell = (value: string) => `"${value.replace(/"/g, '""')}"`;
+  const csv = [columns.map(column => column.label), ...rows.value.map(row => columns.map(column => readValue(row, column.key)))]
+    .map(values => values.map(value => csvCell(String(value))).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], {type: 'text/csv;charset=utf-8'}));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `${currentPage.value.title}-${today()}.csv`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+watch(() => [props.projectId, props.accessToken, currentPage.value.key], () => {
+  selectedEmgSeq.value = undefined;
+  filters.pageNum = 1;
+  void loadPage();
+});
+onMounted(() => void loadPage());
+</script>
+
+<template>
+  <section class="nurse-page" :aria-busy="initialLoading || loadingRows">
+    <header class="nurse-header">
+      <div class="nurse-heading">
+        <h1>{{ currentPage.title }}</h1>
+        <span aria-live="polite">{{ total }} 条记录</span>
+      </div>
+      <div class="header-actions">
+        <ElButton v-if="permissions.export" :icon="Download" size="small" @click="exportCsv">导出</ElButton>
+        <ElButton v-if="currentPage.formFields?.length" :icon="Plus" size="small" type="primary" :disabled="!canCreate" @click="openCreate">新增</ElButton>
+      </div>
+    </header>
+
+    <form class="nurse-filters" @submit.prevent="submitFilters">
+      <label class="filter-date"><span>业务日期</span><ElDatePicker v-model="filters.dateRange" type="daterange" size="small" value-format="YYYY-MM-DD" range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期" /></label>
+      <label v-if="currentPage.resource !== 'department-statistics'"><span>快速检索</span><ElInput v-model="filters.condition" size="small" clearable placeholder="姓名 / 就诊卡 / 业务号" /></label>
+      <label v-if="currentPage.resource !== 'department-statistics'"><span>业务状态</span><ElSelect v-model="filters.state" size="small" clearable placeholder="全部状态"><ElOption label="待处理" value="PENDING" /><ElOption label="进行中" value="ACTIVE" /><ElOption label="已完成" value="COMPLETED" /><ElOption label="已撤销" value="CANCELLED" /></ElSelect></label>
+      <div class="filter-actions">
+        <ElButton native-type="button" :icon="Refresh" size="small" @click="resetFilters">重置</ElButton>
+        <ElButton native-type="submit" :icon="Search" size="small" type="primary" :loading="loadingRows">查询</ElButton>
+      </div>
+    </form>
+
+    <ElAlert v-if="errorMessage" class="nurse-alert" type="error" :closable="false" :title="errorMessage" show-icon />
+
+    <ElSkeleton v-if="initialLoading" class="nurse-skeleton" :rows="8" animated />
+    <div v-else class="nurse-workspace" :class="{'has-patients': showPatientPanel}">
+      <aside v-if="showPatientPanel" class="patient-panel" aria-label="在床患者">
+        <div class="patient-panel__heading"><strong>在床患者</strong><span>{{ patients.length }}</span></div>
+        <div v-if="loadingPatients" class="patient-loading"><span v-for="item in 6" :key="item"></span></div>
+        <div v-else class="patient-list">
+          <button type="button" :class="{selected: !selectedEmgSeq}" @click="selectPatient()"><strong>全部患者</strong><small>显示当前权限范围</small></button>
+          <button v-for="patient in patients" :key="String(patient.emgSeq)" type="button" :class="{selected: Number(patient.emgSeq) === selectedEmgSeq}" @click="selectPatient(patient)">
+            <span class="patient-line"><strong>{{ patientName(patient) }}</strong><b>{{ patientBed(patient) }}</b></span>
+            <small>{{ patientMeta(patient) }}</small>
+          </button>
+          <ElEmpty v-if="!patients.length" :image-size="54" description="暂无在床患者" />
+        </div>
+      </aside>
+
+      <main class="records-panel">
+        <div class="table-wrap">
+          <ElTable v-loading="loadingRows" :data="rows" size="small" height="100%" :row-key="rowKey" :empty-text="errorMessage ? '数据加载失败' : '当前筛选条件下暂无记录'">
+            <ElTableColumn v-for="column in currentPage.columns" :key="column.key" :prop="column.key" :label="column.label" :width="column.width" :min-width="column.minWidth" show-overflow-tooltip>
+              <template #default="{row}"><span v-if="column.key === 'state'" class="state-tag" :class="stateClass(row.state)">{{ readValue(row, column.key) }}</span><span v-else>{{ readValue(row, column.key) }}</span></template>
+            </ElTableColumn>
+            <ElTableColumn v-if="hasRowOperations" fixed="right" label="操作" :width="Math.max(112, ((currentPage.actions?.length || 0) + (currentPage.formFields?.length ? 2 : 0)) * 56)">
+              <template #default="{row}">
+                <ElButton v-for="action in currentPage.actions" :key="action.key" link :type="action.danger ? 'danger' : 'primary'" :disabled="actionDisabled(row, action)" @click="runAction(row, action)">{{ action.label }}</ElButton>
+                <ElButton v-if="currentPage.formFields?.length && permissions.update" link type="primary" :icon="Edit" title="编辑" @click="openEdit(row)" />
+                <ElButton v-if="currentPage.formFields?.length && permissions.delete" link type="danger" :icon="Delete" title="删除" @click="removeRecord(row)" />
+              </template>
+            </ElTableColumn>
+          </ElTable>
+        </div>
+        <footer v-if="currentPage.resource !== 'department-statistics'" class="nurse-pagination"><Pagination v-model="pageConfig" :page-sizes="[20, 50, 100]" @turning-page="handlePageChange" @turning-size="handlePageSizeChange" /></footer>
+      </main>
+    </div>
+
+    <ElDialog v-model="formVisible" :title="`${formMode === 'create' ? '新增' : '编辑'}${currentPage.title}`" width="min(680px, calc(100vw - 32px))" destroy-on-close align-center>
+      <div v-if="currentPage.patientScoped" class="dialog-patient">
+        <span>患者</span><strong>{{ editingRecord?.patientName || selectedPatient?.cstNam || '未选择' }}</strong>
+        <small>{{ editingRecord?.vstCad || selectedPatient?.vstCad || '' }}</small>
+      </div>
+      <ElForm class="record-form" label-position="top" @submit.prevent="saveForm">
+        <ElFormItem label="业务时间" required><ElDatePicker :model-value="textField('occurredAt')" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" format="YYYY-MM-DD HH:mm" @update:model-value="setField('occurredAt', $event)" /></ElFormItem>
+        <ElFormItem v-for="field in currentPage.formFields" :key="field.key" :label="field.label" :required="field.required" :class="{'form-wide': field.kind === 'textarea'}">
+          <ElInput v-if="!field.kind || field.kind === 'text' || field.kind === 'textarea'" :model-value="textField(field.key)" :type="field.kind === 'textarea' ? 'textarea' : 'text'" :rows="3" clearable @update:model-value="setField(field.key, $event)" />
+          <ElInputNumber v-else-if="field.kind === 'number'" :model-value="numberField(field.key)" :min="0" :precision="2" controls-position="right" @update:model-value="setField(field.key, $event)" />
+          <ElDatePicker v-else-if="field.kind === 'datetime'" :model-value="textField(field.key)" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" format="YYYY-MM-DD HH:mm" @update:model-value="setField(field.key, $event)" />
+          <ElSelect v-else-if="field.kind === 'select'" :model-value="textField(field.key)" clearable @update:model-value="setField(field.key, $event)"><ElOption v-for="option in field.options" :key="option.value" v-bind="option" /></ElSelect>
+        </ElFormItem>
+      </ElForm>
+      <template #footer><ElButton @click="formVisible = false">取消</ElButton><ElButton type="primary" :loading="formSaving" @click="saveForm">保存</ElButton></template>
+    </ElDialog>
+  </section>
+</template>
+
+<style scoped>
+.nurse-page { display: flex; min-height: 100%; flex-direction: column; color: #253746; background: #f3f6f8; }
+.nurse-header { display: flex; min-height: 58px; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 22px; border-bottom: 1px solid #dce5e9; background: #fff; }
+.nurse-heading { display: flex; align-items: baseline; gap: 12px; }
+.nurse-heading h1 { margin: 0; color: #264754; font-size: 18px; line-height: 1.3; text-wrap: balance; }
+.nurse-heading span { color: #61717a; font-size: 12px; }
+.header-actions, .filter-actions { display: flex; gap: 8px; }
+.nurse-filters { display: flex; flex: 0 0 auto; align-items: flex-end; gap: 12px 14px; flex-wrap: wrap; padding: 12px 22px; border-bottom: 1px solid #dce5e9; background: #fff; }
+.nurse-filters > label { flex: 1 1 180px; min-width: 180px; }
+.nurse-filters > label > span { display: block; margin-bottom: 5px; color: #536873; font-size: 12px; line-height: 1; }
+.nurse-filters :deep(.el-input), .nurse-filters :deep(.el-select), .nurse-filters :deep(.el-date-editor) { width: 100%; }
+.filter-date { flex-basis: 238px !important; }
+.nurse-alert { flex: 0 0 auto; margin: 12px 22px 0; border-radius: 3px; }
+.nurse-skeleton { margin: 22px; padding: 20px; background: #fff; }
+.nurse-workspace { display: flex; min-width: 0; min-height: 360px; flex: 1 1 auto; gap: 0; padding: 14px 22px 0; overflow: hidden; }
+.patient-panel { display: flex; width: 232px; min-width: 232px; flex-direction: column; overflow: hidden; border: 1px solid #dce5e9; border-right: 0; background: #fff; }
+.patient-panel__heading { display: flex; min-height: 46px; align-items: center; justify-content: space-between; padding: 0 13px; border-bottom: 1px solid #e5ecef; }
+.patient-panel__heading strong { color: #31515c; font-size: 13px; }
+.patient-panel__heading span { color: #6b7d85; font-size: 12px; }
+.patient-list { min-height: 0; flex: 1 1 auto; overflow-y: auto; }
+.patient-list > button { display: block; width: 100%; min-height: 58px; padding: 9px 12px; border: 0; border-bottom: 1px solid #edf1f3; color: #30444d; background: #fff; text-align: left; cursor: pointer; transition: background-color 180ms ease-out; }
+.patient-list > button:hover { background: #f3f8f8; }
+.patient-list > button:focus-visible { position: relative; outline: 2px solid #168c8c; outline-offset: -2px; }
+.patient-list > button.selected { color: #174f51; background: #e9f5f4; }
+.patient-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.patient-line strong { min-width: 0; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.patient-line b { flex: none; color: #b75d20; font-size: 11px; font-weight: 700; }
+.patient-list small { display: block; margin-top: 5px; overflow: hidden; color: #6a7c84; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.patient-loading { padding: 8px 12px; }
+.patient-loading span { display: block; height: 42px; margin-bottom: 8px; background: #edf2f4; animation: pulse 1.4s ease-in-out infinite; }
+.records-panel { display: flex; min-width: 0; min-height: 0; flex: 1 1 auto; flex-direction: column; overflow: hidden; border: 1px solid #dce5e9; background: #fff; }
+.table-wrap { min-width: 0; min-height: 260px; flex: 1 1 auto; overflow: hidden; }
+.table-wrap :deep(.el-table th.el-table__cell) { height: 36px; padding: 5px 0; color: #536873; font-weight: 700; background: #f7fafb; }
+.table-wrap :deep(.el-table td.el-table__cell) { height: 37px; padding: 4px 0; }
+.table-wrap :deep(.el-table .cell) { padding: 0 9px; font-size: 12px; line-height: 24px; }
+.table-wrap :deep(.el-button + .el-button) { margin-left: 6px; }
+.state-tag { display: inline-flex; min-width: 54px; height: 22px; align-items: center; justify-content: center; padding: 0 7px; border-radius: 3px; color: #315e61; background: #e8f4f3; font-size: 11px; }
+.state-pending { color: #805719; background: #fff4dc; }.state-cancelled { color: #8c3b3b; background: #faeaea; }.state-completed, .state-executed, .state-verified { color: #336647; background: #e8f4ec; }
+.nurse-pagination { display: flex; min-height: 48px; flex: 0 0 48px; align-items: center; justify-content: flex-end; padding: 2px 14px; border-top: 1px solid #e5ecef; }
+.dialog-patient { display: flex; align-items: baseline; gap: 9px; margin: -4px 0 16px; padding: 10px 12px; color: #52666f; background: #f3f7f8; font-size: 12px; }
+.dialog-patient strong { color: #244651; font-size: 14px; }.dialog-patient small { color: #6d7f87; }
+.record-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.record-form :deep(.el-form-item) { margin-bottom: 14px; }.record-form :deep(.el-date-editor), .record-form :deep(.el-select), .record-form :deep(.el-input-number) { width: 100%; }
+.form-wide { grid-column: 1 / -1; }
+@keyframes pulse { 50% { opacity: .55; } }
+@media (max-width: 980px) {
+  .nurse-header, .nurse-filters { padding-right: 12px; padding-left: 12px; }
+  .nurse-workspace { flex-direction: column; gap: 10px; overflow: visible; padding-right: 12px; padding-left: 12px; }
+  .patient-panel { width: 100%; min-width: 0; max-height: 230px; border-right: 1px solid #dce5e9; }
+  .records-panel { min-height: 440px; }.nurse-alert { margin-right: 12px; margin-left: 12px; }
+}
+@media (max-width: 640px) {
+  .nurse-header { align-items: flex-start; }.nurse-heading { align-items: flex-start; flex-direction: column; gap: 2px; }
+  .nurse-filters > label, .filter-date { min-width: 100%; flex-basis: 100% !important; }.filter-actions { width: 100%; justify-content: flex-end; }
+  .record-form { grid-template-columns: 1fr; }.form-wide { grid-column: auto; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition-duration: .01ms !important; } }
+</style>

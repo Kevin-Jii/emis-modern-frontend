@@ -1,0 +1,138 @@
+<script setup lang="ts">
+import {computed, onMounted, reactive, ref, watch} from 'vue';
+import {ElAlert, ElButton, ElDatePicker, ElEmpty, ElInput, ElMessage, ElMessageBox, ElPagination, ElSkeleton, ElTable, ElTableColumn} from 'element-plus';
+import type {AuthUser} from '@emis/shared-store';
+import {
+  deleteConditionRecord,
+  deleteDrugRegistration,
+  deleteHandoverRecord,
+  listConditionRecords,
+  listDrugRegistrations,
+  listHandoverRecords,
+  NursingApiError,
+  type NursingApiContext,
+  type NursingRecord
+} from './nursing-api';
+
+type Props = {projectId: string; apiBaseUrl: string; accessToken?: string; user?: AuthUser | null};
+type RecordMode = 'condition' | 'drug' | 'handover';
+
+const props = defineProps<Props>();
+const context = computed<NursingApiContext>(() => ({apiBaseUrl: props.apiBaseUrl, projectId: props.projectId, accessToken: props.accessToken}));
+const currentPath = window.location.pathname.toLowerCase();
+const mode = computed<RecordMode>(() => currentPath.includes('drug-registration') ? 'drug' : currentPath.includes('condition-record-sheet') ? 'condition' : 'handover');
+const title = computed(() => ({condition: '病情护理记录单', drug: '毒麻药品登记', handover: '交接单与告知书'}[mode.value]));
+const emptyDescription = computed(() => ({condition: '暂无病情护理记录', drug: '暂无毒麻药品登记', handover: '暂无交接单或告知书记录'}[mode.value]));
+const emgSeq = ref(new URLSearchParams(window.location.search).get('emgSeq') || '');
+function dateString(date: Date) { return date.toISOString().slice(0, 10); }
+const defaultDrugDateRange = [dateString(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)), dateString(new Date())];
+const query = reactive({pageNum: 1, pageSize: 50, tempno: new URLSearchParams(window.location.search).get('tempno') || '', patientName: '', drugName: '', dateRange: defaultDrugDateRange});
+const rows = ref<NursingRecord[]>([]);
+const total = ref(0);
+const isLoading = ref(false);
+const deletingKey = ref<string | null>(null);
+const errorMessage = ref('');
+
+const columns = computed(() => {
+  if (mode.value === 'drug') return [
+    {key: 'fillDate', label: '日期', minWidth: 140}, {key: 'cstNam', label: '患者姓名', minWidth: 100}, {key: 'mzh', label: '住院/门诊号', minWidth: 120},
+    {key: 'jbmc', label: '疾病/手术名称', minWidth: 150}, {key: 'ypmc', label: '药品名称', minWidth: 130}, {key: 'ypgg', label: '规格', minWidth: 100},
+    {key: 'ypNum', label: '数量', minWidth: 72}, {key: 'drugOcc', label: '用法与用量', minWidth: 130}, {key: 'physicianName', label: '处方医师', minWidth: 100},
+    {key: 'confirmOperName', label: '执行人', minWidth: 100}, {key: 'checkName', label: '核对人', minWidth: 100}
+  ];
+  if (mode.value === 'condition') return [
+    {key: 'hlDate', label: '记录时间', minWidth: 150}, {key: 'tmpNbr', label: '体温', minWidth: 80}, {key: 'hrtRte', label: '心率', minWidth: 80},
+    {key: 'breNbr', label: '呼吸', minWidth: 80}, {key: 'sbpupNbr', label: '收缩压', minWidth: 90}, {key: 'sbpdownNbr', label: '舒张压', minWidth: 90},
+    {key: 'xy', label: '血氧', minWidth: 80}, {key: 'senRctCod', label: '意识', minWidth: 100}, {key: 'bqgc', label: '护理观察', minWidth: 220}, {key: 'hsUsrname', label: '护士', minWidth: 110}
+  ];
+  return [
+    {key: 'hlDate', label: '填写时间', minWidth: 150}, {key: 'tempname', label: '表单名称', minWidth: 180}, {key: 'deptname', label: '转入科室', minWidth: 130},
+    {key: 'hsUsrname', label: '护士', minWidth: 110}, {key: 'createTime', label: '创建时间', minWidth: 150}, {key: 'statusName', label: '状态', minWidth: 90}
+  ];
+});
+
+function valueOf(record: NursingRecord, key: string) { const value = record[key]; return value === undefined || value === null || value === '' ? '未填写' : String(value); }
+function rowKey(record: NursingRecord) { return String(record.drugId ?? record.bqhiSeq ?? record.seqno ?? record.nrsConsentId ?? record.id ?? JSON.stringify(record)); }
+function errorText(error: unknown, fallback: string) { return error instanceof NursingApiError ? error.message : error instanceof Error ? error.message : fallback; }
+function isCancel(error: unknown) { return error === 'cancel' || error === 'close'; }
+
+async function loadRecords() {
+  errorMessage.value = '';
+  if (!emgSeq.value.trim()) { rows.value = []; total.value = 0; errorMessage.value = '当前页面缺少患者就诊序号 emgSeq，请从患者详情进入。'; return; }
+  isLoading.value = true;
+  try {
+    if (mode.value === 'condition') {
+      const page = await listConditionRecords(context.value, {emgSeq: emgSeq.value, pageNum: query.pageNum, pageSize: query.pageSize});
+      rows.value = page.rows; total.value = page.total;
+    } else if (mode.value === 'drug') {
+      const page = await listDrugRegistrations(context.value, {emgSeq: emgSeq.value, startTime: query.dateRange[0], endTime: query.dateRange[1], patientName: query.patientName, drugName: query.drugName, pageNum: query.pageNum, pageSize: query.pageSize});
+      rows.value = page.rows; total.value = page.total;
+    } else {
+      const page = await listHandoverRecords(context.value, {emgSeq: emgSeq.value, tempno: query.tempno || undefined, pageNum: query.pageNum, pageSize: query.pageSize});
+      rows.value = page.rows; total.value = page.total;
+    }
+  } catch (error) { rows.value = []; total.value = 0; errorMessage.value = errorText(error, `${title.value}加载失败`); }
+  finally { isLoading.value = false; }
+}
+
+async function removeRecord(record: NursingRecord) {
+  const key = rowKey(record);
+  const primaryKey = mode.value === 'drug' ? record.drugId : mode.value === 'condition' ? (record.bqhiSeq ?? record.hljldSeq) : (record.seqno ?? record.nrsConsentId ?? record.id);
+  if (primaryKey === undefined || primaryKey === null || deletingKey.value) { errorMessage.value = '记录缺少可删除的主键，未发送删除请求。'; return; }
+  try { await ElMessageBox.confirm(`确认删除这条${title.value}吗？`, '删除记录', {type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消'}); }
+  catch (error) { if (!isCancel(error)) errorMessage.value = errorText(error, '删除确认失败'); return; }
+  deletingKey.value = key;
+  try {
+    if (mode.value === 'drug') await deleteDrugRegistration(context.value, primaryKey);
+    else if (mode.value === 'condition') await deleteConditionRecord(context.value, primaryKey);
+    else await deleteHandoverRecord(context.value, primaryKey);
+    ElMessage.success(`${title.value}已删除`);
+    await loadRecords();
+  } catch (error) { errorMessage.value = errorText(error, `${title.value}删除失败`); }
+  finally { deletingKey.value = null; }
+}
+
+function searchRecords() { query.pageNum = 1; void loadRecords(); }
+function changePage(page: number) { query.pageNum = page; void loadRecords(); }
+function changePageSize(size: number) { query.pageSize = size; query.pageNum = 1; void loadRecords(); }
+watch(() => [props.projectId, props.accessToken], () => { void loadRecords(); });
+onMounted(loadRecords);
+</script>
+
+<template>
+  <section class="nursing-records-page">
+    <div class="nursing-records-toolbar">
+      <template v-if="mode === 'drug'">
+        <ElDatePicker v-model="query.dateRange" type="daterange" value-format="YYYY-MM-DD" range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期" />
+        <ElInput v-model="query.patientName" class="nursing-records-filter" clearable placeholder="患者姓名" @keyup.enter="searchRecords" />
+        <ElInput v-model="query.drugName" class="nursing-records-filter" clearable placeholder="药品名称" @keyup.enter="searchRecords" />
+      </template>
+      <ElInput v-else v-model="query.tempno" class="nursing-records-filter" clearable placeholder="表单类型编码（可选）" @keyup.enter="searchRecords" />
+      <ElButton type="primary" @click="searchRecords">查询</ElButton>
+      <ElButton :loading="isLoading" @click="loadRecords">刷新</ElButton>
+    </div>
+    <ElAlert v-if="errorMessage" class="nursing-records-alert" type="error" :closable="false" :title="errorMessage" />
+    <section class="nursing-records-table" :aria-busy="isLoading">
+      <ElSkeleton v-if="isLoading" :rows="7" animated />
+      <ElTable v-else-if="rows.length" :data="rows" :row-key="rowKey" border stripe>
+        <ElTableColumn type="index" label="#" width="52" />
+        <ElTableColumn v-for="column in columns" :key="column.key" :label="column.label" :min-width="column.minWidth" show-overflow-tooltip><template #default="{row}">{{ valueOf(row, column.key) }}</template></ElTableColumn>
+        <ElTableColumn label="操作" width="84" fixed="right"><template #default="{row}"><ElButton link type="danger" :loading="deletingKey === rowKey(row)" @click="removeRecord(row)">删除</ElButton></template></ElTableColumn>
+      </ElTable>
+      <ElEmpty v-else :description="emptyDescription" />
+    </section>
+    <ElPagination v-if="total" v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" :page-sizes="[50, 100]" layout="total, sizes, prev, pager, next" @current-change="changePage" @size-change="changePageSize" />
+  </section>
+</template>
+
+<style scoped>
+.nursing-records-page { min-height: 100%; background: #fff; color: #172b36; }
+.nursing-records-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 22px; border-bottom: 1px solid #dbe4e8; background: #f6f9fa; }
+.nursing-records-filter { width: 190px; }
+.nursing-records-alert { margin: 14px 22px 0; }
+.nursing-records-table { min-height: 300px; padding: 0 22px 14px; overflow: auto; }
+.nursing-records-table :deep(.el-table) { margin-top: 14px; }
+.nursing-records-table :deep(.el-skeleton) { padding-top: 20px; }
+.nursing-records-page > :deep(.el-pagination) { padding: 12px 22px 18px; }
+@media (max-width: 700px) { .nursing-records-toolbar, .nursing-records-table { padding-right: 16px; padding-left: 16px; } .nursing-records-alert { margin-right: 16px; margin-left: 16px; } .nursing-records-filter { width: min(100%, 220px); } }
+</style>

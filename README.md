@@ -6,7 +6,7 @@
 
 - `apps/vue3-web`：Vue 3 + Vite 应用宿主。
 - `packages/ui-wc`：基于 Lit 的自定义元素，是共享行为和样式的唯一事实来源。
-- `packages/ui-vue`：Web Components 的 Vue 3 适配器。后台壳层的左侧导航使用 Element Plus 的 `el-menu`。
+- `packages/ui-vue`：Web Components 的 Vue 3 适配器。后台壳层左侧显示认证接口返回的完整菜单树，使用 Element Plus 的 `el-menu` 和 `el-sub-menu` 展开业务子页面。
 - `packages/config`：共享的 TypeScript 配置。
 
 ## 常用命令
@@ -65,6 +65,12 @@ Vue 适配器会将该对象转发给 Lit 元素，但不负责接口请求或�
 
 业务页面路径统一登记在 `apps/vue3-web/src/router/route-whitelist.ts`。未登记的菜单路径显示“缺少路由配置”404 页面；已登记但组件为 `null` 的路径显示“空空如也”状态页。两种状态页使用医疗主题图片，不再显示业务模板占位内容。
 
+### 一级模块与业务子页面 Tab
+
+认证菜单接口返回的树形菜单完整显示在主侧栏，父菜单可以展开和收起，子菜单直接进入对应业务页面。内容区保留已打开业务 Tab 的状态，但不改变后端返回的菜单树、不删除菜单，也不增加数量徽标。
+
+子菜单仍然使用认证后的 `path`、`componentPath` 和项目权限，不在前端复制固定业务菜单。未登记的子页面继续显示缺少路由状态，后端没有真实接口契约的页面继续显示明确阻塞状态。
+
 ## 用户身份初始化
 
 页面进入时，`emis-admin-shell` 请求 `GET /api/v1/auth/me`，开发环境由 Vite 代理到 `http://127.0.0.1:8921/api/v1/auth/me`，并携带 `credentials: include`。如果宿主传入 `requestParams.access_token`，请求同时使用 Bearer Token。菜单请求使用 `GET /api/v1/projects/{projectId}/session`，从 `data.menus` 组装权限树。响应兼容新接口的 `data` 结构和 RuoYi 兼容接口的 `user` 结构，壳层会统一读取 `userName`、`empName`、`deptName` 和 `hospitalName` 并显示到顶部。
@@ -97,6 +103,21 @@ GET /api/v1/projects/{projectId}/patients/fields
 | 传染病登记 | `/registrationTriageInfectious` | `infectious-diseases` |
 
 页面实现位于 `apps/vue3-web/src/modules/registration/`。页面统一使用 `/api/v1/projects/{projectId}/registrations/{resource}` 的 Bearer 认证 REST 接口；字典使用 `/api/v1/projects/{projectId}/dictionaries/items`，发热页面还接入 `fever-patients/{id}/epidemiology` 流行病学子资源。开发环境可通过 `VITE_EMIS_API_TARGET` 覆盖后端代理地址。
+
+## Dialog 与 Drawer 公共组件
+
+`packages/ui-vue` 提供 `EmisDialog` 和 `EmisDrawer`，统一使用 EMIS 项目图标、蓝色标题栏、便捷关闭按钮和全屏切换按钮。业务页面只需要传入 `v-model` 和 `title`，内容与 `footer` 插槽保持 Element Plus 的使用方式：
+
+```vue
+<EmisDrawer v-model="visible" title="犬伤登记">
+  <RegistrationForm />
+  <template #footer>
+    <ElButton @click="visible = false">取消</ElButton>
+  </template>
+</EmisDrawer>
+```
+
+全屏状态由公共组件内部维护，关闭时会自动恢复；传入 `before-close` 时，标题栏关闭按钮也会复用业务的关闭校验。
 
 ## 床位卡公共组件
 

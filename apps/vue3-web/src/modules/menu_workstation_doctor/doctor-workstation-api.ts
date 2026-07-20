@@ -1,0 +1,162 @@
+export type DoctorWorkstationApiContext = {
+  apiBaseUrl: string;
+  projectId: string;
+  accessToken?: string;
+};
+
+export type DoctorPermissionSet = {
+  query: boolean;
+  create: boolean;
+  update: boolean;
+  delete: boolean;
+  export: boolean;
+};
+
+export type DoctorPatient = Record<string, unknown> & {
+  patientId?: number;
+  emgSeq?: number;
+  vstCad?: string;
+  cstNam?: string;
+  cstSexCodName?: string;
+  cstAge?: string;
+  cstAgeCodeNam?: string;
+  bedNum?: string;
+  lqBedNam?: string;
+  lgBedNam?: string;
+  fssBedNam?: string;
+  frlgBedNam?: string;
+  cyBed?: string;
+  emgDat?: string;
+  hisYsZd?: string;
+};
+
+export type DoctorRecord = {
+  recordId: number;
+  projectId: number;
+  resource: 'orders' | 'charges';
+  emgSeq: number;
+  patientId: number;
+  vstCad: string;
+  patientName: string;
+  businessNo: string;
+  occurredAt: string;
+  state: string;
+  fields: Record<string, unknown>;
+  departmentId: number;
+  ownerUserId: number;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type DoctorRecordInput = {
+  emgSeq?: number;
+  patientId?: number;
+  vstCad?: string;
+  patientName?: string;
+  occurredAt?: string;
+  fields: Record<string, unknown>;
+  version?: number;
+};
+
+export type DoctorListQuery = {
+  condition?: string;
+  emgSeq?: number;
+  startDate?: string;
+  endDate?: string;
+  state?: string;
+  pageNum: number;
+  pageSize: number;
+};
+
+export type DoctorPage<T> = {
+  rows: T[];
+  total: number;
+  pageNum: number;
+  pageSize: number;
+  permissions: DoctorPermissionSet;
+};
+
+export class DoctorWorkstationApiError extends Error {
+  constructor(public status: number, public code: string, message: string) {
+    super(message);
+  }
+}
+
+function endpoint(context: DoctorWorkstationApiContext, path: string) {
+  if (!context.projectId) throw new DoctorWorkstationApiError(400, 'PROJECT_REQUIRED', '缺少项目上下文');
+  const base = context.apiBaseUrl.replace(/\/$/, '');
+  return `${base}/v1/projects/${encodeURIComponent(context.projectId)}/doctor-workstation${path}`;
+}
+
+function headers(context: DoctorWorkstationApiContext, json = false) {
+  const result: Record<string, string> = {Accept: 'application/json'};
+  if (json) result['Content-Type'] = 'application/json';
+  if (context.accessToken) result.Authorization = `Bearer ${context.accessToken}`;
+  return result;
+}
+
+async function request<T>(context: DoctorWorkstationApiContext, path: string, init: RequestInit = {}) {
+  const response = await fetch(endpoint(context, path), {
+    credentials: 'include', ...init, headers: {...headers(context, Boolean(init.body)), ...(init.headers || {})}
+  });
+  if (response.status === 204) return undefined as T;
+  let payload: Record<string, unknown> = {};
+  try { payload = await response.json(); } catch { payload = {}; }
+  if (!response.ok) {
+    throw new DoctorWorkstationApiError(
+      response.status,
+      String(payload.errorCode || payload.code || 'DOCTOR_WORKSTATION_ERROR'),
+      String(payload.message || `请求失败（HTTP ${response.status}）`)
+    );
+  }
+  return payload.data as T;
+}
+
+function queryString(moduleCode: string, values: Record<string, unknown>) {
+  const query = new URLSearchParams({moduleCode});
+  Object.entries(values).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') query.set(key, String(value));
+  });
+  return query.toString();
+}
+
+export function listDoctorPatients(context: DoctorWorkstationApiContext, moduleCode: string, query: DoctorListQuery) {
+  return request<DoctorPage<DoctorPatient>>(context, `/patients?${queryString(moduleCode, query)}`);
+}
+
+export function listDoctorRecords(context: DoctorWorkstationApiContext, moduleCode: string, resource: string, query: DoctorListQuery) {
+  return request<DoctorPage<DoctorRecord>>(context, `/${encodeURIComponent(resource)}?${queryString(moduleCode, query)}`);
+}
+
+export function createDoctorOrder(context: DoctorWorkstationApiContext, input: DoctorRecordInput) {
+  return request<DoctorRecord>(context, `/orders?${queryString('DOCTOR_ORDER', {})}`, {
+    method: 'POST', body: JSON.stringify(input)
+  });
+}
+
+export function updateDoctorOrder(context: DoctorWorkstationApiContext, recordId: number, input: DoctorRecordInput) {
+  return request<DoctorRecord>(context, `/orders/${recordId}?${queryString('DOCTOR_ORDER', {})}`, {
+    method: 'PUT', body: JSON.stringify(input)
+  });
+}
+
+export function deleteDoctorOrder(context: DoctorWorkstationApiContext, recordId: number, version: number) {
+  return request<void>(context, `/orders/${recordId}?${queryString('DOCTOR_ORDER', {version})}`, {method: 'DELETE'});
+}
+
+export function transitionDoctorRecord(
+  context: DoctorWorkstationApiContext,
+  moduleCode: string,
+  resource: string,
+  recordId: number,
+  action: 'stop' | 'revoke' | 'cancel',
+  version: number,
+  fields: Record<string, unknown>
+) {
+  return request<DoctorRecord>(
+    context,
+    `/${encodeURIComponent(resource)}/${recordId}/${action}?${queryString(moduleCode, {})}`,
+    {method: 'PATCH', body: JSON.stringify({version, fields})}
+  );
+}

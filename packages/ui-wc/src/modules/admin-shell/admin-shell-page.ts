@@ -34,7 +34,9 @@ export class AdminShell extends LitElement {
       --admin-line: #e4e7ed;
       --admin-bg: #f5f7fa;
       display: block;
+      height: 100dvh;
       min-height: 100vh;
+      overflow: hidden;
       color: var(--admin-ink);
       background: var(--admin-bg);
       font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -46,7 +48,9 @@ export class AdminShell extends LitElement {
     .admin-shell {
       display: grid;
       grid-template-rows: 36px minmax(0, 1fr);
-      min-height: 100vh;
+      height: 100%;
+      min-height: 0;
+      overflow: hidden;
     }
 
     .topbar {
@@ -140,8 +144,10 @@ export class AdminShell extends LitElement {
     .workspace {
       display: grid;
       grid-template-columns: 240px minmax(0, 1fr);
+      height: 100%;
       min-width: 0;
       min-height: 0;
+      overflow: hidden;
     }
 
     .sidebar {
@@ -170,7 +176,7 @@ export class AdminShell extends LitElement {
 
     .menu-wrap { flex: 1; min-height: 0; padding: 6px 8px; overflow: auto; }
 
-    ::slotted(.element-menu-slot) { display: block; min-height: 100%; }
+    ::slotted(.element-menu-slot) { display: block; min-height: 100%; overflow: visible; }
 
     .sidebar-footer {
       display: flex;
@@ -192,6 +198,7 @@ export class AdminShell extends LitElement {
     .content {
       display: flex;
       flex-direction: column;
+      height: 100%;
       min-width: 0;
       min-height: 0;
       padding: 0;
@@ -213,6 +220,7 @@ export class AdminShell extends LitElement {
       width: 100%;
       min-width: 0;
       min-height: 0;
+      overflow: visible;
     }
 
     sl-button::part(base) { border-radius: 3px; font-weight: 650; }
@@ -256,10 +264,11 @@ export class AdminShell extends LitElement {
     }
 
     @media (max-width: 680px) {
-      .admin-shell { grid-template-rows: 36px auto; }
-      .workspace, .collapsed { display: block; }
+      .admin-shell { grid-template-rows: 36px minmax(0, 1fr); }
+      .workspace, .collapsed { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
       .sidebar { max-height: 310px; border-right: 0; border-bottom: 1px solid var(--admin-line); }
       .collapsed .sidebar { display: none; }
+      .collapsed { grid-template-rows: minmax(0, 1fr); }
       .content { padding: 0; }
     }
 
@@ -443,7 +452,7 @@ export class AdminShell extends LitElement {
       const menus = this.extractMenus(payload).filter(menu => !this.isHidden(menu));
       if (!menus.length) throw new Error('接口返回的 menuList 为空');
       this.menus = menus;
-      this.activePath = this.findFirstPath(menus);
+      this.activePath = this.findMenuPathForCurrentLocation(menus) || this.findFirstPath(menus);
       this.menuState = 'ready';
       this.dispatchEvent(new CustomEvent('emis-menus-loaded', {
         bubbles: true,
@@ -520,6 +529,43 @@ export class AdminShell extends LitElement {
       } else if (menu.path) return menu.path;
     }
     return '';
+  }
+
+  private normalizeMenuPath(path: string) {
+    const value = path.trim().split(/[?#]/, 1)[0];
+    if (!value) return '';
+    const withLeadingSlash = value.startsWith('/') ? value : `/${value}`;
+    return withLeadingSlash.length > 1 ? withLeadingSlash.replace(/\/+$/, '') : withLeadingSlash;
+  }
+
+  private menuPathCandidates(menu: AdminMenu) {
+    return [
+      menu.path,
+      menu.name,
+      menu.componentPath,
+      menu.meta?.componentPath,
+      menu.meta?.activeMenu
+    ]
+      .filter((path): path is string => Boolean(path?.trim()))
+      .map(path => this.normalizeMenuPath(path));
+  }
+
+  private findMenuPathForCurrentLocation(menus: AdminMenu[]) {
+    if (typeof window === 'undefined') return '';
+    const currentPath = this.normalizeMenuPath(window.location.pathname || '/');
+    if (!currentPath) return '';
+
+    const find = (items: AdminMenu[]): string => {
+      for (const menu of items) {
+        const children = this.visibleChildren(menu);
+        const childPath = find(children);
+        if (childPath) return childPath;
+        if (this.menuPathCandidates(menu).includes(currentPath)) return menu.path;
+      }
+      return '';
+    };
+
+    return find(menus);
   }
 
   private countMenus(menus: AdminMenu[]): number {

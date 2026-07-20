@@ -41,6 +41,14 @@ type PatientResponse = {
   total?: number;
 };
 
+type PatientRowsPayload = {
+  rows?: unknown;
+  list?: unknown;
+  total?: number;
+  pageNum?: number;
+  pageSize?: number;
+};
+
 type PatientFieldsResponse = PatientResponse & {
   data?: {
     fields?: PatientField[];
@@ -206,6 +214,24 @@ function applyResponseError(payload: PatientResponse) {
   }
 }
 
+function responseRows(payload: PatientResponse): PatientRow[] {
+  if (Array.isArray(payload.data)) return payload.data as PatientRow[];
+  if (!payload.data || typeof payload.data !== 'object') return [];
+  const data = payload.data as PatientRowsPayload;
+  const rows = data.rows ?? data.list;
+  return Array.isArray(rows) ? rows as PatientRow[] : [];
+}
+
+function responseTotal(payload: PatientResponse): number {
+  if (payload.page?.total !== undefined) return payload.page.total;
+  if (payload.total !== undefined) return payload.total;
+  if (payload.data && typeof payload.data === 'object') {
+    const data = payload.data as PatientRowsPayload;
+    if (data.total !== undefined) return data.total;
+  }
+  return 0;
+}
+
 function buildQuery() {
   const query = new URLSearchParams();
   const values: Record<string, string | number> = {
@@ -269,8 +295,8 @@ async function loadPatients() {
     const payload = await response.json() as PatientResponse;
     applyResponseError(payload);
     if (requestId !== requestSequence) return;
-    rows.value = Array.isArray(payload.data) ? payload.data as PatientRow[] : [];
-    total.value = payload.page?.total ?? payload.total ?? 0;
+    rows.value = responseRows(payload);
+    total.value = responseTotal(payload);
     if (selectedEmgSeq.value && !rows.value.some(row => String(row.emgSeq) === String(selectedEmgSeq.value))) {
       selectedEmgSeq.value = '';
     }

@@ -2,6 +2,8 @@ import EmisButton from './components/EmisButton.vue';
 import AdminShell from './components/AdminShell.vue';
 import BedCard from './components/BedCard.vue';
 import BedCardList from './components/BedCardList.vue';
+import EmisDialog from './components/EmisDialog.vue';
+import EmisDrawer from './components/EmisDrawer.vue';
 import Pagination from './components/Pagination.vue';
 import DoubleBindCheckbox from './components/DoubleBindCheckbox.vue';
 import DoubleBindRadio from './components/DoubleBindRadio.vue';
@@ -28,6 +30,6 @@ import NRSNips from './components/NRSNips.vue';
 import FallBed from './components/FallBed.vue';
 import 'element-plus/dist/index.css';
 
-export {EmisButton, AdminShell, BedCard, BedCardList, Pagination, DoubleBindCheckbox, DoubleBindRadio, DoubleBindSelect, DatePicker, InputSearch, QuickSearchTableList, SvgIcon, FormCheckbox, FormRadio, AsideCard, IframePrintTable, NrsScore, NRSScale, NRSFacial, NRSVrs, NRSVas, NRSBas, NRSFlacc, NRSPainad, NRSCritically, NRSRuler, NRSNips, FallBed};
+export {EmisButton, AdminShell, BedCard, BedCardList, EmisDialog, EmisDrawer, Pagination, DoubleBindCheckbox, DoubleBindRadio, DoubleBindSelect, DatePicker, InputSearch, QuickSearchTableList, SvgIcon, FormCheckbox, FormRadio, AsideCard, IframePrintTable, NrsScore, NRSScale, NRSFacial, NRSVrs, NRSVas, NRSBas, NRSFlacc, NRSPainad, NRSCritically, NRSRuler, NRSNips, FallBed};
 export type {PaginationModel} from './components/Pagination.vue';
 export * from '@emis/ui-wc';

@@ -11,6 +11,7 @@
     "clean": "rimraf dist"
   },
   "dependencies": {
+    "@element-plus/icons-vue": "^2.3.2",
     "@emis/shared-store": "workspace:*",
     "@emis/ui-vue": "workspace:*",
     "element-plus": "^2.14.3",

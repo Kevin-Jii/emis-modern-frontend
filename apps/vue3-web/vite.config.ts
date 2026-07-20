@@ -14,6 +14,16 @@ export default defineConfig(({mode}) => {
       target: apiTarget,
       changeOrigin: true,
       secure: false
+    },
+    '/login': {
+      target: apiTarget,
+      changeOrigin: true,
+      secure: false
+    },
+    '/static': {
+      target: apiTarget,
+      changeOrigin: true,
+      secure: false
     }
   };
 

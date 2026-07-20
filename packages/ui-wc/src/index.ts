@@ -15,6 +15,8 @@ import '@shoelace-style/shoelace/dist/themes/light.css';
 import './modules/admin-shell/index.js';
 import './modules/bed-card/index.js';
 
+export const emisProjectIconUrl = new URL('./assets/emis-project-icon.svg', import.meta.url).href;
+
 export * from './components/emis-button.js';
 export * from './components/legacy-control.types.js';
 export * from './components/emis-double-bind-checkbox.js';

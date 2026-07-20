@@ -6,7 +6,6 @@ import {
   ElCheckboxGroup,
   ElCol,
   ElDatePicker,
-  ElDrawer,
   ElForm,
   ElFormItem,
   ElInput,
@@ -16,6 +15,7 @@ import {
   ElRow,
   ElSelect
 } from 'element-plus';
+import {EmisDrawer} from '@emis/ui-vue';
 import type {RegistrationOption} from './registration-api';
 
 export type RegistrationField = {
@@ -73,7 +73,7 @@ function close() {
 </script>
 
 <template>
-  <ElDrawer v-model="visible" :title="title" size="min(760px, 96vw)" :close-on-click-modal="false" :before-close="(done: () => void) => { if (!saving) done(); }">
+  <EmisDrawer v-model="visible" :title="title" size="min(760px, 96vw)" :close-on-click-modal="false" :before-close="(done: () => void) => { if (!saving) done(); }">
     <p v-if="description" class="drawer-description">{{ description }}</p>
     <div v-if="formError" class="drawer-error" role="alert">{{ formError }}</div>
     <ElForm label-position="top" class="registration-form">
@@ -141,7 +141,7 @@ function close() {
         <ElButton type="primary" :loading="saving" @click="submit">保存</ElButton>
       </div>
     </template>
-  </ElDrawer>
+  </EmisDrawer>
 </template>
 
 <style scoped>

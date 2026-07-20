@@ -78,20 +78,22 @@ const collectParentPaths = (path: string, items = menus.value, parents: string[]
   return [];
 };
 
-const renderMenuLabel = (menu: AdminMenu) => h('span', {class: 'admin-menu-label'}, [
-  h('span', {class: 'admin-menu-title'}, menuTitle(menu))
-]);
-
 function renderMenuItems(items: AdminMenu[]): VNode[] {
   return items.map(menu => {
   const children = visibleChildren(menu);
   if (children.length) {
     return h(ElSubMenu, {index: menu.path}, {
-      title: () => renderMenuLabel(menu),
+      title: () => h('span', {class: 'admin-menu-label'}, [
+        h('span', {class: 'admin-menu-title'}, menuTitle(menu))
+      ]),
       default: () => renderMenuItems(children)
     });
   }
-  return h(ElMenuItem, {index: menu.path}, {default: () => renderMenuLabel(menu)});
+  return h(ElMenuItem, {index: menu.path, title: menuTitle(menu)}, {
+    default: () => h('span', {class: 'admin-menu-label'}, [
+      h('span', {class: 'admin-menu-title'}, menuTitle(menu))
+    ])
+  });
   });
 }
 

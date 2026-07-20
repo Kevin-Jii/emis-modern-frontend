@@ -18,18 +18,11 @@ const emit = defineEmits<{
 
 <template>
   <section class="registration-page">
-    <header class="registration-heading">
-      <div>
-        <h1>{{ title }}</h1>
-        <p>{{ description }}</p>
-      </div>
-      <div class="registration-heading-actions">
-        <slot name="heading-actions" />
-      </div>
-    </header>
-
     <section class="registration-toolbar" aria-label="查询条件">
       <slot name="filters" />
+      <div class="registration-toolbar-actions">
+        <slot name="heading-actions" />
+      </div>
     </section>
 
     <ElAlert v-if="errorMessage" class="registration-alert" type="error" :closable="false" :title="errorMessage" />
@@ -60,18 +53,7 @@ const emit = defineEmits<{
   color: #172033;
 }
 
-.registration-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 18px 22px 14px;
-  border-bottom: 1px solid #e2e8f0;
-}
-
-h1 { margin: 0; color: #1e293b; font-size: 20px; font-weight: 650; line-height: 1.3; }
-.registration-heading p { max-width: 70ch; margin: 5px 0 0; color: #64748b; font-size: 12px; line-height: 1.5; }
-.registration-heading-actions { display: flex; flex: 0 0 auto; gap: 8px; }
+.registration-toolbar-actions { display: flex; flex: 0 0 auto; gap: 8px; margin-left: auto; }
 
 .registration-toolbar {
   display: flex;
@@ -96,8 +78,7 @@ h1 { margin: 0; color: #1e293b; font-size: 20px; font-weight: 650; line-height: 
 .registration-footer { display: flex; align-items: center; justify-content: flex-end; gap: 16px; min-height: 48px; padding: 6px 22px; border-top: 1px solid #e2e8f0; background: #fff; }
 
 @media (max-width: 760px) {
-  .registration-heading { display: block; padding: 14px 16px 12px; }
-  .registration-heading-actions { margin-top: 10px; }
+  .registration-toolbar-actions { width: 100%; margin-left: 0; }
   .registration-toolbar, .registration-table { padding-left: 16px; padding-right: 16px; }
   .registration-toolbar :deep(.el-input), .registration-toolbar :deep(.el-select), .registration-toolbar :deep(.el-date-editor) { width: min(100%, 220px); }
   .registration-footer { padding-left: 16px; padding-right: 16px; }
