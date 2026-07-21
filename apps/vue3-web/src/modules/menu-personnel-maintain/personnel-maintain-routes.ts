@@ -1,4 +1,5 @@
 import type {Component} from 'vue';
+import OrganizationConfigPage from './OrganizationConfigPage.vue';
 import PersonnelMaintainUnavailablePage from './PersonnelMaintainUnavailablePage.vue';
 import {personnelMaintainPageContracts} from './personnel-maintain-contract';
 
@@ -8,10 +9,13 @@ import {personnelMaintainPageContracts} from './personnel-maintain-contract';
  * module can remain isolated from shared router ownership.
  */
 export const personnelMaintainRouteEntries: Record<string, Component> = Object.fromEntries(
-  personnelMaintainPageContracts.flatMap((page) => [
-    [page.routePath, PersonnelMaintainUnavailablePage],
-    [`/${page.legacyRouteName}`, PersonnelMaintainUnavailablePage],
-    [`/${page.componentPath}`, PersonnelMaintainUnavailablePage],
-    [`/src/${page.componentPath}`, PersonnelMaintainUnavailablePage]
-  ])
+  personnelMaintainPageContracts.flatMap((page) => {
+    const component = page.key === 'maintain-basic-info' ? OrganizationConfigPage : PersonnelMaintainUnavailablePage;
+    return [
+      [page.routePath, component],
+      [`/${page.legacyRouteName}`, component],
+      [`/${page.componentPath}`, component],
+      [`/src/${page.componentPath}`, component]
+    ];
+  })
 );

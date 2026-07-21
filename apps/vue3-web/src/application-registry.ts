@@ -1,0 +1,176 @@
+import {defineAsyncComponent, type Component} from 'vue';
+import {
+  Collection,
+  DataAnalysis,
+  Document,
+  Files,
+  FirstAidKit,
+  Grid,
+  List,
+  Memo,
+  Monitor,
+  Operation,
+  Setting,
+  Tickets,
+  User,
+  UserFilled
+} from '@element-plus/icons-vue';
+import type {ApplicationConfiguration} from './modules/application-center/application-center-api';
+
+const DoctorWorkstationPage = defineAsyncComponent(() => import('../../doctor-remote/src/DoctorWorkstationPage.vue'));
+const NursingAssessmentPage = defineAsyncComponent(() => import('./modules/menu-manage-nursing/NursingAssessmentPage.vue'));
+const NursingManagementPage = defineAsyncComponent(() => import('./modules/menu-manage-nursing/NursingManagementPage.vue'));
+const NursingRecordsPage = defineAsyncComponent(() => import('./modules/menu-manage-nursing/NursingRecordsPage.vue'));
+const NursingThirdLinkPage = defineAsyncComponent(() => import('./modules/menu-manage-nursing/NursingThirdLinkPage.vue'));
+const NurseWorkstationPage = defineAsyncComponent(() => import('./modules/menu_workstation_nurse/NurseWorkstationPage.vue'));
+const InfusionLabelsPage = defineAsyncComponent(() => import('./modules/menu_workstation_nurse/InfusionLabelsPage.vue'));
+const DocumentPlatformPage = defineAsyncComponent(() => import('./modules/document-center/DocumentPlatformPage.vue'));
+const BasicDeviceManagePage = defineAsyncComponent(() => import('./modules/menu-manage-basic/BasicDeviceManagePage.vue'));
+const BasicManageDictionaryPage = defineAsyncComponent(() => import('./modules/menu-basic-manage/BasicManageDictionaryPage.vue'));
+const PersonnelMaintainPage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/OrganizationConfigPage.vue'));
+const ApplicationCenterConfigPage = defineAsyncComponent(() => import('./modules/application-center/ApplicationCenterConfigPage.vue'));
+const PreTriageRegistrationPage = defineAsyncComponent(() => import('./modules/pre-triage/PreTriageRegistrationPage.vue'));
+const GradeformsRatingPage = defineAsyncComponent(() => import('./modules/gradeforms/RatingListPage.vue'));
+const GradeformsBradenPage = defineAsyncComponent(() => import('./modules/gradeforms/BradenListPage.vue'));
+const GradeformsSysAssessPage = defineAsyncComponent(() => import('./modules/gradeforms/SysAssessPage.vue'));
+const ApplicationUnavailablePage = defineAsyncComponent(() => import('./modules/application-center/ApplicationUnavailablePage.vue'));
+
+export type ApplicationMenu = {
+  id: string;
+  menuId: number;
+  title: string;
+  path: string;
+  componentKey: string;
+  iconKey: string;
+  icon: Component;
+  component: Component;
+  group?: string;
+};
+
+export type BusinessApplication = {
+  id: string;
+  applicationId: number;
+  name: string;
+  shortName: string;
+  description: string;
+  color: string;
+  softColor: string;
+  iconKey: string;
+  icon: Component;
+  defaultPath: string;
+  menus: ApplicationMenu[];
+};
+
+const iconRegistry: Record<string, Component> = {
+  collection: Collection,
+  'data-analysis': DataAnalysis,
+  document: Document,
+  files: Files,
+  'first-aid-kit': FirstAidKit,
+  grid: Grid,
+  list: List,
+  memo: Memo,
+  monitor: Monitor,
+  operation: Operation,
+  setting: Setting,
+  tickets: Tickets,
+  user: User,
+  'user-filled': UserFilled
+};
+
+const componentRegistry: Record<string, Component> = {
+  'application-center-config': ApplicationCenterConfigPage,
+  'basic-device': BasicDeviceManagePage,
+  'basic-dictionary': BasicManageDictionaryPage,
+  'doctor-workstation': DoctorWorkstationPage,
+  'document-platform': DocumentPlatformPage,
+  'gradeforms-braden': GradeformsBradenPage,
+  'gradeforms-rating': GradeformsRatingPage,
+  'gradeforms-sys-assess': GradeformsSysAssessPage,
+  'nurse-infusion-labels': InfusionLabelsPage,
+  'nurse-workstation': NurseWorkstationPage,
+  'nursing-assessment': NursingAssessmentPage,
+  'nursing-management': NursingManagementPage,
+  'nursing-records': NursingRecordsPage,
+  'nursing-third-link': NursingThirdLinkPage,
+  'personnel-maintenance': PersonnelMaintainPage,
+  'pre-triage-registration': PreTriageRegistrationPage
+};
+
+export const applicationIconOptions = [
+  {key: 'user-filled', label: '人员'},
+  {key: 'first-aid-kit', label: '医疗箱'},
+  {key: 'document', label: '文书'},
+  {key: 'setting', label: '设置'},
+  {key: 'collection', label: '集合'},
+  {key: 'data-analysis', label: '数据'},
+  {key: 'files', label: '文件'},
+  {key: 'grid', label: '应用'},
+  {key: 'list', label: '列表'},
+  {key: 'memo', label: '记录'},
+  {key: 'monitor', label: '工作台'},
+  {key: 'operation', label: '操作'},
+  {key: 'tickets', label: '单据'},
+  {key: 'user', label: '用户'}
+];
+
+export const applicationComponentOptions = [
+  {key: 'application-center-config', label: '应用配置', permissionModule: 'APPLICATION_CENTER_CONFIG'},
+  {key: 'basic-device', label: '设备维护', permissionModule: 'BASIC_DEVICE'},
+  {key: 'basic-dictionary', label: '业务字典', permissionModule: 'MENU_BASIC_MANAGE'},
+  {key: 'doctor-workstation', label: '医生工作站', permissionModule: 'DOCTOR_ORDER'},
+  {key: 'document-platform', label: '文书平台', permissionModule: 'DOCUMENT_CENTER'},
+  {key: 'gradeforms-braden', label: 'Braden 评分', permissionModule: 'GRADEFORMS'},
+  {key: 'gradeforms-rating', label: '分级评估', permissionModule: 'GRADEFORMS'},
+  {key: 'gradeforms-sys-assess', label: '系统评估', permissionModule: 'GRADEFORMS'},
+  {key: 'nurse-infusion-labels', label: '输液贴', permissionModule: 'NURSE_INFUSION_LABEL'},
+  {key: 'nurse-workstation', label: '护士工作站', permissionModule: 'NURSE_ORDER_EXECUTION'},
+  {key: 'nursing-assessment', label: '护理评估', permissionModule: 'NURSING_SHEET_ASSESSMENT'},
+  {key: 'nursing-management', label: '护理管理', permissionModule: 'MENU_MANAGE_NURSING'},
+  {key: 'nursing-records', label: '护理记录', permissionModule: 'NURSING_CONDITION_RECORD'},
+  {key: 'nursing-third-link', label: '护理单链接', permissionModule: 'NURSING_EXTERNAL_LINK'},
+  {key: 'personnel-maintenance', label: '组织配置', permissionModule: 'PERSONNEL_BASIC_INFO'},
+  {key: 'pre-triage-registration', label: '预检登记', permissionModule: 'PRE_TRIAGE'}
+];
+
+export function applicationIcon(key: string): Component {
+  return iconRegistry[key] || Grid;
+}
+
+export function resolveBusinessApplications(configurations: ApplicationConfiguration[]): BusinessApplication[] {
+  return configurations.map(application => ({
+    id: application.applicationKey,
+    applicationId: application.applicationId,
+    name: application.name,
+    shortName: application.shortName,
+    description: application.description,
+    color: application.color,
+    softColor: application.softColor,
+    iconKey: application.iconKey,
+    icon: applicationIcon(application.iconKey),
+    defaultPath: application.defaultPath,
+    menus: application.menus.map(menu => ({
+      id: menu.menuKey,
+      menuId: menu.menuId,
+      title: menu.title,
+      path: menu.path,
+      componentKey: menu.componentKey,
+      iconKey: menu.iconKey,
+      icon: applicationIcon(menu.iconKey),
+      component: componentRegistry[menu.componentKey] || ApplicationUnavailablePage,
+      group: menu.groupName || undefined
+    }))
+  }));
+}
+
+export function applicationByPath(applications: BusinessApplication[], path: string) {
+  return applications.find(application => application.menus.some(menu => menu.path === path));
+}
+
+export function menuByPath(applications: BusinessApplication[], path: string) {
+  for (const application of applications) {
+    const menu = application.menus.find(item => item.path === path);
+    if (menu) return menu;
+  }
+  return undefined;
+}

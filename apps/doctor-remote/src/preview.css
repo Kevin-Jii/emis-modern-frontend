@@ -1,0 +1,39 @@
+html,
+body,
+#app {
+  width: 100%;
+  min-width: 320px;
+  min-height: 100dvh;
+  margin: 0;
+}
+
+.bootstrap-error {
+  display: grid;
+  min-height: 100dvh;
+  place-content: center;
+  gap: 10px;
+  padding: 32px;
+  text-align: center;
+}
+
+.bootstrap-error h1,
+.bootstrap-error p {
+  margin: 0;
+}
+
+.bootstrap-error button {
+  min-height: 36px;
+  margin-top: 8px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 6px;
+  color: #fff;
+  background: #1677d2;
+  cursor: pointer;
+}
+
+body {
+  color: #303133;
+  background: #f5f7fa;
+  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}

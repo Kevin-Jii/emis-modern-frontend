@@ -3,3 +3,4 @@ dist
 .turbo
 *.tsbuildinfo
 pnpm-debug.log*
+apps/vue3-web/@mf-types/

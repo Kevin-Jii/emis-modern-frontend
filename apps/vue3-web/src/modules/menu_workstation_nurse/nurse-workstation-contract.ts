@@ -88,7 +88,7 @@ export const nurseWorkstationPageContracts: NurseWorkstationPageContract[] = [
   page('expense-inquiries', '费用查询', 'nurse-expense-inquiry', 'NURSE_EXPENSE_INQUIRY', 'charges', chargeColumns, [], false, true),
   page('drug-handover', '药品交接', 'nurse-handover-drugs', 'NURSE_DRUG_HANDOVER', 'handovers', handoverColumns(), [], false, true),
   page('handover-statistics', '交接统计', 'nurse-handover-statistics', 'NURSE_HANDOVER_STATISTICS', 'handovers', handoverColumns(), [], false, true),
-  page('infusion-labels', '输液贴', 'nurse-infusion-paste', 'NURSE_INFUSION_LABEL', 'orders', orderColumns, [], true, true),
+  page('infusion-labels', '输液贴', 'nurse-infusion-paste', 'NURSE_INFUSION_LABEL', 'infusion-labels', [], [], true, true),
   {...page('infusion-formulas', '输液配方', 'nurse-innfusion-formula', 'NURSE_INFUSION_FORMULA', 'advice-groups', [
     {key: 'occurredAt', label: '创建时间', minWidth: 142}, {key: 'groupName', label: '配方名称', minWidth: 130},
     {key: 'orderName', label: '医嘱名称', minWidth: 180}, {key: 'supplyName', label: '给药方式', minWidth: 100},

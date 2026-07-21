@@ -23,6 +23,7 @@ const props = withDefaults(defineProps<{
   departmentName?: string;
   hospitalName?: string;
   requestParams?: AdminMenuRequestParams;
+  localMenus?: AdminMenu[];
 }>(), {
   menuUrl: '',
   userInfoUrl: '/api/v1/auth/me',
@@ -31,7 +32,8 @@ const props = withDefaults(defineProps<{
   userName: '',
   departmentName: '',
   hospitalName: '',
-  requestParams: () => ({})
+  requestParams: () => ({}),
+  localMenus: () => []
 });
 
 const emit = defineEmits<{
@@ -109,6 +111,7 @@ const MenuTree = defineComponent({
 
 const handleMenuSelected = (event: Event) => emit('menuSelected', (event as CustomEvent).detail);
 const handleMenusLoaded = (event: Event) => {
+  if (props.localMenus.length) return;
   const detail = (event as CustomEvent<AdminMenusLoadedDetail>).detail;
   menus.value = detail.menus;
   activePath.value = detail.activePath;
@@ -120,6 +123,7 @@ const handleMenusLoaded = (event: Event) => {
   emit('menusLoaded', detail);
 };
 const handleMenusError = (event: Event) => {
+  if (props.localMenus.length) return;
   menuState.value = 'error';
   errorMessage.value = (event as CustomEvent<{message: string}>).detail.message;
   emit('menusError', {message: errorMessage.value});
@@ -143,6 +147,18 @@ const setRequestParams = (value: AdminMenuRequestParams | undefined) => {
   if (element.value) element.value.requestParams = value ?? {};
 };
 
+const applyLocalMenus = () => {
+  if (!props.localMenus.length) return;
+  menus.value = props.localMenus;
+  const currentPath = window.location.pathname;
+  const activeMenu = findMenu(currentPath) || props.localMenus[0];
+  activePath.value = activeMenu?.path || '';
+  openMenuPaths.value = collectParentPaths(activePath.value);
+  menuState.value = 'ready';
+  errorMessage.value = '';
+  if (activeMenu) emit('menuSelected', {path: activeMenu.path, menu: activeMenu, initial: true});
+};
+
 onMounted(() => {
   element.value?.addEventListener('emis-menu-selected', handleMenuSelected);
   element.value?.addEventListener('emis-menus-loaded', handleMenusLoaded);
@@ -151,9 +167,11 @@ onMounted(() => {
   element.value?.addEventListener('emis-user-error', handleUserError);
   element.value?.addEventListener('emis-sidebar-toggled', handleSidebarToggled);
   setRequestParams(props.requestParams);
+  applyLocalMenus();
 });
 
 watch(() => props.requestParams, setRequestParams, {deep: true});
+watch(() => props.localMenus, applyLocalMenus, {deep: true});
 
 onBeforeUnmount(() => {
   element.value?.removeEventListener('emis-menu-selected', handleMenuSelected);

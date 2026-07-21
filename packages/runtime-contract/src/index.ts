@@ -1,3 +1,14 @@
+import type {AuthUser} from '@emis/shared-store';
+
+export const APPLICATION_RUNTIME_CONTRACT_VERSION = '2.0.0' as const;
+
+export type BusinessApplicationProps = {
+  projectId: string;
+  apiBaseUrl: string;
+  accessToken?: string;
+  user?: AuthUser | null;
+};
+
 export type DoctorWorkstationApiContract = {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   path: string;
@@ -15,7 +26,8 @@ export type DoctorWorkstationPageContract = {
   resource: 'orders' | 'charges';
 };
 
-export const DOCTOR_WORKSTATION_MODULE = {
+export const DOCTOR_WORKSTATION_APPLICATION = {
+  applicationCode: 'doctor-workstation',
   moduleCode: 'menu_workstation_doctor',
   title: '医生工作站',
   sourcePrefix: 'menu-workstation-doctor',
@@ -59,3 +71,13 @@ export const doctorWorkstationApiContracts: DoctorWorkstationApiContract[] = [
 ];
 
 export const doctorWorkstationStaticRoutePaths = ['/doctorAdviceTab'] as const;
+
+export const doctorWorkstationRoutePaths = [
+  ...doctorWorkstationPageContracts.flatMap((page) => [
+    page.routePath,
+    `/${page.legacyRouteName}`,
+    `/${page.componentPath}`,
+    `/src/${page.componentPath}`
+  ]),
+  ...doctorWorkstationStaticRoutePaths
+];

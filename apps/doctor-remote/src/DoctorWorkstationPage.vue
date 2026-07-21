@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed, onMounted, reactive, ref, watch} from 'vue';
 import {useRoute} from 'vue-router';
-import type {AuthUser} from '@emis/shared-store';
+import type {BusinessApplicationProps} from '@emis/runtime-contract';
 import {
   ElAlert, ElButton, ElDatePicker, ElDialog, ElEmpty, ElForm, ElFormItem, ElInput, ElInputNumber,
   ElLoading, ElMessage, ElMessageBox, ElOption, ElPagination, ElRadioButton, ElRadioGroup, ElSelect,
@@ -13,9 +13,9 @@ import {
   updateDoctorOrder, type DoctorListQuery, type DoctorPatient, type DoctorPermissionSet,
   type DoctorRecord, type DoctorRecordInput, type DoctorWorkstationApiContext
 } from './doctor-workstation-api';
-import {doctorWorkstationPageContracts, type DoctorWorkstationPageContract} from './doctor-workstation-contract';
+import {doctorWorkstationPageContracts, type DoctorWorkstationPageContract} from '@emis/runtime-contract';
 
-type Props = {projectId: string; apiBaseUrl: string; accessToken?: string; user?: AuthUser | null};
+type Props = BusinessApplicationProps;
 type DisplayRow = DoctorRecord & Record<string, unknown>;
 
 const props = defineProps<Props>();

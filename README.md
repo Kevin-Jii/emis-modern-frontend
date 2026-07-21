@@ -4,7 +4,10 @@
 
 ## 目录结构
 
-- `apps/vue3-web`：Vue 3 + Vite 应用宿主。
+- `apps/vue3-web`：急诊综合系统应用中心。根路径展示可访问应用，进入应用后只显示该应用自己的左侧菜单。
+- `apps/doctor-remote`：医生工作站独立构建入口，可单独部署；同一页面也可由应用中心直接加载。
+- `apps/identity-web`：独立的统一身份门户前端实验项目，不是急诊综合系统应用中心。
+- `packages/runtime-contract`：医生工作站等业务应用的稳定页面与接口契约。
 - `packages/ui-wc`：基于 Lit 的自定义元素，是共享行为和样式的唯一事实来源。
 - `packages/ui-vue`：Web Components 的 Vue 3 适配器。后台壳层左侧显示认证接口返回的完整菜单树，使用 Element Plus 的 `el-menu` 和 `el-sub-menu` 展开业务子页面。
 - `packages/config`：共享的 TypeScript 配置。
@@ -18,27 +21,37 @@ pnpm build
 pnpm typecheck
 ```
 
-Vue 应用运行在 `8706` 端口。
+急诊综合系统应用中心运行在 `8706` 端口，医生工作站独立构建入口运行在 `8710` 端口。
 
 编码规范见 [CODING_STANDARDS.md](CODING_STANDARDS.md)。它以旧版 Vue 2 项目的实际代码风格为基础，同时规定 Vue 3、Lit、动态菜单、院区变体和清晰注释的迁移边界。
 
 路由 SQL 生成器位于业务项目的 `tools/` 目录中，因为它需要读取业务项目的 `src/views` 目录树。它不属于当前前端项目的运行时和构建依赖图。
 
-## 建设原则
+## 应用中心边界
 
-共享壳层行为、权限数据请求和跨边界事件应优先在 `packages/ui-wc` 中实现。Vue 包只保留轻量适配逻辑，左侧导航使用 Element Plus 的 `el-menu`、`el-sub-menu` 和 `el-menu-item` 渲染请求得到的菜单树。应用状态、路由和页面组合逻辑放在 `apps/vue3-web` 中。
+认证平台只负责登录、用户身份、项目授权和进入急诊综合系统，不负责维护急诊内部的应用中心。`apps/vue3-web/src/application-registry.ts` 是当前急诊应用与应用菜单的配置入口：
+
+- 护理管理：护理评估、护理记录、护理交接等菜单。
+- 医生工作站：医嘱管理、医嘱撤销、费用撤销。
+- 护士工作站：医嘱执行、计费、交班、文书和统计。
+- 文书管理：临床文书、文书模板、打印任务。
+- 系统设置：业务字典、设备维护、人员维护。
+
+每个应用拥有独立菜单数组和默认入口。应用内壳层固定左侧菜单与顶部栏，只允许内容区滚动；切换应用必须先返回应用中心。不能把认证平台的整棵项目菜单直接渲染为某个应用的菜单。
+
+共享壳层行为、权限请求和跨边界事件优先在 `packages/ui-wc` 中实现。具体业务页面和应用组合逻辑放在 `apps/vue3-web` 中。
 
 legacy `src/components` 的公共控件迁移清单见 [`COMPONENT-MIGRATION.md`](./COMPONENT-MIGRATION.md)。已迁移控件的 Lit Web Component 是唯一实现，Vue 3 适配器不重复实现业务逻辑。
 
-## 后台管理示例
+## 认证与项目上下文
 
-`packages/ui-wc/src/modules/admin-shell/` 是当前项目的后台管理示例。它遵循 EMIS 后端菜单契约：顶部栏和整体壳层由共享 Web Components 提供，Vue 宿主使用 Element Plus 渲染左侧导航。菜单使用后端项目会话接口 `GET /api/v1/projects/{projectId}/session`，不使用前端固定菜单或 mock 数据。
+应用中心使用同源 `/api`，Vite 默认代理到 `http://127.0.0.1:8921`。认证平台进入急诊综合系统时继续使用现有 `access_token`、`project_id` 和 `systemid` 参数；应用中心读取后保存到当前会话，并从地址栏移除 Token。
 
-Vue 3 开发宿主使用同源 `/api`，Vite 会将它代理到本地 EMIS Go 服务 `http://127.0.0.1:8921`，避免浏览器跨域。代理目标可通过 `VITE_EMIS_API_TARGET` 覆盖，前端 API 前缀可通过 `VITE_EMIS_API_BASE_URL` 覆盖；项目必须提供 SSO 跳转带来的 `access_token` 和 `project_id`，否则页面会显示认证或项目权限接口的真实错误。
+用户信息来自 `GET /api/v1/auth/me`，项目列表来自 `GET /api/v1/projects`。业务页面继续调用 `/api/v1/projects/{projectId}/...`，所有数据和权限仍由后端按 `projectId` 校验。应用注册表只负责急诊内部的信息架构，不能替代服务端按钮权限或数据范围校验。
 
 ## 后端接口契约
 
-用户信息接口为 `GET /api/v1/auth/me`，项目菜单接口为 `GET /api/v1/projects/{projectId}/session`。两者都使用 Bearer Token，菜单从会话响应的 `data.menus` 组装为树，并过滤按钮类型菜单。宿主通过 Web Component 属性 `requestParams` 传入认证参数：
+用户信息接口为 `GET /api/v1/auth/me`。业务页面使用 Bearer Token 调用项目级接口；应用中心和应用菜单由前端应用注册表负责，后端仍对每个业务请求执行权限和数据范围校验。旧 Web Component 宿主仍可通过 `requestParams` 传入兼容认证参数：
 
 ```ts
 const requestParams = {
@@ -50,34 +63,9 @@ const requestParams = {
 
 Vue 适配器会将该对象转发给 Lit 元素，但不负责接口请求或路由转换。`access_token` 只保存在当前标签页的 `sessionStorage`，不会写入用户资料缓存。
 
-## 后台壳层插槽与路由白名单
+## 应用路由
 
-`AdminShell` 不生成业务页面模板。宿主通过 `brand` 插槽提供左上角系统名称，通过 `content` 插槽提供真实页面：
-
-```vue
-<AdminShell>
-  <template #brand>急诊管理中心</template>
-  <template #content>
-    <RouterView />
-  </template>
-</AdminShell>
-```
-
-业务页面路径统一登记在 `apps/vue3-web/src/router/route-whitelist.ts`。未登记的菜单路径显示“缺少路由配置”404 页面；已登记但组件为 `null` 的路径显示“空空如也”状态页。两种状态页使用医疗主题图片，不再显示业务模板占位内容。
-
-### 一级模块与业务子页面 Tab
-
-认证菜单接口返回的树形菜单完整显示在主侧栏，父菜单可以展开和收起，子菜单直接进入对应业务页面。内容区保留已打开业务 Tab 的状态，但不改变后端返回的菜单树、不删除菜单，也不增加数量徽标。
-
-子菜单仍然使用认证后的 `path`、`componentPath` 和项目权限，不在前端复制固定业务菜单。未登记的子页面继续显示缺少路由状态，后端没有真实接口契约的页面继续显示明确阻塞状态。
-
-## 用户身份初始化
-
-页面进入时，`emis-admin-shell` 请求 `GET /api/v1/auth/me`，开发环境由 Vite 代理到 `http://127.0.0.1:8921/api/v1/auth/me`，并携带 `credentials: include`。如果宿主传入 `requestParams.access_token`，请求同时使用 Bearer Token。菜单请求使用 `GET /api/v1/projects/{projectId}/session`，从 `data.menus` 组装权限树。响应兼容新接口的 `data` 结构和 RuoYi 兼容接口的 `user` 结构，壳层会统一读取 `userName`、`empName`、`deptName` 和 `hospitalName` 并显示到顶部。
-
-壳层只将非敏感用户资料持久化到 `localStorage` 的 `emis.admin.user-profile`，不会把 access token 写入用户资料缓存。Vue 宿主会将单点登录 URL 中的 `access_token` 保存到当前标签页的 `sessionStorage`，让菜单和用户信息请求复用同一会话。兼容后端可通过 `user-info-url` 或 `VITE_EMIS_USER_INFO_URL` 切换用户信息接口。
-
-用户信息请求成功后派发 `emis-user-loaded` 并显示登录成功提示；请求失败派发 `emis-user-error` 并显示实际错误，不再静默使用“当前用户”。项目菜单请求失败时也直接显示后端错误，不使用本地菜单数据。
+应用菜单中的每个路径直接绑定实际 Vue 页面组件。根路径 `/` 为应用中心；业务路径由 `application-registry.ts` 解析到所属应用。未知路径回到应用中心，不会沿用其他应用的菜单。
 
 ## 患者列表模块
 

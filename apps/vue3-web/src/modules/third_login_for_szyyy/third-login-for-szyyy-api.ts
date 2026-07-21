@@ -1,7 +1,6 @@
 import {
   THIRD_LOGIN_FOR_SZYYY_MODULE,
-  type ThirdLoginForSzyyyAvailability,
-  type ThirdLoginForSzyyyEntry
+  type ThirdLoginForSzyyyAvailability
 } from './third-login-for-szyyy-contract';
 
 export type ThirdLoginForSzyyyApiContext = {
@@ -39,10 +38,7 @@ function endpoint(context: ThirdLoginForSzyyyApiContext) {
 }
 
 /** POST /api/v1/projects/{projectId}/third-login-for-szyyy/entry. */
-export async function checkThirdLoginForSzyyy(
-  context: ThirdLoginForSzyyyApiContext,
-  entry: ThirdLoginForSzyyyEntry
-) {
+export async function checkThirdLoginForSzyyy(context: ThirdLoginForSzyyyApiContext) {
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'Content-Type': 'application/json'
@@ -53,7 +49,7 @@ export async function checkThirdLoginForSzyyy(
     method: 'POST',
     credentials: 'include',
     headers,
-    body: JSON.stringify(entry)
+    body: '{}'
   });
   let payload: ApiPayload;
   try {

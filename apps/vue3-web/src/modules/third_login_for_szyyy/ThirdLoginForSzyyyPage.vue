@@ -7,7 +7,6 @@ import {
 } from './third-login-for-szyyy-api';
 import {
   THIRD_LOGIN_FOR_SZYYY_MODULE,
-  type ThirdLoginForSzyyyEntry,
   type ThirdLoginForSzyyyAvailability
 } from './third-login-for-szyyy-contract';
 
@@ -15,32 +14,11 @@ type Props = {projectId: string; apiBaseUrl: string; accessToken?: string};
 type PageState = 'loading' | 'empty' | 'unavailable' | 'unauthorized' | 'forbidden' | 'error';
 
 const props = defineProps<Props>();
-const query = new URLSearchParams(window.location.search);
 const state = ref<PageState>('loading');
 const errorMessage = ref('');
 const httpStatus = ref(0);
 const availability = ref<ThirdLoginForSzyyyAvailability>();
 
-function queryValue(...keys: string[]) {
-  for (const key of keys) {
-    const value = query.get(key)?.trim();
-    if (value) return value;
-  }
-  return '';
-}
-
-const entry = computed<ThirdLoginForSzyyyEntry>(() => ({
-  employeeNo: queryValue('ygdm', 'employeeNo', 'empid'),
-  systemId: queryValue('systemId', 'systemid'),
-  hospitalCode: queryValue('hospitalCode', 'hospitalcode'),
-  contextSource: query.has('CanShuZ') ? 'encrypted' : 'query'
-}));
-const hasOpaqueContext = query.has('CanShuZ');
-const missingFields = computed(() => [
-  ['employeeNo', '员工工号'],
-  ['systemId', '系统标识'],
-  ['hospitalCode', '院区标识']
-].filter(([key]) => !entry.value[key as keyof ThirdLoginForSzyyyEntry]).map(([, label]) => label));
 const apiContext = computed<ThirdLoginForSzyyyApiContext>(() => ({
   apiBaseUrl: props.apiBaseUrl,
   projectId: props.projectId,
@@ -63,13 +41,13 @@ async function checkEntry() {
   errorMessage.value = '';
   availability.value = undefined;
   httpStatus.value = 0;
-  if (!props.projectId || missingFields.value.length) {
+  if (!props.projectId) {
     state.value = 'empty';
     return;
   }
   state.value = 'loading';
   try {
-    await checkThirdLoginForSzyyy(apiContext.value, entry.value);
+    await checkThirdLoginForSzyyy(apiContext.value);
   } catch (error) {
     if (error instanceof ThirdLoginForSzyyyApiError) {
       httpStatus.value = error.status;
@@ -91,7 +69,7 @@ onMounted(checkEntry);
     <section class="third-login-panel" aria-labelledby="third-login-title">
       <header class="third-login-header">
         <div>
-          <p class="third-login-eyebrow">第三方登录 / 上虞中医院</p>
+          <p class="third-login-eyebrow">第三方登录 / 安全能力检查</p>
           <h1 id="third-login-title">{{ stateTitle }}</h1>
           <p class="third-login-lead">旧版登录契约尚未完成安全验证，页面不会在浏览器中保存或提交密码。</p>
         </div>
@@ -101,29 +79,29 @@ onMounted(checkEntry);
       <div v-if="state === 'loading'" class="third-login-loading" role="status" aria-live="polite"><span></span><span></span><span></span></div>
       <div v-else class="third-login-message" :class="`is-${state}`" role="alert">
         <h2>{{ stateTitle }}</h2>
-        <p v-if="state === 'empty'">当前链接缺少建立安全上下文所需的字段，未发起登录请求。</p>
-        <p v-else-if="state === 'unavailable'">后端已完成认证、权限和参数校验，但没有可验证的上游 SSO 令牌或目标路由契约，因此安全返回 501。</p>
+        <p v-if="state === 'empty'">当前链接缺少项目上下文，未发起登录请求。</p>
+        <p v-else-if="state === 'unavailable'">后端已完成认证和权限校验，但没有可验证的外部身份、医院白名单和目标路由契约，因此安全返回 501。</p>
         <p v-else-if="state === 'unauthorized'">当前请求没有有效的项目 Bearer Token，请从统一认证入口重新进入。</p>
         <p v-else-if="state === 'forbidden'">需要当前项目的 <code>{{ props.projectId }}:THIRD_LOGIN_FOR_SZYYY:ENTRY</code> 权限。</p>
         <p v-else>服务没有返回可用的登录能力状态，请稍后重试。</p>
-        <p v-if="missingFields.length" class="third-login-detail">缺少：{{ missingFields.join('、') }}{{ !props.projectId ? '、项目 ID' : '' }}</p>
+        <p v-if="!props.projectId" class="third-login-detail">缺少：项目 ID</p>
         <p v-if="errorMessage" class="third-login-detail">{{ errorMessage }}</p>
         <button v-if="state === 'error' || state === 'unauthorized' || state === 'forbidden'" type="button" @click="checkEntry">重新检查</button>
       </div>
 
       <section class="third-login-context" aria-labelledby="third-login-context-title">
-        <div class="third-login-section-heading"><div><h2 id="third-login-context-title">请求上下文</h2><p>敏感的 `CanShuZ` 只显示存在性，不会被解密或写入请求。</p></div></div>
+        <div class="third-login-section-heading"><div><h2 id="third-login-context-title">请求上下文</h2><p>身份、医院和目标均由服务端确定，浏览器只发送空命令。</p></div></div>
         <dl>
           <div><dt>旧版路由</dt><dd><code>{{ THIRD_LOGIN_FOR_SZYYY_MODULE.legacyRoute }}</code></dd></div>
-          <div><dt>员工工号</dt><dd>{{ entry.employeeNo || '未提供' }}</dd></div>
-          <div><dt>系统标识</dt><dd>{{ entry.systemId || '未提供' }}</dd></div>
-          <div><dt>院区标识</dt><dd>{{ entry.hospitalCode || '未提供' }}</dd></div>
-          <div><dt>加密上下文</dt><dd>{{ hasOpaqueContext ? '已提供，未解密' : '未提供' }}</dd></div>
+          <div><dt>身份来源</dt><dd>当前认证会话</dd></div>
+          <div><dt>客户端身份参数</dt><dd>不接受</dd></div>
           <div><dt>项目 ID</dt><dd>{{ props.projectId || '未提供' }}</dd></div>
         </dl>
         <dl v-if="availability" class="third-login-availability">
           <div><dt>服务状态</dt><dd>{{ availability.status }}</dd></div>
-          <div><dt>数据表契约</dt><dd><code>{{ availability.tableName }}</code></dd></div>
+          <div><dt>外部身份适配器</dt><dd>{{ availability.externalIdentityAdapterConfigured ? '已配置' : '未配置' }}</dd></div>
+          <div><dt>允许医院</dt><dd>{{ availability.allowedHospitalCodes.join('、') || '未配置' }}</dd></div>
+          <div><dt>允许目标</dt><dd>{{ availability.allowedTargets.join('、') || '未配置' }}</dd></div>
           <div><dt>阻塞说明</dt><dd>{{ availability.reason }}</dd></div>
         </dl>
       </section>

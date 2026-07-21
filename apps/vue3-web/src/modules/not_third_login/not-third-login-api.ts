@@ -1,21 +1,28 @@
-import {NOT_THIRD_LOGIN_MODULE, type NotThirdLoginApiContext, type NotThirdLoginEntry} from './not-third-login-contract';
+import {
+  NOT_THIRD_LOGIN_MODULE,
+  type NotThirdLoginApiContext,
+  type NotThirdLoginAvailability
+} from './not-third-login-contract';
 
 type ApiPayload = {
   code?: number;
   message?: string;
   msg?: string;
   errorCode?: string;
+  data?: NotThirdLoginAvailability;
 };
 
 export class NotThirdLoginApiError extends Error {
   readonly status: number;
   readonly errorCode: string;
+  readonly availability?: NotThirdLoginAvailability;
 
-  constructor(message: string, status: number, errorCode = '') {
+  constructor(message: string, status: number, errorCode = '', availability?: NotThirdLoginAvailability) {
     super(message);
     this.name = 'NotThirdLoginApiError';
     this.status = status;
     this.errorCode = errorCode;
+    this.availability = availability;
   }
 }
 
@@ -32,7 +39,7 @@ function errorMessage(payload: ApiPayload, status: number) {
 }
 
 /** POST /api/v1/projects/{projectId}/not-third-login/entry. */
-export async function resolveNotThirdLogin(context: NotThirdLoginApiContext, entry: NotThirdLoginEntry) {
+export async function resolveNotThirdLogin(context: NotThirdLoginApiContext) {
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'Content-Type': 'application/json'
@@ -43,7 +50,7 @@ export async function resolveNotThirdLogin(context: NotThirdLoginApiContext, ent
     method: 'POST',
     credentials: 'include',
     headers,
-    body: JSON.stringify(entry)
+    body: '{}'
   });
 
   let payload: ApiPayload;
@@ -56,7 +63,12 @@ export async function resolveNotThirdLogin(context: NotThirdLoginApiContext, ent
     );
   }
   if (!response.ok || (payload.code !== undefined && payload.code !== 200)) {
-    throw new NotThirdLoginApiError(errorMessage(payload, response.status), response.status, payload.errorCode || '');
+    throw new NotThirdLoginApiError(
+      errorMessage(payload, response.status),
+      response.status,
+      payload.errorCode || '',
+      payload.data
+    );
   }
   return payload;
 }

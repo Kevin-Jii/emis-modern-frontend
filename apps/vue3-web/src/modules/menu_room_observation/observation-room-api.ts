@@ -30,6 +30,7 @@ export type ObservationBed = ObservationPatient & {
   bedid?: string | number;
   bedNum?: string | number;
   type?: string | number;
+  version?: number;
 };
 
 export type ObservationPatientQuery = {
@@ -64,69 +65,66 @@ export class ObservationRoomApiError extends Error {
   }
 }
 
-type LegacyEnvelope = {
+type ApiEnvelope<T> = {
   code?: number;
   message?: string;
   msg?: string;
   errorCode?: string;
-  data?: unknown;
+  data?: T;
   page?: {total?: number};
   total?: number;
 };
 
-function legacyUrl(context: ObservationRoomApiContext, path: string) {
-  const configuredBase = context.apiBaseUrl.trim();
-  const origin = configuredBase.startsWith('http')
-    ? new URL(configuredBase).origin
-    : window.location.origin;
-  return `${origin}${path}`;
+function projectUrl(context: ObservationRoomApiContext, path: string) {
+  if (!context.projectId.trim()) {
+    throw new ObservationRoomApiError('当前菜单未提供项目 ID，无法访问留观病区数据', 400, 'PROJECT_REQUIRED');
+  }
+  const base = context.apiBaseUrl.replace(/\/$/, '');
+  return `${base}/v1/projects/${encodeURIComponent(context.projectId)}/room-observation${path}`;
 }
 
-async function requestLegacy(
+async function requestJson<T>(
   context: ObservationRoomApiContext,
   path: string,
-  payload: Record<string, string | number>
-): Promise<LegacyEnvelope> {
-  if (!context.projectId) {
-    throw new ObservationRoomApiError('当前菜单未提供项目 ID，无法访问留观病区数据', 400);
-  }
-
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    'Content-Type': 'application/json'
-  };
+  options: {
+    method?: string;
+    query?: Record<string, string | number | boolean | undefined>;
+    body?: unknown;
+  } = {}
+): Promise<ApiEnvelope<T>> {
+  const target = new URL(projectUrl(context, path), window.location.origin);
+  Object.entries(options.query || {}).forEach(([key, value]) => {
+    if (value !== undefined && value !== '') target.searchParams.set(key, String(value));
+  });
+  const headers: Record<string, string> = {Accept: 'application/json'};
+  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   if (context.accessToken) headers.Authorization = `Bearer ${context.accessToken}`;
 
   let response: Response;
   try {
-    response = await fetch(legacyUrl(context, path), {
-      method: 'POST',
+    response = await fetch(target, {
+      method: options.method || 'GET',
       credentials: 'include',
       headers,
-      body: JSON.stringify({...payload, projectId: context.projectId})
+      body: options.body === undefined ? undefined : JSON.stringify(options.body)
     });
   } catch (error) {
-    throw new ObservationRoomApiError(
-      error instanceof Error ? error.message : '留观病区接口请求失败',
-      0
-    );
+    throw new ObservationRoomApiError(error instanceof Error ? error.message : '留观病区接口请求失败', 0);
   }
-
-  let result: LegacyEnvelope;
+  let payload: ApiEnvelope<T>;
   try {
-    result = await response.json() as LegacyEnvelope;
+    payload = await response.json() as ApiEnvelope<T>;
   } catch {
-    throw new ObservationRoomApiError(`留观病区接口请求失败（HTTP ${response.status}）`, response.status);
+    throw new ObservationRoomApiError(`留观病区接口返回了无法识别的响应（HTTP ${response.status}）`, response.status);
   }
-
-  if (!response.ok || (result.code !== undefined && result.code !== 200)) {
+  if (!response.ok || (payload.code !== undefined && payload.code !== 200)) {
     throw new ObservationRoomApiError(
-      result.message || result.msg || `留观病区接口请求失败（HTTP ${response.status}）`,
+      payload.message || payload.msg || `留观病区接口请求失败（HTTP ${response.status}）`,
       response.status,
-      result.errorCode || ''
+      payload.errorCode || ''
     );
   }
-  return result;
+  return payload;
 }
 
 function recordsFrom(value: unknown): ObservationPatient[] {
@@ -137,77 +135,73 @@ function recordsFrom(value: unknown): ObservationPatient[] {
   return Array.isArray(records) ? records as ObservationPatient[] : [];
 }
 
-function totalFrom(result: LegacyEnvelope, rows: ObservationPatient[]) {
-  if (result.page?.total !== undefined) return Number(result.page.total);
-  if (result.total !== undefined) return Number(result.total);
-  if (result.data && typeof result.data === 'object') {
-    const data = result.data as {total?: unknown; page?: {total?: unknown}};
-    if (data.total !== undefined) return Number(data.total);
-    if (data.page?.total !== undefined) return Number(data.page.total);
-  }
-  return rows.length;
+function pageFrom(result: ApiEnvelope<unknown>): ObservationPatientPage {
+  const rows = recordsFrom(result.data);
+  const data = result.data && typeof result.data === 'object' && !Array.isArray(result.data)
+    ? result.data as {total?: unknown}
+    : undefined;
+  const total = Number(data?.total ?? result.page?.total ?? result.total ?? rows.length);
+  return {rows, total: Number.isFinite(total) ? total : rows.length};
 }
 
-/**
- * 查询留观病区患者。旧版使用 pageLgLqPatient，Go 服务保留该兼容入口，
- * 并通过项目权限和患者数据范围过滤结果；页面不得在前端补齐或假分页。
- */
-export async function listObservationPatients(
-  context: ObservationRoomApiContext,
-  query: ObservationPatientQuery
-): Promise<ObservationPatientPage> {
-  const result = await requestLegacy(context, '/emis/emg/pageLgLqPatient.json', {
+function queryValues(query: ObservationPatientQuery) {
+  return {
     pageNum: query.pageNum,
     pageSize: query.pageSize,
-    startTime: query.startTime || '',
-    endTime: query.endTime || '',
-    cstNam: query.cstNam || '',
-    vstCad: query.vstCad || '',
-    cstDspCod: query.cstDspCod || '',
-    emgDepCod: query.emgDepCod || '',
-    usingBed: query.usingBed ? '1' : '',
-    noWriteWs: query.noWriteWs ? '1' : '',
-    shenqianStatus: query.shenqianStatus || '',
-    emgFkCode: query.emgFkCode || ''
-  });
-  const rows = recordsFrom(result.data);
-  return {rows, total: totalFrom(result, rows)};
+    startTime: query.startTime,
+    endTime: query.endTime,
+    cstNam: query.cstNam,
+    vstCad: query.vstCad,
+    cstDspCod: query.cstDspCod,
+    emgDepCod: query.emgDepCod,
+    usingBed: query.usingBed ? '1' : undefined,
+    noWriteWs: query.noWriteWs ? '1' : undefined,
+    shenqianStatus: query.shenqianStatus,
+    emgFkCode: query.emgFkCode
+  };
 }
 
-/** 查询旧版留观床位一览。床位接口当前由 Go 兼容层负责权限校验。 */
-export async function listObservationBeds(
-  context: ObservationRoomApiContext,
-  inBed = '2'
-): Promise<ObservationBed[]> {
-  const result = await requestLegacy(context, '/emis/bed/getEmidBedEmgInfo.json', {inBed});
+export async function listObservationPatients(context: ObservationRoomApiContext, query: ObservationPatientQuery) {
+  return pageFrom(await requestJson<unknown>(context, '/patients', {query: queryValues(query)}));
+}
+
+export async function listObservationBeds(context: ObservationRoomApiContext, inBed = '2') {
+  const result = await requestJson<unknown>(context, '/beds', {query: {inBed}});
   return recordsFrom(result.data) as ObservationBed[];
 }
 
-/** 查询留观/留抢待分配患者，沿用旧版 getWaitBedList 的分页契约。 */
-export async function listWaitingPatients(
-  context: ObservationRoomApiContext,
-  pageNum = 1,
-  pageSize = 50
-): Promise<ObservationPatientPage> {
-  const result = await requestLegacy(context, '/emis/emg/getWaitBedList.json', {pageNum, pageSize});
-  const rows = recordsFrom(result.data);
-  return {rows, total: totalFrom(result, rows)};
+export async function listWaitingPatients(context: ObservationRoomApiContext, pageNum = 1, pageSize = 50) {
+  return pageFrom(await requestJson<unknown>(context, '/waiting-patients', {query: {pageNum, pageSize}}));
 }
 
-/** 换床由后端事务完成，成功后调用方应重新查询床位。 */
 export async function moveObservationPatient(
   context: ObservationRoomApiContext,
   oldBedId: string | number,
   newBedId: string | number,
-  emgSeq: string | number
+  emgSeq: string | number,
+  oldBedVersion: number,
+  newBedVersion: number
 ) {
-  await requestLegacy(context, '/emis/bed/changeEmgBed.json', {oldBedId, newBedId, emgSeq});
+  if (oldBedVersion <= 0 || newBedVersion <= 0) {
+    throw new ObservationRoomApiError('床位缺少有效 version，请刷新后重试', 400, 'VERSION_REQUIRED');
+  }
+  await requestJson(context, `/beds/${encodeURIComponent(String(newBedId))}/assignment`, {
+    method: 'PUT',
+    body: {oldBedId, newBedId, emgSeq, oldBedVersion, newBedVersion}
+  });
 }
 
-/** 清空床位由后端完成患者与床位关系更新。 */
 export async function clearObservationBed(
   context: ObservationRoomApiContext,
-  bedid: string | number
+  bedid: string | number,
+  emgSeq: string | number,
+  version: number
 ) {
-  await requestLegacy(context, '/emis/bed/updateBedEmgSeqIsNull.json', {bedid});
+  if (version <= 0) {
+    throw new ObservationRoomApiError('床位缺少有效 version，请刷新后重试', 400, 'VERSION_REQUIRED');
+  }
+  await requestJson(context, `/beds/${encodeURIComponent(String(bedid))}/assignment`, {
+    method: 'DELETE',
+    body: {bedId: bedid, emgSeq, version}
+  });
 }

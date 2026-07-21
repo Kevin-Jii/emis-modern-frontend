@@ -43,6 +43,7 @@ const bradenLabels: Record<string, Record<string, string>> = {
 
 const pageContext = computed<GradeformsApiContext>(() => ({
   apiBaseUrl: props.apiBaseUrl,
+  projectId: props.projectId,
   accessToken: props.accessToken
 }));
 const contextLabel = computed(() => pageMeta[props.mode].contextLabel);
@@ -172,7 +173,6 @@ onMounted(() => {
         @keyup.enter="loadRecords"
       />
       <ElButton type="primary" :loading="isLoading" @click="loadRecords">查询记录</ElButton>
-      <span class="gradeforms-contract-note">数据来自旧版评分接口；当前 Go 后端尚未迁移新增、编辑和打印契约。</span>
       <div class="gradeforms-heading-actions">
         <span class="gradeforms-context">{{ contextLabel }} · {{ total }} 条</span>
         <ElButton :loading="isLoading" @click="loadRecords">刷新</ElButton>
@@ -216,7 +216,6 @@ onMounted(() => {
 .gradeforms-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 22px; border-bottom: 1px solid #e2e8f0; background: #f8fafc; }
 .gradeforms-query-label { color: #344054; font-size: 12px; font-weight: 600; }
 .gradeforms-query-input { width: 220px; }
-.gradeforms-contract-note { color: #64748b; font-size: 12px; }
 .gradeforms-alert { margin: 12px 22px 0; }
 .gradeforms-table { position: relative; flex: 1 1 auto; min-height: 260px; padding: 0 22px; overflow: auto; }
 .gradeforms-table :deep(.el-table) { width: 100%; margin-top: 12px; }
@@ -228,7 +227,6 @@ onMounted(() => {
   .gradeforms-heading-actions { width: 100%; justify-content: space-between; margin-top: 4px; margin-left: 0; }
   .gradeforms-toolbar, .gradeforms-table { padding-left: 16px; padding-right: 16px; }
   .gradeforms-query-input { width: min(100%, 260px); }
-  .gradeforms-contract-note { flex-basis: 100%; }
   .gradeforms-alert { margin-left: 16px; margin-right: 16px; }
   .gradeforms-footer { display: block; padding-left: 16px; padding-right: 16px; }
   .gradeforms-footer span { display: block; }

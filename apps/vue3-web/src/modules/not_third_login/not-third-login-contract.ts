@@ -7,15 +7,25 @@ export const NOT_THIRD_LOGIN_MODULE = {
   apiPath: '/not-third-login/entry'
 } as const;
 
-export type NotThirdLoginEntry = {
-  employeeNo: string;
-  systemId: string;
-  hospitalCode: string;
-  legacyContextPresent: boolean;
-};
-
 export type NotThirdLoginApiContext = {
   apiBaseUrl: string;
   projectId: string;
   accessToken?: string;
+};
+
+export type NotThirdLoginAvailability = {
+  projectId: number;
+  moduleCode: string;
+  sourcePrefix: string;
+  tableName: string;
+  legacyRoute: string;
+  status: string;
+  errorCode: string;
+  identitySource: string;
+  targetSource: string;
+  externalIdentityAdapterConfigured: boolean;
+  targetAllowlistConfigured: boolean;
+  entryReturned: boolean;
+  missingContracts: string[];
+  reason: string;
 };

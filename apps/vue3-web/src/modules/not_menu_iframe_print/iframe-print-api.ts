@@ -12,17 +12,23 @@ export type IframePrintCapability = {
   payloadSource: 'parent_window_dom';
   serverDataContract: false;
   message: string;
+  missingContracts: string[];
+  acceptsRemoteUrl: false;
+  acceptsHtml: false;
+  persistsHtml: false;
 };
 
 export class IframePrintApiError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly capability?: IframePrintCapability;
 
-  constructor(message: string, status: number, code = 'API_ERROR') {
+  constructor(message: string, status: number, code = 'API_ERROR', capability?: IframePrintCapability) {
     super(message);
     this.name = 'IframePrintApiError';
     this.status = status;
     this.code = code;
+    this.capability = capability;
   }
 }
 
@@ -60,7 +66,8 @@ export async function getIframePrintCapability(context: IframePrintApiContext): 
     throw new IframePrintApiError(
       payload.message || payload.msg || `打印页面能力接口请求失败（HTTP ${response.status}）`,
       response.status,
-      payload.errorCode || 'API_ERROR'
+      payload.errorCode || 'API_ERROR',
+      payload.data
     );
   }
   if (!payload.data) throw new IframePrintApiError('打印页面能力接口缺少 data', response.status, 'INVALID_RESPONSE');

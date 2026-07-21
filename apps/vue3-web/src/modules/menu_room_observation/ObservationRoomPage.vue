@@ -203,11 +203,20 @@ async function handleBedDrop(detail: BedCardDropDetail) {
   const sourceSequence = detail.sourceBed.emgSeq;
   const oldBedId = detail.sourceBed.bedid;
   const newBedId = detail.targetBed.bedid;
+  const oldBedVersion = Number((detail.sourceBed as ObservationBed).version);
+  const newBedVersion = Number((detail.targetBed as ObservationBed).version);
   if (sourceSequence === null || sourceSequence === undefined || oldBedId === null || oldBedId === undefined || newBedId === null || newBedId === undefined || oldBedId === newBedId) return;
   isUpdatingBed.value = true;
   bedError.value = '';
   try {
-    await moveObservationPatient(apiContext.value, oldBedId as string | number, newBedId as string | number, sourceSequence as string | number);
+    await moveObservationPatient(
+      apiContext.value,
+      oldBedId as string | number,
+      newBedId as string | number,
+      sourceSequence as string | number,
+      oldBedVersion,
+      newBedVersion
+    );
     ElMessage.success('床位调配成功');
     await loadBeds();
   } catch (error) {
@@ -218,8 +227,9 @@ async function handleBedDrop(detail: BedCardDropDetail) {
 }
 
 async function clearSelectedBed() {
-  const bedid = selectedBed.value?.bedid;
-  if (bedid === undefined || !selectedBed.value?.emgSeq) return;
+  const selected = selectedBed.value;
+  const bedid = selected?.bedid;
+  if (bedid === undefined || !selected?.emgSeq) return;
   try {
     await ElMessageBox.confirm('清空床位会解除当前患者与床位的关联，是否继续？', '确认清空床位', {
       type: 'warning',
@@ -232,7 +242,12 @@ async function clearSelectedBed() {
   isUpdatingBed.value = true;
   bedError.value = '';
   try {
-    await clearObservationBed(apiContext.value, bedid);
+    await clearObservationBed(
+      apiContext.value,
+      bedid,
+      selected.emgSeq as string | number,
+      Number(selected.version)
+    );
     selectedBed.value = null;
     ElMessage.success('床位已清空');
     await loadBeds();

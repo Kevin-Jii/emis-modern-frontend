@@ -114,9 +114,9 @@ export const personnelMaintainPageContracts: PersonnelMaintainPageContract[] = [
 export const personnelMaintainApiContracts: PersonnelMaintainApiContract[] = ([
   ['maintainBasicInfo', 'getBasicInfoList', '/emis/emisjz/getJzEmpList.json', 'GET', '/personnel/jz-emp-list', 'ANALYZED'],
   ['maintainBasicInfo', 'getAllPersonnelList', '/emis/emisjz/getEmplList.json', 'GET', '/personnel/empl-list', 'ANALYZED'],
-  ['maintainBasicInfo', 'addPersonnelInfo', '/emis/emisjz/addJzEmpInfo.json', 'GET', '/personnel/jz-emp-info', 'WAITING_EXTERNAL'],
-  ['maintainBasicInfo', 'editPersonnelInfo', '/emis/emisjz/updateJzEmpInfo.json', 'PUT', '/personnel/jz-emp-info', 'WAITING_EXTERNAL'],
-  ['maintainBasicInfo', 'deletePersonnelInfo', '/emis/emisjz/deleteJzEmpInfo.json', 'DELETE', '/personnel/jz-emp-info', 'WAITING_EXTERNAL'],
+  ['maintainBasicInfo', 'addPersonnelInfo', '/emis/emisjz/addJzEmpInfo.json', 'GET', '/personnel/jz-emp-info', 'ANALYZED'],
+  ['maintainBasicInfo', 'editPersonnelInfo', '/emis/emisjz/updateJzEmpInfo.json', 'PUT', '/personnel/jz-emp-info', 'ANALYZED'],
+  ['maintainBasicInfo', 'deletePersonnelInfo', '/emis/emisjz/deleteJzEmpInfo.json', 'DELETE', '/personnel/jz-emp-info', 'ANALYZED'],
   ['maintainEnance', 'getJizhenPaibanList', '/emis/banci/getJizhenPaibanList.json', 'GET', '/personnel/jizhen-paiban-list', 'ANALYZED'],
   ['maintainEnance', 'updateBanciSortNum', '/emis/banci/updateBanciSortNum.json', 'PUT', '/personnel/banci-sort-num', 'ANALYZED'],
   ['maintainEnance', 'updateBanciUseFlag', '/emis/banci/updateBanciUseFlag.json', 'PUT', '/personnel/banci-use-flag', 'ANALYZED'],

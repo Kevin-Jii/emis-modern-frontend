@@ -24,7 +24,7 @@ export type AuthStoreState = {
 };
 
 const AUTH_STORAGE_KEY = 'emis.auth';
-const storage = typeof window === 'undefined' ? undefined : createJSONStorage(() => window.localStorage);
+const storage = typeof window === 'undefined' ? undefined : createJSONStorage(() => window.sessionStorage);
 
 export const authStore = createStore<AuthStoreState>()(persist((set, get) => ({
   token: '',

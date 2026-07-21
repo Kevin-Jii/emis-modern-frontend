@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed, onMounted, reactive, ref, watch} from 'vue';
+import {useRoute} from 'vue-router';
 import type {AuthUser} from '@emis/shared-store';
 import {Pagination, type PaginationModel} from '@emis/ui-vue';
 import {
@@ -20,11 +21,12 @@ type Props = {projectId: string; apiBaseUrl: string; accessToken?: string; user?
 type DisplayRow = Record<string, unknown> & {recordId?: number; version?: number; state?: string; fields?: Record<string, unknown>};
 
 const props = defineProps<Props>();
+const route = useRoute();
 const vLoading = ElLoading.directive;
 const context = computed<NurseWorkstationApiContext>(() => ({
   apiBaseUrl: props.apiBaseUrl, projectId: props.projectId, accessToken: props.accessToken
 }));
-const currentPath = computed(() => window.location.pathname.replace(/\/+$/, '') || '/');
+const currentPath = computed(() => route.path.replace(/\/+$/, '') || '/');
 const currentPage = computed<NurseWorkstationPageContract>(() => nurseWorkstationPageContracts.find(page => (
   page.routePath === currentPath.value || `/${page.componentPath}` === currentPath.value
   || `/src/${page.componentPath}` === currentPath.value || `/${page.legacyRouteName}` === currentPath.value

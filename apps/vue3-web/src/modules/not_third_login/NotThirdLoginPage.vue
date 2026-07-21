@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import {computed, onMounted, ref} from 'vue';
-import {NOT_THIRD_LOGIN_MODULE, type NotThirdLoginApiContext, type NotThirdLoginEntry} from './not-third-login-contract';
+import {
+  type NotThirdLoginApiContext,
+  type NotThirdLoginAvailability
+} from './not-third-login-contract';
 import {NotThirdLoginApiError, resolveNotThirdLogin} from './not-third-login-api';
 
 type Props = {projectId: string; apiBaseUrl: string; accessToken?: string};
@@ -11,20 +14,7 @@ const state = ref<PageState>('loading');
 const errorMessage = ref('');
 const requestStarted = ref(false);
 const requestStatus = ref(0);
-const query = new URLSearchParams(window.location.search);
-
-const entry = computed<NotThirdLoginEntry>(() => ({
-  employeeNo: (query.get('ygdm') || query.get('employeeNo') || query.get('empid') || '').trim(),
-  systemId: (query.get('systemId') || query.get('systemid') || '').trim(),
-  hospitalCode: (query.get('hospitalCode') || query.get('hospital_code') || '').trim(),
-  legacyContextPresent: Boolean((query.get('CanShuZ') || '').trim())
-}));
-
-const missingFields = computed(() => [
-  ['employeeNo', '员工工号'],
-  ['systemId', '目标系统'],
-  ['hospitalCode', '院区编码']
-].filter(([key]) => !entry.value[key as keyof NotThirdLoginEntry]).map(([, label]) => label));
+const availability = ref<NotThirdLoginAvailability>();
 
 const apiContext = computed<NotThirdLoginApiContext>(() => ({
   apiBaseUrl: props.apiBaseUrl,
@@ -52,7 +42,7 @@ const stateTitle = computed(() => ({
 
 const stateDescription = computed(() => ({
   loading: '正在请求项目级真实接口，不会在浏览器生成令牌或猜测目标地址。',
-  empty: '当前链接缺少旧版入口所需的非密钥参数，或包含尚未验证的加密上下文。',
+  empty: '当前链接缺少项目上下文，未发起登录请求。',
   unavailable: '旧版依赖的免密身份提供方、令牌签发和动态菜单契约尚未形成可验证的 Go 服务边界。',
   unauthorized: '当前标签页没有有效的项目 Bearer Token，请返回统一认证入口重新进入。',
   forbidden: '后端已拒绝本项目的入口访问，请联系管理员授予项目级入口权限。',
@@ -62,19 +52,21 @@ const stateDescription = computed(() => ({
 async function checkEntry() {
   errorMessage.value = '';
   requestStatus.value = 0;
-  if (!props.projectId || missingFields.value.length) {
+  availability.value = undefined;
+  if (!props.projectId) {
     state.value = 'empty';
     return;
   }
   state.value = 'loading';
   requestStarted.value = true;
   try {
-    await resolveNotThirdLogin(apiContext.value, entry.value);
+    await resolveNotThirdLogin(apiContext.value);
     state.value = 'unavailable';
     errorMessage.value = '接口未返回登录结果。';
   } catch (error) {
     requestStatus.value = error instanceof NotThirdLoginApiError ? error.status : 0;
     errorMessage.value = error instanceof Error ? error.message : '无法读取第三方登录接口响应';
+    availability.value = error instanceof NotThirdLoginApiError ? error.availability : undefined;
     if (error instanceof NotThirdLoginApiError && (error.status === 501 || error.errorCode === 'NOT_IMPLEMENTED')) {
       state.value = 'unavailable';
     } else if (requestStatus.value === 401) {
@@ -111,24 +103,24 @@ onMounted(checkEntry);
         <div class="not-third-login__section-heading">
           <div>
             <h2 id="not-third-login-context-title">入口上下文</h2>
-            <p>仅展示非密码参数；旧版 `CanShuZ` 加密值不会在页面解密、存储或回显。</p>
+            <p>身份和目标由服务端会话与白名单确定，浏览器只发送空命令。</p>
           </div>
           <button v-if="requestStarted" type="button" @click="checkEntry">重新检查</button>
         </div>
 
         <dl class="not-third-login__details">
-          <div><dt>员工工号</dt><dd>{{ entry.employeeNo || '未提供' }}</dd></div>
-          <div><dt>目标系统</dt><dd><code>{{ entry.systemId || '未提供' }}</code></dd></div>
-          <div><dt>院区编码</dt><dd><code>{{ entry.hospitalCode || '未提供' }}</code></dd></div>
           <div><dt>项目 ID</dt><dd><code>{{ props.projectId || '未提供' }}</code></dd></div>
-          <div><dt>加密上下文</dt><dd>{{ entry.legacyContextPresent ? '已提供，未解密' : '未提供' }}</dd></div>
-          <div><dt>模块表</dt><dd><code>{{ NOT_THIRD_LOGIN_MODULE.tableName }}</code></dd></div>
+          <div><dt>身份来源</dt><dd>当前认证会话</dd></div>
+          <div><dt>客户端身份参数</dt><dd>不接受</dd></div>
+          <div><dt>目标来源</dt><dd>{{ availability?.targetSource || '服务端白名单' }}</dd></div>
+          <div><dt>外部身份适配器</dt><dd>{{ availability?.externalIdentityAdapterConfigured ? '已配置' : '未配置' }}</dd></div>
+          <div><dt>目标白名单</dt><dd>{{ availability?.targetAllowlistConfigured ? '已配置' : '未配置' }}</dd></div>
         </dl>
 
         <div v-if="state === 'empty'" class="not-third-login__message is-warning" role="alert">
           <h2>缺少必要参数</h2>
           <p>请从已登录的统一平台重新打开，不要手工拼接登录参数。</p>
-          <p class="not-third-login__detail">缺少：{{ missingFields.length ? missingFields.join('、') : '项目 ID' }}</p>
+          <p class="not-third-login__detail">缺少：项目 ID</p>
         </div>
         <div v-else-if="state === 'unavailable'" class="not-third-login__message is-warning" role="alert">
           <h2>服务已明确停止在安全边界</h2>

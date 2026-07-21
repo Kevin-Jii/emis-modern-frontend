@@ -17,6 +17,7 @@ const capability = ref<IframePrintCapability>();
 const printTitle = ref('EMIS 打印页面');
 const surface = ref<HTMLElement>();
 const isPrinting = ref(false);
+const canReceiveMessages = ref(false);
 let previousTitle = document.title;
 let printTimer: number | undefined;
 
@@ -61,8 +62,26 @@ function clearPrintStyle() {
 
 function sanitizeHtml(html: string) {
   const parsed = new DOMParser().parseFromString(html, 'text/html');
-  parsed.querySelectorAll('script, iframe, object, embed, base').forEach(node => node.remove());
+  parsed.querySelectorAll('script, iframe, object, embed, base, link, meta, form').forEach(node => node.remove());
+  parsed.body.querySelectorAll('*').forEach((node) => {
+    for (const attribute of Array.from(node.attributes)) {
+      const name = attribute.name.toLowerCase();
+      const value = attribute.value.toLowerCase();
+      if (
+        name.startsWith('on')
+        || ['src', 'srcset', 'href', 'xlink:href', 'formaction', 'action', 'poster', 'srcdoc'].includes(name)
+        || (name === 'style' && /url\s*\(|@import|expression\s*\(|-moz-binding|behavior\s*:/.test(value))
+      ) {
+        node.removeAttribute(attribute.name);
+      }
+    }
+  });
   return parsed.body.innerHTML;
+}
+
+function sanitizeCss(css: string) {
+  if (/@import|url\s*\(|expression\s*\(|-moz-binding|behavior\s*:/i.test(css)) return '';
+  return css;
 }
 
 function schedulePrint(autoPrint: boolean) {
@@ -77,14 +96,15 @@ function schedulePrint(autoPrint: boolean) {
 }
 
 async function receivePrintMessage(event: MessageEvent<PrintMessage>) {
-  if (!isTrustedMessage(event) || event.data?.type !== 'emis-iframe-print') return;
+  if (!canReceiveMessages.value || !isTrustedMessage(event) || event.data?.type !== 'emis-iframe-print') return;
   const payload = event.data.payload || {};
   const html = typeof payload.html === 'string' ? payload.html.trim() : '';
   clearPrintStyle();
-  if (typeof payload.styles === 'string' && payload.styles.trim()) {
+  const safeStyles = typeof payload.styles === 'string' ? sanitizeCss(payload.styles.trim()) : '';
+  if (safeStyles) {
     const style = document.createElement('style');
     style.dataset.iframePrintPayload = 'true';
-    style.textContent = payload.styles;
+    style.textContent = safeStyles;
     document.head.appendChild(style);
   }
   if (typeof payload.title === 'string' && payload.title.trim()) {
@@ -105,8 +125,11 @@ async function loadCapability() {
   }
   state.value = 'loading';
   errorMessage.value = '';
+  canReceiveMessages.value = false;
   try {
     capability.value = await getIframePrintCapability(apiContext.value);
+    canReceiveMessages.value = true;
+    notifyParent('emis-iframe-print-ready');
     if (content.value) return;
     state.value = 'unavailable';
   } catch (error) {
@@ -115,7 +138,9 @@ async function loadCapability() {
       state.value = 'forbidden';
     } else if (error instanceof IframePrintApiError && error.status === 501) {
       state.value = 'unavailable';
-      capability.value = undefined;
+      capability.value = error.capability;
+      canReceiveMessages.value = Boolean(error.capability);
+      if (canReceiveMessages.value) notifyParent('emis-iframe-print-ready');
     } else {
       state.value = 'error';
       errorMessage.value = error instanceof Error ? error.message : '打印页面能力检查失败';
@@ -131,7 +156,6 @@ onMounted(() => {
   previousTitle = document.title;
   window.addEventListener('message', receivePrintMessage);
   document.body.classList.add('iframe-print-active');
-  notifyParent('emis-iframe-print-ready');
   void loadCapability();
 });
 

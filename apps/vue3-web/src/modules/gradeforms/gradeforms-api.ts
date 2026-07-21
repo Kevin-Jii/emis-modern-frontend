@@ -2,6 +2,7 @@ export type GradeformsMode = 'braden' | 'rating' | 'sys-assess';
 
 export type GradeformsApiContext = {
   apiBaseUrl: string;
+  projectId: string;
   accessToken?: string;
 };
 
@@ -10,122 +11,193 @@ export type GradeRecord = Record<string, unknown>;
 export type GradeRecordPage = {
   rows: GradeRecord[];
   total: number;
+  pageNum: number;
+  pageSize: number;
+  permissions: GradeRecordPermissions;
+};
+
+export type GradeRecordPermissions = {
+  query: boolean;
+  create: boolean;
+  update: boolean;
+  delete: boolean;
+};
+
+export type GradeRecordListOptions = {
+  assessmentKind?: string;
+  pageNum?: number;
+  pageSize?: number;
+};
+
+export type GradeformDictionaryItem = {
+  infocode?: string | number;
+  info?: string;
+  remark?: string | number;
 };
 
 export class GradeformsApiError extends Error {
   readonly status: number;
+  readonly errorCode: string;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, errorCode = '') {
     super(message);
     this.name = 'GradeformsApiError';
     this.status = status;
+    this.errorCode = errorCode;
   }
 }
 
-type LegacyResponse = {
+type ApiEnvelope<T> = {
   code?: number;
   message?: string;
   msg?: string;
-  data?: unknown;
-  page?: {total?: number};
+  errorCode?: string;
+  data?: T;
 };
 
-const LIST_PATHS: Record<GradeformsMode, string> = {
-  braden: '/emis/pfcx/getBradenListByEmgSeq.json',
-  rating: '/emis/pfcx/getZcddlist',
-  'sys-assess': '/emis/xtpg/getEmisXtpgListByEmgSeq.json'
-};
-
-const DELETE_PATHS: Record<GradeformsMode, string> = {
-  braden: '/emis/pfcx/delSYBradenBySeq',
-  rating: '/emis/pfcx/delSYZCDDScore.json',
-  'sys-assess': '/emis/xtpg/deleteEmisXtpgByXtpgSeq.json'
-};
-
-function legacyUrl(context: GradeformsApiContext, path: string) {
-  const configuredBase = context.apiBaseUrl.trim();
-  const origin = configuredBase.startsWith('http')
-    ? new URL(configuredBase).origin
-    : window.location.origin;
-  return `${origin}${path}`;
+function projectUrl(context: GradeformsApiContext, mode: GradeformsMode, recordId?: unknown) {
+  if (!context.projectId.trim()) {
+    throw new GradeformsApiError('未配置项目 ID，无法请求评分评估记录', 400, 'PROJECT_REQUIRED');
+  }
+  const base = context.apiBaseUrl.replace(/\/$/, '');
+  const collection = `${base}/v1/projects/${encodeURIComponent(context.projectId)}/gradeforms/${mode}`;
+  return recordId === undefined ? collection : `${collection}/${encodeURIComponent(String(recordId))}`;
 }
 
-async function requestLegacy(
-  context: GradeformsApiContext,
-  path: string,
-  payload: Record<string, unknown>
-): Promise<LegacyResponse> {
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    'Content-Type': 'application/json'
-  };
+function requestHeaders(context: GradeformsApiContext) {
+  const headers: Record<string, string> = {Accept: 'application/json'};
   if (context.accessToken) headers.Authorization = `Bearer ${context.accessToken}`;
+  return headers;
+}
 
-  const response = await fetch(legacyUrl(context, path), {
-    method: 'POST',
+async function requestJson<T>(context: GradeformsApiContext, url: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(url, {
     credentials: 'include',
-    headers,
-    body: JSON.stringify(payload)
+    ...init,
+    headers: {...requestHeaders(context), ...(init.headers || {})}
   });
+  if (response.status === 204) return undefined as T;
 
-  let result: LegacyResponse;
+  let payload: ApiEnvelope<T>;
   try {
-    result = await response.json() as LegacyResponse;
+    payload = await response.json() as ApiEnvelope<T>;
   } catch {
-    throw new GradeformsApiError(`评分评估接口请求失败（HTTP ${response.status}）`, response.status);
+    throw new GradeformsApiError(`评分评估接口返回了无法识别的响应（HTTP ${response.status}）`, response.status);
   }
-
-  if (!response.ok || (result.code !== undefined && result.code !== 200)) {
+  if (!response.ok || (payload.code !== undefined && payload.code !== 200)) {
     throw new GradeformsApiError(
-      result.message || result.msg || `评分评估接口请求失败（HTTP ${response.status}）`,
-      response.status
+      payload.message || payload.msg || `评分评估接口请求失败（HTTP ${response.status}）`,
+      response.status,
+      payload.errorCode || ''
     );
   }
-  return result;
-}
-
-function responseRows(value: unknown): GradeRecord[] {
-  if (Array.isArray(value)) return value.filter(isRecord);
-  if (!value || typeof value !== 'object') return [];
-  const source = value as Record<string, unknown>;
-  const rows = source.rows ?? source.list ?? source.records;
-  return Array.isArray(rows) ? rows.filter(isRecord) : [];
+  return payload.data as T;
 }
 
 function isRecord(value: unknown): value is GradeRecord {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
 }
 
-/**
- * 查询旧版 gradeForms 三个菜单共用的患者评估记录接口。
- * emgSeq 来自患者详情上下文，路径和 POST 字段保持 legacy API 契约。
- */
 export async function listGradeRecords(
   context: GradeformsApiContext,
   mode: GradeformsMode,
-  emgSeq: string
+  emgSeq: string,
+  options: GradeRecordListOptions = {}
 ): Promise<GradeRecordPage> {
-  const response = await requestLegacy(context, LIST_PATHS[mode], {emgSeq});
-  const rows = responseRows(response.data);
-  const source = response.data && typeof response.data === 'object' && !Array.isArray(response.data)
-    ? response.data as Record<string, unknown>
-    : undefined;
-  const total = Number(response.page?.total ?? source?.total ?? rows.length);
-  return {rows, total: Number.isFinite(total) ? total : rows.length};
+  const target = new URL(projectUrl(context, mode), window.location.origin);
+  target.searchParams.set('emgSeq', emgSeq);
+  target.searchParams.set('pageNum', String(options.pageNum || 1));
+  target.searchParams.set('pageSize', String(options.pageSize || 100));
+  if (options.assessmentKind) target.searchParams.set('assessmentKind', options.assessmentKind);
+  const data = await requestJson<unknown>(context, target.toString());
+  const source = isRecord(data) ? data : {};
+  const rows = Array.isArray(source.rows) ? source.rows.filter(isRecord) : [];
+  const total = Number(source.total ?? rows.length);
+  const pageNum = Number(source.pageNum ?? options.pageNum ?? 1);
+  const pageSize = Number(source.pageSize ?? options.pageSize ?? 100);
+  const permissionSource = isRecord(source.permissions) ? source.permissions : {};
+  return {
+    rows,
+    total: Number.isFinite(total) ? total : rows.length,
+    pageNum: Number.isFinite(pageNum) ? pageNum : 1,
+    pageSize: Number.isFinite(pageSize) ? pageSize : 100,
+    permissions: {
+      query: permissionSource.query === true,
+      create: permissionSource.create === true,
+      update: permissionSource.update === true,
+      delete: permissionSource.delete === true
+    }
+  };
 }
 
-/**
- * 删除记录时沿用旧版各页面的主键字段：Braden/系统评估使用 xtpgSeq，跌倒评分使用 pgId。
- */
+export async function getGradeRecord(
+  context: GradeformsApiContext,
+  mode: GradeformsMode,
+  recordId: string | number
+) {
+  return requestJson<GradeRecord>(context, projectUrl(context, mode, recordId));
+}
+
+export async function getGradeformDictionaries(context: GradeformsApiContext, typeCodes: string[]) {
+  if (!typeCodes.length) return {};
+  const base = context.apiBaseUrl.replace(/\/$/, '');
+  const target = new URL(
+    `${base}/v1/projects/${encodeURIComponent(context.projectId)}/dictionaries/items`,
+    window.location.origin
+  );
+  target.searchParams.set('typeCodes', typeCodes.join(','));
+  const data = await requestJson<unknown>(context, target.toString());
+  const source = isRecord(data) && isRecord(data.itemsByType) ? data.itemsByType : {};
+  const result: Record<string, GradeformDictionaryItem[]> = {};
+  for (const typeCode of typeCodes) {
+    const items = source[typeCode];
+    result[typeCode] = Array.isArray(items) ? items.filter(isRecord) as GradeformDictionaryItem[] : [];
+  }
+  return result;
+}
+
+export async function createGradeRecord(
+  context: GradeformsApiContext,
+  mode: GradeformsMode,
+  emgSeq: string,
+  fields: Record<string, unknown>
+) {
+  return requestJson<GradeRecord>(context, projectUrl(context, mode), {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({emgSeq, fields})
+  });
+}
+
+export async function updateGradeRecord(
+  context: GradeformsApiContext,
+  mode: GradeformsMode,
+  recordId: string | number,
+  emgSeq: string,
+  version: number,
+  fields: Record<string, unknown>
+) {
+  return requestJson<GradeRecord>(context, projectUrl(context, mode, recordId), {
+    method: 'PUT',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({recordId, emgSeq, version, fields})
+  });
+}
+
 export async function deleteGradeRecord(
   context: GradeformsApiContext,
   mode: GradeformsMode,
   record: GradeRecord
 ) {
-  const key = mode === 'rating' ? 'pgId' : 'xtpgSeq';
-  const value = record[key];
-  if (value === undefined || value === null || String(value).trim() === '') {
-    throw new GradeformsApiError('记录缺少可删除的主键，未发送删除请求', 400);
+  const recordId = record.recordId ?? record.id ?? (mode === 'rating' ? record.pgId : record.xtpgSeq);
+  const version = Number(record.version);
+  if (recordId === undefined || recordId === null || String(recordId).trim() === '') {
+    throw new GradeformsApiError('记录缺少可删除的主键，未发送删除请求', 400, 'RECORD_ID_REQUIRED');
   }
-  await requestLegacy(context, DELETE_PATHS[mode], {[key]: value});
+  if (!Number.isInteger(version) || version <= 0) {
+    throw new GradeformsApiError('记录缺少有效 version，请刷新后重试', 400, 'VERSION_REQUIRED');
+  }
+  const target = new URL(projectUrl(context, mode, recordId), window.location.origin);
+  target.searchParams.set('version', String(version));
+  await requestJson<void>(context, target.toString(), {method: 'DELETE'});
 }

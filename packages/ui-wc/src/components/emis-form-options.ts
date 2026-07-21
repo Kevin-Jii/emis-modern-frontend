@@ -11,7 +11,7 @@ export class EmisFormCheckbox extends LitElement {
     :host { display: block; color: #172033; font: 13px/1.45 Inter, ui-sans-serif, system-ui, sans-serif; }
     .group { display: flex; flex-wrap: wrap; gap: 8px 16px; }
     label { display: inline-flex; align-items: flex-start; gap: 6px; min-height: 24px; cursor: pointer; }
-    input { margin: 3px 0 0; accent-color: #0f766e; }
+    input { margin: 3px 0 0; accent-color: var(--emis-primary, #0c68d6); }
     input:disabled { cursor: not-allowed; }
     label:has(input:disabled) { cursor: not-allowed; color: #94a3b8; }
   `;
@@ -66,7 +66,7 @@ export class EmisFormRadio extends LitElement {
     :host { display: block; color: #172033; font: 13px/1.45 Inter, ui-sans-serif, system-ui, sans-serif; }
     .group { display: flex; flex-wrap: wrap; gap: 8px 16px; }
     label { display: inline-flex; align-items: flex-start; gap: 6px; min-height: 24px; cursor: pointer; }
-    input { margin: 3px 0 0; accent-color: #0f766e; }
+    input { margin: 3px 0 0; accent-color: var(--emis-primary, #0c68d6); }
     input:disabled { cursor: not-allowed; }
     label:has(input:disabled) { cursor: not-allowed; color: #94a3b8; }
   `;
@@ -101,7 +101,7 @@ export class EmisAsideCard extends LitElement {
     .header { padding: 8px 15px; border-bottom: 1px solid #eef2f7; font-weight: 650; }
     .body { padding: 8px 15px; }
     label { display: flex; align-items: flex-start; gap: 6px; padding: 5px 0; cursor: pointer; }
-    input { margin: 3px 0 0; accent-color: #0f766e; }
+    input { margin: 3px 0 0; accent-color: var(--emis-primary, #0c68d6); }
     .explain { display: flex; align-items: center; gap: 7px; margin-top: 6px; }
     .explain input { box-sizing: border-box; min-height: 30px; flex: 1; margin: 0; border: 1px solid #cbd5e1; border-radius: 3px; padding: 0 7px; font: inherit; }
   `;
