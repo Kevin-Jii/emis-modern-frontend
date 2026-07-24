@@ -137,3 +137,43 @@ test('patient operations stay enabled unless the persisted business state forbid
   assert.equal(sign?.disabled, true);
   assert.equal(sign?.reason, '当前患者已审签');
 });
+
+test('hospital 12 behavior is resolved through semantic workstation features', () => {
+  const controller = new WorkstationPatientController(context, {role: 'nurse', hospitalCode: 12});
+  const directKeys = controller.directActions({emgSeq: 1}).map(action => action.key);
+  const moreKeys = controller.moreActions({emgSeq: 1}).map(action => action.key);
+
+  assert.equal(controller.features().directory.preliminaryDiagnosisLabel, '主诉');
+  assert.equal(controller.features().outcome.showRemark, true);
+  assert.ok(directKeys.includes('nursing-management'));
+  assert.ok(moreKeys.includes('outcome-register'));
+  assert.ok(moreKeys.includes('outcome-record'));
+  assert.equal(moreKeys.includes('nursing-management'), false);
+});
+
+test('hospital 13 keeps primary actions and specialist operations in the more menu', () => {
+  const controller = new WorkstationPatientController(context, {role: 'doctor', hospitalCode: 13});
+  const moreKeys = controller.moreActions({emgSeq: 1, grnChl: '0'}).map(action => action.key);
+
+  assert.deepEqual(controller.directActions({emgSeq: 1}), []);
+  assert.deepEqual(moreKeys.slice(0, 4), [
+    'edit-information',
+    'delete-patient',
+    'sign-patient',
+    'nursing-management'
+  ]);
+  assert.ok(moreKeys.includes('green-channel'));
+  assert.ok(moreKeys.includes('visit-history'));
+});
+
+test('hospital 14 column and action differences come from one variant', () => {
+  const controller = new WorkstationPatientController(context, {role: 'nurse', hospitalCode: 14});
+  const columns = controller.patientColumns();
+  const moreKeys = controller.moreActions({emgSeq: 1}).map(action => action.key);
+
+  assert.ok(columns.some(column => column.key === 'binganhao'));
+  assert.ok(columns.some(column => column.key === 'lssyFlag'));
+  assert.equal(columns.some(column => column.key === 'vstCad'), false);
+  assert.equal(columns.some(column => column.key === 'modUsrNam'), false);
+  assert.ok(moreKeys.includes('exam-results'));
+});

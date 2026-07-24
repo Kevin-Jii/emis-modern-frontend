@@ -28,6 +28,7 @@ import {
   type WorkstationPatientDirectoryRow,
   type WorkstationPatientRole
 } from './workstation-patient-controller';
+import type {WorkstationPatientVariantOverride} from './workstation-patient-variants';
 
 const props = withDefaults(defineProps<{
   role: WorkstationPatientRole;
@@ -35,9 +36,11 @@ const props = withDefaults(defineProps<{
   apiBaseUrl: string;
   accessToken?: string;
   hospitalCode?: string | number;
+  variantConfig?: WorkstationPatientVariantOverride;
 }>(), {
   accessToken: '',
-  hospitalCode: 0
+  hospitalCode: 0,
+  variantConfig: () => ({})
 });
 
 const emit = defineEmits<{
@@ -52,7 +55,8 @@ const controller = computed(() => new WorkstationPatientController({
   accessToken: props.accessToken
 }, {
   role: props.role,
-  hospitalCode: props.hospitalCode
+  hospitalCode: props.hospitalCode,
+  variantConfig: props.variantConfig
 }));
 const filters = reactive(controller.value.createDefaultFilters());
 const rows = ref<WorkstationPatientDirectoryRow[]>([]);
@@ -68,6 +72,7 @@ const operationsRef = ref<InstanceType<typeof WorkstationPatientOperations>>();
 let requestSequence = 0;
 
 const dateRange = computed(() => [filters.startTime, filters.endTime]);
+const features = computed(() => controller.value.features());
 const patientColumns = computed(() => controller.value.patientColumns());
 const outcomeOptions = computed(() => controller.value.outcomeOptions(dictionaries.value));
 const firstDiagnosisOptions = computed(() => controller.value.firstDiagnosisOptions(dictionaries.value));
@@ -95,7 +100,7 @@ const overviewGroups = computed(() => overviewPatient.value ? [
     fields: [
       ['emgDat', '预检日期'], ['emgDepCodName', '分诊等级'], ['cstDspCodName', '首诊'],
       ['emgFkCodName', '分科'], ['cstDspCodNameNew', '转归'], ['sqlDat', '转归时间'],
-      ['preDgnCod', controller.value.hospitalCode() === 12 ? '主诉' : '初步印象'], ['hisYsZd', '医生诊断']
+      ['preDgnCod', features.value.directory.preliminaryDiagnosisLabel], ['hisYsZd', '医生诊断']
     ]
   },
   {
@@ -220,14 +225,15 @@ watch(() => [
   props.projectId,
   props.accessToken,
   props.role,
-  String(props.hospitalCode)
+  String(props.hospitalCode),
+  props.variantConfig
 ], () => {
   Object.assign(filters, controller.value.createDefaultFilters());
   rows.value = [];
   total.value = 0;
   selectedEmgSeq.value = '';
   void Promise.all([loadDictionaries(), loadPatients()]);
-}, {immediate: true});
+}, {immediate: true, deep: true});
 </script>
 
 <template>
@@ -253,7 +259,7 @@ watch(() => [
         <span>就诊卡</span>
         <ElInput v-model="filters.vstCad" clearable placeholder="就诊卡" />
       </label>
-      <label v-if="controller.hospitalCode() === 13" class="filter-field filter-short">
+      <label v-if="features.filters.showFirstDiagnosisStatus" class="filter-field filter-short">
         <span>首诊状态</span>
         <ElSelect v-model="filters.szStatus" clearable placeholder="首诊状态">
           <ElOption label="全部" value="" />
@@ -277,7 +283,7 @@ watch(() => [
           />
         </ElSelect>
       </label>
-      <label v-if="controller.hospitalCode() !== 13" class="filter-field filter-short">
+      <label v-if="features.filters.showSignatureStatus" class="filter-field filter-short">
         <span>审签状态</span>
         <ElSelect v-model="filters.shenqianStatus">
           <ElOption label="全部" value="-1" />
@@ -285,7 +291,7 @@ watch(() => [
           <ElOption label="已审签" value="1" />
         </ElSelect>
       </label>
-      <label v-if="controller.hospitalCode() === 13" class="filter-field filter-short">
+      <label v-if="features.filters.showDepartment" class="filter-field filter-short">
         <span>内外科</span>
         <ElSelect v-model="filters.emgFkCode" clearable placeholder="全部">
           <ElOption label="全部" value="" />
@@ -298,10 +304,10 @@ watch(() => [
         </ElSelect>
       </label>
       <div class="filter-checks">
-        <ElCheckbox v-if="controller.hospitalCode() === 13" v-model="filters.noWriteWs">未写病历</ElCheckbox>
+        <ElCheckbox v-if="features.filters.showUnwrittenMedicalRecord" v-model="filters.noWriteWs">未写病历</ElCheckbox>
         <ElCheckbox v-model="filters.usingBed">已占用床位</ElCheckbox>
         <ElCheckbox v-model="filters.max24hzlflag">大于72小时留抢滞留</ElCheckbox>
-        <ElCheckbox v-if="controller.hospitalCode() === 14" v-model="filters.lssyFlag">临时输液</ElCheckbox>
+        <ElCheckbox v-if="features.filters.showTemporaryInfusion" v-model="filters.lssyFlag">临时输液</ElCheckbox>
       </div>
       <div class="filter-actions">
         <ElButton native-type="submit" type="primary" :icon="Search" :loading="loading">查询</ElButton>
@@ -427,6 +433,7 @@ watch(() => [
       :api-base-url="apiBaseUrl"
       :access-token="accessToken"
       :hospital-code="hospitalCode"
+      :variant-config="variantConfig"
       :dictionaries="dictionaries"
       @changed="loadPatients"
     />

@@ -223,6 +223,8 @@ const config = getModuleConfig('pre-triage-register', hospitalCode);
 const strategy = getModuleStrategy('pre-triage-register', hospitalCode);
 ```
 
+工作站患者模块已落地可运行的院区变体解析器，配置优先级、现有院区矩阵和扩展步骤见 [`docs/workstation-patient-variants.md`](./docs/workstation-patient-variants.md)。
+
 ### 路由和数据库规则
 
 路由表保存逻辑路由，院区差异单独保存。不要为每个院区复制一组菜单路由。

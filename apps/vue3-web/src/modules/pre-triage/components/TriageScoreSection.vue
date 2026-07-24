@@ -5,16 +5,25 @@ import CramsScoreDialog from '../dialog/CramsScoreDialog.vue';
 import GcsScoreDialog from '../dialog/GcsScoreDialog.vue';
 import MewsScoreDialog from '../dialog/MewsScoreDialog.vue';
 import NrsScoreDialog, {type NrsDetail} from '../dialog/NrsScoreDialog.vue';
-import type {PreTriageDictionaryOption, PreTriageRegistrationInput} from '../pre-triage-api';
+import {
+  preTriageOptionLabel,
+  preTriageOptionValue,
+  type PreTriageDictionaryOption,
+  type PreTriageRegistrationInput
+} from '../pre-triage-api';
+import {dictionaryOptions} from '../pre-triage-form';
 import {calculateCramsScore, calculateGcsScore, calculateMewsScore} from '../triage-score';
 
 type ScoreDialog = 'mews' | 'nrs' | 'gcs' | 'crams';
 
-defineProps<{dictionaries: Record<string, PreTriageDictionaryOption[]>}>();
+const props = defineProps<{dictionaries: Record<string, PreTriageDictionaryOption[]>}>();
 const form = defineModel<PreTriageRegistrationInput>({required: true});
 const dialogs = reactive<Record<ScoreDialog, boolean>>({mews: false, nrs: false, gcs: false, crams: false});
-const levelNames: Record<string, string> = {'0': 'Ⅰ', '1': 'Ⅱ', '2': 'Ⅲ', '3': 'Ⅳa', '4': 'Ⅳb'};
-const currentLevel = computed(() => levelNames[form.value.chkLvlCod] || '');
+const currentLevel = computed(() => {
+  const selected = dictionaryOptions(props.dictionaries, 'YJFZ_FZDJ')
+    .find(option => preTriageOptionValue(option) === form.value.chkLvlCod);
+  return selected ? preTriageOptionLabel(selected) : '';
+});
 const mewsScore = computed(() => calculateMewsScore(form.value));
 const gcsScore = computed(() => calculateGcsScore(form.value));
 const cramsScore = computed(() => calculateCramsScore(form.value));

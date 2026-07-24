@@ -1,3 +1,9 @@
+import {
+  resolveWorkstationPatientVariant,
+  type WorkstationPatientVariantConfig,
+  type WorkstationPatientVariantOverride
+} from './workstation-patient-variants';
+
 export type WorkstationPatientRole = 'doctor' | 'nurse';
 
 export type WorkstationPatientDirectoryActionKey =
@@ -122,6 +128,8 @@ export type WorkstationPatientDirectoryContext = {
 export type WorkstationPatientDirectoryOptions = {
   role: WorkstationPatientRole;
   hospitalCode?: string | number;
+  /** 宿主从项目会话或模块配置取得的运行时能力覆盖。 */
+  variantConfig?: WorkstationPatientVariantOverride;
 };
 
 export type WorkstationPatientRegistrationDetail = Record<string, unknown> & {
@@ -271,10 +279,14 @@ type ProjectDictionaryPayload = {
 };
 
 export class WorkstationPatientController {
+  private readonly variantConfig: WorkstationPatientVariantConfig;
+
   constructor(
     private readonly context: WorkstationPatientDirectoryContext,
     private readonly options: WorkstationPatientDirectoryOptions
-  ) {}
+  ) {
+    this.variantConfig = resolveWorkstationPatientVariant(options.hospitalCode, options.variantConfig);
+  }
 
   createDefaultFilters(reference = new Date()): WorkstationPatientDirectoryFilters {
     const start = new Date(reference);
@@ -297,23 +309,19 @@ export class WorkstationPatientController {
     };
   }
 
-  hospitalCode() {
-    const code = Number(this.options.hospitalCode);
-    return Number.isFinite(code) ? code : 0;
-  }
-
-  isLinAn() {
-    return this.hospitalCode() === 14;
+  // Vue 页面只消费语义化能力，不暴露解析该能力的院区编码。
+  features() {
+    return this.variantConfig;
   }
 
   patientColumns(): WorkstationPatientColumn[] {
-    const linAn = this.isLinAn();
-    const hospitalCode = this.hospitalCode();
+    const config = this.variantConfig.directory;
+    const usesMedicalRecord = config.patientIdentifier === 'medical-record';
     return [
       {key: 'hlNum', label: '护', width: 50},
       {key: 'wsNum', label: '文', width: 50},
       {key: 'emgDat', label: '预检日期', minWidth: 135},
-      linAn
+      usesMedicalRecord
         ? {key: 'binganhao', label: '病历号', minWidth: 96}
         : {key: 'vstCad', label: '门诊号', minWidth: 96},
       {key: 'cstNam', label: '姓名', width: 68},
@@ -323,29 +331,30 @@ export class WorkstationPatientController {
       {key: 'age', label: '年龄', width: 66},
       {key: 'emgDepCodName', label: '分级', minWidth: 70},
       {key: 'rqDate', label: '入抢时间', minWidth: 140},
-      ...(!linAn ? [
+      ...(config.showEmergencyBedColumns ? [
         {key: 'lqBedNam', label: '抢-床', width: 62},
         {key: 'fssBedNam', label: '复-床', width: 62}
       ] : []),
       {key: 'rgDate', label: '入观时间', minWidth: 140},
-      ...(!linAn ? [{key: 'lgBedNam', label: '留-床', width: 58}] : []),
+      ...(config.showEmergencyBedColumns ? [{key: 'lgBedNam', label: '留-床', width: 58}] : []),
       {key: 'cyBed', label: '出-床', width: 62},
       {key: 'cstDspCodName', label: '首诊', minWidth: 82},
       {key: 'emgFkCodName', label: '分科', minWidth: 88},
-      ...(hospitalCode === 14 ? [{key: 'lssyFlag', label: '临时输液', width: 76}] : []),
+      ...(config.showTemporaryInfusionColumn ? [{key: 'lssyFlag', label: '临时输液', width: 76}] : []),
       {key: 'cstDspCodNameNew', label: '转归', minWidth: 88},
       {key: 'sqlDat', label: '转归时间', minWidth: 140},
-      {key: 'preDgnCod', label: hospitalCode === 12 ? '主诉' : '初步印象', minWidth: 132},
+      {key: 'preDgnCod', label: config.preliminaryDiagnosisLabel, minWidth: 132},
       {key: 'hisYsZd', label: '医生诊断', minWidth: 120},
       {key: 'preUsrNam', label: '分诊护士', minWidth: 88},
       {key: 'doctorName', label: '负责医生', minWidth: 88},
-      ...(!linAn ? [{key: 'modUsrNam', label: '修改人', minWidth: 80}] : []),
+      ...(config.showModifiedByColumn ? [{key: 'modUsrNam', label: '修改人', minWidth: 80}] : []),
       {key: 'shenqianrName', label: '审签人', minWidth: 80}
     ];
   }
 
   directActions(row: WorkstationPatientDirectoryRow): WorkstationPatientDirectoryAction[] {
-    if (this.hospitalCode() === 13) return [];
+    const config = this.variantConfig.actions;
+    if (config.primaryActionsLocation === 'more') return [];
     const actions = [
       this.action('edit-information', '修改信息'),
       this.action('delete-patient', '删除', row, {danger: true}),
@@ -354,7 +363,7 @@ export class WorkstationPatientController {
         forceReason: this.isSigned(row) ? '当前患者已审签' : ''
       })
     ];
-    if (this.options.role !== 'doctor') {
+    if (this.options.role === 'nurse' && config.showNursingManagementDirectForNurse) {
       actions.push(this.action('nursing-management', '护理管理', row));
     }
     return actions;
@@ -362,21 +371,23 @@ export class WorkstationPatientController {
 
   moreActions(row: WorkstationPatientDirectoryRow): WorkstationPatientDirectoryAction[] {
     const role = this.options.role;
-    const hospitalCode = this.hospitalCode();
+    const config = this.variantConfig.actions;
     const actions: WorkstationPatientDirectoryAction[] = [];
 
-    if (hospitalCode === 13) {
+    if (config.primaryActionsLocation === 'more') {
       actions.push(this.action('edit-information', '修改信息'));
       actions.push(this.action('delete-patient', '删除', row, {danger: true}));
       if (!this.isSigned(row)) actions.push(this.action('sign-patient', '审签', row));
-      if (role !== 'nurse') actions.push(this.action('nursing-management', '护理管理', row));
+      if (role === 'doctor' && config.showNursingManagementMoreForDoctor) {
+        actions.push(this.action('nursing-management', '护理管理', row));
+      }
     }
     if (role !== 'nurse') actions.push(this.action('document-management', '文书管理', row));
     actions.push(this.action('temperature-sheet', '体温单', row));
-    if (role === 'doctor' || [12, 13, 14].includes(hospitalCode)) {
+    if (role === 'doctor' || config.showOutcomeRegisterForNurse) {
       actions.push(this.action('outcome-register', '转归登记', row));
     }
-    if (role === 'doctor' || [8, 12, 13, 14].includes(hospitalCode)) {
+    if (role === 'doctor' || config.showOutcomeRecordForNurse) {
       actions.push(this.action('outcome-record', '转归记录', row));
     }
     if (role !== 'nurse') actions.push(this.action('consultation-register', '会诊登记', row));
@@ -385,18 +396,20 @@ export class WorkstationPatientController {
       actions.push(this.action('long-term-order', '长期医嘱', row));
       actions.push(this.action('bed-allocation', '调配床位', row));
       actions.push(this.action('wristband-print', '腕带打印', row));
-      if (hospitalCode !== 12) actions.push(this.action('nursing-management', '护理管理', row));
+      if (config.showNursingManagementMoreForNurse) {
+        actions.push(this.action('nursing-management', '护理管理', row));
+      }
     }
     actions.push(this.action('health-education', '健康宣教', row));
     actions.push(this.action('medical-order-print', '医嘱打印', row));
     actions.push(this.action('patient-overview', '患者一览', row));
 
     const greenChannel = String(row.grnChl ?? '');
-    if (hospitalCode === 13 && (greenChannel === '0' || greenChannel === '1')) {
+    if (config.showGreenChannel && (greenChannel === '0' || greenChannel === '1')) {
       actions.push(this.action('green-channel', greenChannel === '0' ? '开通绿通' : '关闭绿通', row));
     }
-    if (hospitalCode === 13) actions.push(this.action('visit-history', '历史就诊', row));
-    if (hospitalCode === 14) actions.push(this.action('exam-results', '检查检验结果', row));
+    if (config.showVisitHistory) actions.push(this.action('visit-history', '历史就诊', row));
+    if (config.showExamResults) actions.push(this.action('exam-results', '检查检验结果', row));
     return actions;
   }
 

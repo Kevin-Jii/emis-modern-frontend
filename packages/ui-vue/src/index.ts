@@ -43,6 +43,11 @@ export type {
   WorkstationPatientDirectoryRow,
   WorkstationPatientRole
 } from './components/workstation-patient-controller';
+export {
+  resolveWorkstationPatientVariant,
+  type WorkstationPatientVariantConfig,
+  type WorkstationPatientVariantOverride
+} from './components/workstation-patient-variants';
 export type {PaginationModel} from './components/Pagination.vue';
 export * from './loading';
 export * from '@emis/ui-wc';

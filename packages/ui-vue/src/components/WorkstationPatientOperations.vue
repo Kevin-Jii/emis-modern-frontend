@@ -44,6 +44,7 @@ import {
   type WorkstationPatientUser,
   type WorkstationPatientVitalSign
 } from './workstation-patient-controller';
+import type {WorkstationPatientVariantOverride} from './workstation-patient-variants';
 
 type OperationKey = WorkstationPatientDirectoryActionKey | 'statistics';
 type ImmediateActionKey = 'delete-patient' | 'green-channel';
@@ -61,10 +62,12 @@ const props = withDefaults(defineProps<{
   apiBaseUrl: string;
   accessToken?: string;
   hospitalCode?: string | number;
+  variantConfig?: WorkstationPatientVariantOverride;
   dictionaries?: WorkstationPatientDictionaries;
 }>(), {
   accessToken: '',
   hospitalCode: 0,
+  variantConfig: () => ({}),
   dictionaries: () => ({})
 });
 
@@ -74,7 +77,11 @@ const controller = computed(() => new WorkstationPatientController({
   apiBaseUrl: props.apiBaseUrl,
   projectId: props.projectId,
   accessToken: props.accessToken
-}, { role: props.role, hospitalCode: props.hospitalCode }));
+}, {
+  role: props.role,
+  hospitalCode: props.hospitalCode,
+  variantConfig: props.variantConfig
+}));
 
 const visible = ref(false);
 const activeOperation = ref<OperationKey>();
@@ -146,6 +153,7 @@ const titleMap: Record<OperationKey, string> = {
   statistics: '患者类型统计'
 };
 const operationTitle = computed(() => activeOperation.value ? titleMap[activeOperation.value] : '患者业务');
+const features = computed(() => controller.value.features());
 const currentBed = computed(() => beds.value.find(item => String(item.emgSeq) === String(patient.value?.emgSeq)));
 const availableBeds = computed(() => {
   const current = currentBed.value;
@@ -969,14 +977,14 @@ defineExpose({ open, openStatistics });
           <ElInput v-model="outcomeForm.binganhao" />
         </ElFormItem>
         <ElFormItem v-if="outcomeForm.cstDspCod === '13'" label="转入医院" required>
-          <ElSelect v-if="controller.hospitalCode() === 13 && transferredHospitalOptions.length"
+          <ElSelect v-if="features.outcome.transferredHospitalControl === 'dictionary' && transferredHospitalOptions.length"
             :model-value="outcomeForm.zyCode" clearable @update:model-value="selectTransferredHospital">
             <ElOption v-for="option in transferredHospitalOptions" :key="controller.optionValue(option)"
               :label="controller.optionLabel(option)" :value="controller.optionValue(option)" />
           </ElSelect>
           <ElInput v-else v-model="outcomeForm.sqlDes" />
         </ElFormItem>
-        <ElFormItem v-if="controller.hospitalCode() === 13 && outcomeForm.cstDspCod === '4'" label="死亡诊断">
+        <ElFormItem v-if="features.outcome.showDeathDiagnosis && outcomeForm.cstDspCod === '4'" label="死亡诊断">
           <ElInput v-model="outcomeForm.sqlDes" />
         </ElFormItem>
         <ElFormItem class="span-2" label="诊断">
@@ -988,25 +996,25 @@ defineExpose({ open, openStatistics });
         <ElFormItem class="span-2" label="备注">
           <ElInput v-model="outcomeForm.sqlRemark" type="textarea" :rows="2" />
         </ElFormItem>
-        <ElFormItem v-if="controller.hospitalCode() === 11" class="span-2" label="处置情况">
+        <ElFormItem v-if="features.outcome.showDisposal" class="span-2" label="处置情况">
           <ElCheckbox v-model="outcomeForm.czqkFlag" :true-value="1" :false-value="0">已处置</ElCheckbox>
         </ElFormItem>
-        <ElFormItem v-if="controller.hospitalCode() === 11 && outcomeForm.czqkFlag === 1" class="span-2" label="处置内容">
+        <ElFormItem v-if="features.outcome.showDisposal && outcomeForm.czqkFlag === 1" class="span-2" label="处置内容">
           <ElCheckboxGroup v-model="outcomeForm.czqkInfo">
             <ElCheckbox v-for="option in disposalOptions" :key="controller.optionValue(option)"
               :value="controller.optionValue(option)">{{ controller.optionLabel(option) }}</ElCheckbox>
           </ElCheckboxGroup>
         </ElFormItem>
-        <ElFormItem v-if="controller.hospitalCode() === 12" class="span-2" label="转归备注">
+        <ElFormItem v-if="features.outcome.showRemark" class="span-2" label="转归备注">
           <ElInput v-model="outcomeForm.remark" type="textarea" :rows="2" />
         </ElFormItem>
-        <ElFormItem v-if="controller.hospitalCode() === 13" label="ROSC">
+        <ElFormItem v-if="features.outcome.showRosc" label="ROSC">
           <ElRadioGroup v-model="outcomeForm.cstRosc">
             <ElRadio value="1">符合</ElRadio>
             <ElRadio value="2">不符合</ElRadio>
           </ElRadioGroup>
         </ElFormItem>
-        <ElFormItem v-if="controller.hospitalCode() === 13" label="气管插管">
+        <ElFormItem v-if="features.outcome.showIntubation" label="气管插管">
           <ElRadioGroup v-model="outcomeForm.qgcg">
             <ElRadio value="1">符合</ElRadio>
             <ElRadio value="2">不符合</ElRadio>
@@ -1029,7 +1037,7 @@ defineExpose({ open, openStatistics });
           <ElTableColumn prop="sqlDes" label="转归医院" min-width="110" />
           <ElTableColumn prop="sqlNurNam" label="护士" width="90" />
           <ElTableColumn prop="sqlRemark" label="备注" min-width="130" />
-          <ElTableColumn v-if="controller.hospitalCode() === 12" prop="remark" label="转归备注" min-width="130" />
+          <ElTableColumn v-if="features.outcome.showRemark" prop="remark" label="转归备注" min-width="130" />
           <ElTableColumn fixed="right" label="操作" width="70"><template #default="{ row }">
               <ElButton link type="danger" :icon="Delete" @click="removeOutcome(row)">删除</ElButton>
             </template>

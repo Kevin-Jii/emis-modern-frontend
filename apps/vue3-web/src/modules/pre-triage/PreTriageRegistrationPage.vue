@@ -19,6 +19,8 @@ import {
   createPreTriageRegistration,
   getPreTriageDictionaries,
   getPreTriageFormParameters,
+  preTriageOptionLabel,
+  preTriageOptionValue,
   type PreTriageApiContext,
   type PreTriageDictionaryOption,
   type PreTriageFormParameter,
@@ -48,13 +50,19 @@ const loadingDictionaries = ref(false);
 const saving = ref(false);
 const feverScreeningOpen = ref(false);
 const errorMessage = ref('');
-const levelNames: Record<string, string> = {'0': 'Ⅰ', '1': 'Ⅱ', '2': 'Ⅲ', '3': 'Ⅳa', '4': 'Ⅳb'};
 const dictionaryIncomplete = computed(() => {
   const arrival = dictionaryOptions(dictionaries.value, 'dyfs', 'arv_chl_cod', 'arvchlcod');
   const destination = dictionaryOptions(dictionaries.value, 'brqx', 'fzbrqx', 'cst_dsp_cod', 'cstdspcod');
   const department = dictionaryOptions(dictionaries.value, 'fenke', 'emg_fk_cod', 'emgfkcod');
-  return !arrival.length || !destination.length || !department.length;
+  const triageLevel = dictionaryOptions(dictionaries.value, 'YJFZ_FZDJ');
+  return !arrival.length || !destination.length || !department.length || !triageLevel.length;
 });
+
+function triageLevelName(code: string) {
+  const selected = dictionaryOptions(dictionaries.value, 'YJFZ_FZDJ')
+    .find(option => preTriageOptionValue(option) === code);
+  return selected ? preTriageOptionLabel(selected) : '-';
+}
 
 // 并行请求预检页面字典和真实表单规则；规则接口失败不影响已成功加载的业务字典。
 async function loadPageConfiguration() {
@@ -117,7 +125,7 @@ function firstMissingConfiguredParameter() {
 function printClinicalDocument(mode: PrintMode, source = form.value) {
   const title = mode === 'wristband' ? '预检腕带' : mode === 'temperature' ? '体温记录' : '生命体征记录';
   const details = mode === 'wristband'
-    ? [`姓名：${source.cstNam}`, `性别：${source.cstSexCod === '1' ? '女' : '男'}`, `就诊卡：${source.vstCad}`, `分级：${levelNames[source.chkLvlCod] || '-'}`]
+    ? [`姓名：${source.cstNam}`, `性别：${source.cstSexCod === '1' ? '女' : '男'}`, `就诊卡：${source.vstCad}`, `分级：${triageLevelName(source.chkLvlCod)}`]
     : mode === 'temperature'
       ? [`姓名：${source.cstNam}`, `体温：${source.tmpNbr ?? '-'} ℃`, `预检时间：${source.emgDat}`]
       : [`姓名：${source.cstNam}`, `体温：${source.tmpNbr ?? '-'} ℃`, `心率：${source.hrtRte ?? '-'} 次/分`, `呼吸：${source.breNbr ?? '-'} 次/分`, `血压：${source.sbpupNbr ?? '-'}/${source.sbpdownNbr ?? '-'} mmHg`, `血氧：${source.oxyNbr ?? '-'} %`, `预检时间：${source.emgDat}`];
@@ -170,7 +178,7 @@ onMounted(() => { void loadPageConfiguration(); });
 <template>
   <section class="pre-triage-register" style="--emis-primary: #0c68d6">
     <ElAlert v-if="errorMessage" class="page-alert" type="error" show-icon :title="errorMessage" @close="errorMessage = ''" />
-    <ElAlert v-else-if="dictionaryIncomplete && !loadingDictionaries" class="page-alert" type="warning" :closable="false" show-icon title="当前项目的到院方式、病人去向或分科字典未完整配置" />
+    <ElAlert v-else-if="dictionaryIncomplete && !loadingDictionaries" class="page-alert" type="warning" :closable="false" show-icon title="当前项目的到院方式、病人去向、分科或预检分诊等级字典未完整配置" />
 
     <ElForm ref="formRef" :model="form" :rules="rules" size="small" label-position="right" label-suffix="：">
       <header class="register-header">
@@ -192,7 +200,7 @@ onMounted(() => { void loadPageConfiguration(); });
             <OtherAssessmentsSection v-model="form" v-model:fever-open="feverScreeningOpen" :context="apiContext" :dictionaries="dictionaries" :user="user" @error="setErrorMessage" />
           </section>
         </main>
-        <TriageSidebar v-model="form" />
+        <TriageSidebar v-model="form" :dictionaries="dictionaries" />
       </div>
 
       <RegistrationActions :saving="saving" @save="saveRegistration" @print="printClinicalDocument" @reset="resetForm" />

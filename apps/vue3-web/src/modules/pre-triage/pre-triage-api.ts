@@ -270,9 +270,19 @@ async function request<T>(context: PreTriageApiContext, path: string, init: Requ
   return payload.data as T;
 }
 
-// 获取旧页面使用的分诊字典，并由后端补入真实项目分科目录。
-export function getPreTriageDictionaries(context: PreTriageApiContext) {
-  return request<Record<string, PreTriageDictionaryOption[]>>(context, '/pre-triage/dictionaries');
+// 合并旧页面业务字典和通用分诊等级字典，避免继续在前端维护等级选项。
+export async function getPreTriageDictionaries(context: PreTriageApiContext) {
+  const [legacyDictionaries, triageLevelPayload] = await Promise.all([
+    request<Record<string, PreTriageDictionaryOption[]>>(context, '/pre-triage/dictionaries'),
+    request<{itemsByType?: Record<string, PreTriageDictionaryOption[]>}>(
+      context,
+      '/dictionaries/items?typeCodes=YJFZ_FZDJ'
+    )
+  ]);
+  return {
+    ...(legacyDictionaries || {}),
+    ...(triageLevelPayload?.itemsByType || {})
+  };
 }
 
 // 获取当前项目真实维护的预检表单必填、显示和弹窗规则。

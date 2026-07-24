@@ -2,23 +2,28 @@
 import {computed} from 'vue';
 import {AsideCard} from '@emis/ui-vue';
 import {ElButton, ElCheckbox, ElFormItem, ElTag} from 'element-plus';
-import type {PreTriageRegistrationInput} from '../pre-triage-api';
+import {
+  preTriageOptionLabel,
+  preTriageOptionValue,
+  type PreTriageDictionaryOption,
+  type PreTriageRegistrationInput
+} from '../pre-triage-api';
+import {dictionaryOptions} from '../pre-triage-form';
 import {recommendedTriageLevel, triageAreaForLevel} from '../triage-score';
 
+const props = defineProps<{dictionaries: Record<string, PreTriageDictionaryOption[]>}>();
 const form = defineModel<PreTriageRegistrationInput>({required: true});
-const levelOptions = [
-  {label: '0', value: '一级'},
-  {label: '1', value: '二级'},
-  {label: '2', value: '三级'},
-  {label: '3', value: '四级a'},
-  {label: '4', value: '四级b'}
-];
+const triageLevelOptions = computed(() => dictionaryOptions(props.dictionaries, 'YJFZ_FZDJ'));
+const levelOptions = computed(() => triageLevelOptions.value.map(option => ({
+  label: preTriageOptionValue(option),
+  value: preTriageOptionLabel(option)
+})));
 const areaOptions = [
   {label: '0', value: 'A区复苏区'},
   {label: '1', value: 'B区抢救区'},
   {label: '2', value: 'C区诊区'}
 ];
-const levelNames: Record<string, string> = {'0': 'Ⅰ', '1': 'Ⅱ', '2': 'Ⅲ', '3': 'Ⅳa', '4': 'Ⅳb'};
+const levelNames = computed(() => Object.fromEntries(levelOptions.value.map(option => [option.label, option.value])));
 const recommendedLevel = computed(() => recommendedTriageLevel(form.value));
 
 // 处理分级/分区 Web Component 回写，护士选择始终优先于系统建议。
@@ -48,7 +53,7 @@ function applyRecommendation() {
       <ElCheckbox v-model="form.swChl"><ElTag type="danger" effect="dark">三无人员</ElTag></ElCheckbox>
     </div>
     <ElFormItem prop="chkLvlCod"><AsideCard :radio-data="form" :card-data="{name: '预检分级', key: 'chkLvlCod', options: levelOptions}" @update:radio-data="updateAside" /></ElFormItem>
-    <div class="level-recommendation"><span>系统建议</span><strong>{{ levelNames[recommendedLevel] }}</strong><ElButton link type="primary" @click="applyRecommendation">采用</ElButton></div>
+    <div class="level-recommendation"><span>系统建议</span><strong>{{ levelNames[recommendedLevel] || recommendedLevel }}</strong><ElButton link type="primary" @click="applyRecommendation">采用</ElButton></div>
     <ElFormItem prop="emgAreCod"><AsideCard :radio-data="form" :card-data="{name: '急诊分区', key: 'emgAreCod', options: areaOptions}" @update:radio-data="updateAside" /></ElFormItem>
   </aside>
 </template>

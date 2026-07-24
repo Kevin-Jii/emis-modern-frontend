@@ -225,6 +225,8 @@ const payload = strategy.buildPayload(formData, config);
 
 院区代码不能作为页面文件名的唯一差异来源。配置和策略必须有测试或至少有可复现的示例数据。
 
+院区编码只能出现在变体映射和上下文传参边界。Vue 模板和业务控制器必须使用语义化能力，不得出现 `hospitalCode === 12` 或 `isHospital12` 一类判断。工作站患者模块的实现约定见 [`docs/workstation-patient-variants.md`](./docs/workstation-patient-variants.md)。
+
 ## 七、Lit Web Components 规范
 
 Lit 组件是跨框架 UI 层，不是业务应用层。
