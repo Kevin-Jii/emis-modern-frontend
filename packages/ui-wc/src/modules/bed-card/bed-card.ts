@@ -45,16 +45,22 @@ export class EmisBedCard extends LitElement {
       transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
     }
 
-    article:hover { box-shadow: 0 5px 14px rgba(64, 158, 255, .18); transform: translateY(-1px); }
+    article:hover {
+      border-color: #7eb1bf;
+      box-shadow: 0 3px 8px rgba(37, 95, 110, .16);
+      transform: translateY(-1px);
+    }
     article:focus-within { outline: 2px solid rgba(64, 158, 255, .35); outline-offset: 2px; }
 
     article.active {
-      border: 2px solid #1bc3ff;
-      box-shadow: 0 4px 12px rgba(64, 158, 255, .24);
+      border: 2px solid #16869a;
+      box-shadow: 0 0 0 2px rgba(22, 134, 154, .18);
     }
 
-    article.active .card-header,
-    article.active .card-body { color: #fff; background: #409eff; }
+    article.active .card-header {
+      color: #173e4b;
+      background: #d9eef2;
+    }
 
     .card-header {
       display: flex;
@@ -101,7 +107,7 @@ export class EmisBedCard extends LitElement {
 
     .elapsed { white-space: nowrap; }
     .elapsed.exceeded { color: #d81e06; font-weight: 750; }
-    article.active .elapsed.exceeded { color: #fff; }
+    article.active .elapsed.exceeded { color: #b42318; }
 
     .timeout {
       display: inline-flex;
@@ -344,6 +350,12 @@ export class EmisBedCard extends LitElement {
     }));
   }
 
+  private handleCardKeydown(event: KeyboardEvent): void {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    this.handleCardClick();
+  }
+
   private handleCopyClick(event: MouseEvent): void {
     event.stopPropagation();
     void this.copyVisitCard();
@@ -419,9 +431,13 @@ export class EmisBedCard extends LitElement {
         class=${`${this.getPriorityClass()}${this.active ? ' active' : ''}`}
         ?draggable=${draggable}
         @click=${this.handleCardClick}
+        @keydown=${this.handleCardKeydown}
         @dragstart=${this.handleDragStart}
         @dragover=${this.handleDragOver}
         @drop=${this.handleDrop}
+        role="listitem"
+        tabindex="0"
+        aria-selected=${this.active ? 'true' : 'false'}
         aria-label=${`床位 ${this.formatValue('bedNum')}`}
       >
         <header class="card-header">

@@ -99,6 +99,7 @@ const vitalSigns = ref<WorkstationPatientVitalSign[]>([]);
 const healthEducation = ref<WorkstationPatientHealthEducation[]>([]);
 const healthEducationCatalog = ref<WorkstationPatientHealthEducationCatalog>({ tree: [], options: {} });
 const visitHistory = ref<WorkstationPatientDirectoryRow[]>([]);
+const runtimeDictionaries = ref<WorkstationPatientDictionaries>({});
 const beds = ref<WorkstationPatientBed[]>([]);
 const departments = ref<WorkstationPatientDepartment[]>([]);
 const statistics = ref<WorkstationPatientStatistics>();
@@ -165,7 +166,8 @@ const availableBeds = computed(() => {
 const outcomeBedTypes: Record<string, { type: string; label: string }> = {
   '6': { type: '291', label: '留抢床位' },
   '11': { type: '290', label: '留观床位' },
-  '1': { type: '292', label: '复苏床位' }
+  '1': { type: '292', label: '复苏床位' },
+  '19': { type: '293', label: '发热留观床位' }
 };
 const outcomeBedConfig = computed(() => outcomeBedTypes[outcomeForm.cstDspCod]);
 const outcomeRequiresBed = computed(() => Boolean(outcomeBedConfig.value));
@@ -180,6 +182,10 @@ const statisticsTypes = computed(() => statistics.value?.types || []);
 const consultationMethods = computed(() => dictionaryOptions('HZDJ_HZFS', 'hzdj_hzfs'));
 const disposalOptions = computed(() => dictionaryOptions('YJDJ_CZQK_COD', 'yjdj_czqk_cod'));
 const transferredHospitalOptions = computed(() => dictionaryOptions('ZGZY', 'zgzy'));
+const operationDictionaries = computed<WorkstationPatientDictionaries>(() => ({
+  ...runtimeDictionaries.value,
+  ...props.dictionaries
+}));
 
 function emptyRegistrationForm(): RegistrationForm {
   return {
@@ -206,10 +212,25 @@ function dateText(date: Date) {
 }
 
 function dictionaryOptions(...keys: string[]) {
-  return keys.flatMap(key => props.dictionaries[key] || []).filter((option, index, all) => {
+  return keys.flatMap(key => operationDictionaries.value[key] || []).filter((option, index, all) => {
     const value = controller.value.optionValue(option);
     return value && all.findIndex(candidate => controller.value.optionValue(candidate) === value) === index;
   });
+}
+
+function hasDictionary(...keys: string[]) {
+  return keys.some(key => (operationDictionaries.value[key] || []).length > 0);
+}
+
+async function ensureOperationDictionaries(action: OperationKey) {
+  const requiredKeys = action === 'edit-information' || action === 'outcome-register'
+    ? ['CST_DSP_COD', 'brqx', 'fzbrqx', 'LQ_ZG_CS_PX']
+    : [];
+  if (!requiredKeys.length || hasDictionary(...requiredKeys)) return;
+  runtimeDictionaries.value = await controller.value.listDictionaries();
+  if (!hasDictionary(...requiredKeys)) {
+    throw new Error('患者转归字典未配置');
+  }
 }
 
 function fieldValue(row: Record<string, unknown>, ...keys: string[]) {
@@ -319,6 +340,7 @@ async function loadOperation() {
   loading.value = true;
   errorMessage.value = '';
   try {
+    await ensureOperationDictionaries(action);
     if (action === 'statistics') {
       if (!statisticsFilters.value) throw new Error('缺少统计筛选条件');
       statistics.value = await controller.value.patientStatistics(statisticsFilters.value);
@@ -493,7 +515,24 @@ async function saveOutcome() {
     ElMessage.warning('转院时必须填写医院');
     return;
   }
+  if (outcomeRequiresBed.value && bedLoadMessage.value) {
+    ElMessage.warning('床位数据加载失败，暂不能登记当前转归');
+    return;
+  }
+  if (outcomeRequiresBed.value && !outcomeBeds.value.length) {
+    ElMessage.warning(`暂无可用${outcomeBedConfig.value?.label || '床位'}，请先在床位卡中维护库存`);
+    return;
+  }
+  if (outcomeRequiresBed.value && !outcomeForm.bedId) {
+    ElMessage.warning(`当前转归必须选择${outcomeBedConfig.value?.label || '床位'}`);
+    return;
+  }
   const bed = beds.value.find(item => String(item.bedid) === outcomeForm.bedId);
+  if (outcomeRequiresBed.value && !bed) {
+    ElMessage.warning('所选床位已变更，请重新选择');
+    outcomeForm.bedId = '';
+    return;
+  }
   saving.value = true;
   errorMessage.value = '';
   try {
@@ -937,10 +976,10 @@ defineExpose({ open, openStatistics });
           </ElSelect>
         </ElFormItem>
         <ElAlert v-if="outcomeRequiresBed && bedLoadMessage" class="span-2 dependency-alert" type="warning" show-icon
-          :closable="false" :title="`${bedLoadMessage}；当前可不分配床位继续登记`" />
+          :closable="false" :title="`${bedLoadMessage}；暂不能登记需要床位的转归`" />
         <ElAlert v-else-if="outcomeRequiresBed && !outcomeBeds.length" class="span-2 dependency-alert" type="warning"
-          show-icon :closable="false" :title="`暂无可用${outcomeBedConfig?.label || '床位'}；当前可不分配床位继续登记`" />
-        <ElFormItem v-if="outcomeRequiresBed" :label="outcomeBedConfig?.label || '床位'">
+          show-icon :closable="false" :title="`暂无可用${outcomeBedConfig?.label || '床位'}，请先在床位卡中维护库存`" />
+        <ElFormItem v-if="outcomeRequiresBed" :label="outcomeBedConfig?.label || '床位'" required>
           <ElSelect :model-value="outcomeForm.bedId" clearable
             :disabled="Boolean(bedLoadMessage) || !outcomeBeds.length"
             :placeholder="bedLoadMessage ? '床位数据加载失败' : outcomeBeds.length ? `请选择${outcomeBedConfig?.label || '床位'}` : `暂无可用${outcomeBedConfig?.label || '床位'}`"

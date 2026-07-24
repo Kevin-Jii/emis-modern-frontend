@@ -1,17 +1,68 @@
 <script setup lang="ts">
-import {computed, onMounted, reactive, ref, watch} from 'vue';
-import {ElAlert, ElButton, ElCheckbox, ElDatePicker, ElEmpty, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect, ElSkeleton, ElTable, ElTableColumn, ElTag} from 'element-plus';
+import {computed, onMounted, reactive, ref, watch, type Component} from 'vue';
+import {useRoute, useRouter} from 'vue-router';
+import {
+  ChatLineRound,
+  CircleCloseFilled,
+  Clock,
+  Delete,
+  Document,
+  Edit,
+  Files,
+  FirstAidKit,
+  List,
+  Memo,
+  Operation,
+  Plus,
+  Printer,
+  Reading,
+  Refresh,
+  Search,
+  Switch,
+  Tickets
+} from '@element-plus/icons-vue';
+import {
+  ElAlert,
+  ElButton,
+  ElCheckbox,
+  ElDatePicker,
+  ElDialog,
+  ElEmpty,
+  ElForm,
+  ElFormItem,
+  ElInput,
+  ElInputNumber,
+  ElMessage,
+  ElMessageBox,
+  ElOption,
+  ElSelect,
+  ElSkeleton,
+  ElTable,
+  ElTableColumn,
+  ElTag
+} from 'element-plus';
 import type {AuthUser} from '@emis/shared-store';
-import {BedCardList, Pagination, type PaginationModel} from '@emis/ui-vue';
+import {
+  BedCardList,
+  Pagination,
+  WorkstationPatientOperations,
+  type PaginationModel,
+  type WorkstationPatientDirectoryActionKey,
+  type WorkstationPatientDirectoryRow
+} from '@emis/ui-vue';
 import type {BedCardDropDetail, BedCardRecord} from '@emis/ui-vue';
 import {
   clearObservationBed,
+  createObservationBed,
+  deleteObservationBed,
   listObservationBeds,
   listObservationPatients,
   listWaitingPatients,
   moveObservationPatient,
   ObservationRoomApiError,
+  updateObservationBed,
   type ObservationBed,
+  type ObservationBedInput,
   type ObservationPatient,
   type ObservationPatientQuery,
   type ObservationRoomApiContext
@@ -25,9 +76,15 @@ type Props = {
 };
 
 type Section = 'beds' | 'patients' | 'waiting';
-type RoomKey = 'rescue' | 'observation' | 'resuscitation';
+type RoomKey = 'rescue' | 'observation' | 'resuscitation' | 'feverObservation';
+type BedRoomType = 'rescue' | 'observation' | 'resuscitation' | 'fever-observation';
+type BedOperationKey = WorkstationPatientDirectoryActionKey | 'clear-bed';
+type BedOperation = {key: BedOperationKey; label: string; icon: Component; danger?: boolean};
+type BedOperationGroup = {label: string; actions: BedOperation[]};
 
 const props = defineProps<Props>();
+const route = useRoute();
+const router = useRouter();
 const apiContext = computed<ObservationRoomApiContext>(() => ({
   apiBaseUrl: props.apiBaseUrl,
   projectId: props.projectId,
@@ -43,6 +100,17 @@ const selectedBed = ref<ObservationBed | null>(null);
 const bedError = ref('');
 const isLoadingBeds = ref(false);
 const isUpdatingBed = ref(false);
+const bedDialogVisible = ref(false);
+const bedDialogMode = ref<'create' | 'edit'>('create');
+const isSavingBed = ref(false);
+const patientOperationsRef = ref<InstanceType<typeof WorkstationPatientOperations>>();
+const bedForm = reactive<Required<ObservationBedInput>>({
+  bedNum: '',
+  bedPlace: '',
+  type: '290',
+  orderNum: 10,
+  version: 0
+});
 const patientRows = ref<ObservationPatient[]>([]);
 const patientTotal = ref(0);
 const patientError = ref('');
@@ -50,11 +118,45 @@ const isLoadingPatients = ref(false);
 const requestSequence = ref(0);
 const patientQuery = reactive<ObservationPatientQuery>(createDefaultPatientQuery());
 
-const roomMeta: Record<RoomKey, {label: string; type: 'rescue' | 'observation' | 'resuscitation'; bedType: string}> = {
+const roomMeta: Record<RoomKey, {label: string; type: BedRoomType; bedType: string}> = {
   rescue: {label: '抢救床', type: 'rescue', bedType: '291'},
   observation: {label: '留观床', type: 'observation', bedType: '290'},
-  resuscitation: {label: '复苏床', type: 'resuscitation', bedType: '292'}
+  resuscitation: {label: '复苏床', type: 'resuscitation', bedType: '292'},
+  feverObservation: {label: '发热留观床', type: 'fever-observation', bedType: '293'}
 };
+const bedOperationGroups: BedOperationGroup[] = [
+  {
+    label: '核心业务',
+    actions: [
+      {key: 'document-management', label: '医疗文书', icon: Document},
+      {key: 'nursing-management', label: '护理管理', icon: FirstAidKit},
+      {key: 'edit-information', label: '修改信息', icon: Edit},
+      {key: 'outcome-register', label: '转归登记', icon: Operation},
+      {key: 'bed-allocation', label: '床位调配', icon: Switch},
+      {key: 'clear-bed', label: '清空床位', icon: CircleCloseFilled, danger: true}
+    ]
+  },
+  {
+    label: '诊疗记录',
+    actions: [
+      {key: 'temperature-sheet', label: '体温单', icon: Clock},
+      {key: 'temporary-order', label: '临时医嘱', icon: Memo},
+      {key: 'long-term-order', label: '长期医嘱', icon: List},
+      {key: 'health-education', label: '健康宣教', icon: Reading},
+      {key: 'consultation-register', label: '会诊申请', icon: ChatLineRound},
+      {key: 'exam-results', label: '检查检验', icon: Search}
+    ]
+  },
+  {
+    label: '打印与查询',
+    actions: [
+      {key: 'wristband-print', label: '腕带打印', icon: Printer},
+      {key: 'medical-order-print', label: '医嘱打印', icon: Printer},
+      {key: 'outcome-record', label: '转归记录', icon: Tickets},
+      {key: 'visit-history', label: '历史就诊', icon: Files}
+    ]
+  }
+];
 
 const roomBeds = computed(() => beds.value.filter(bed => String(bed.type || '') === roomMeta[roomKey.value].bedType));
 const occupiedBeds = computed(() => roomBeds.value.filter(bed => String(bed.emgSeq || '').trim() !== '').length);
@@ -69,6 +171,15 @@ const pageConfig = computed<PaginationModel>({
 const sectionTitle = computed(() => section.value === 'beds' ? '床位卡' : section.value === 'patients' ? '留观患者' : '待分配患者');
 const selectedBedId = computed(() => selectedBed.value ? bedKey(selectedBed.value) : '');
 const dateRange = computed(() => [patientQuery.startTime || '', patientQuery.endTime || '']);
+const bedDialogTitle = computed(() => bedDialogMode.value === 'create' ? '新增床位' : '编辑床位');
+const selectedBedOccupied = computed(() => Boolean(String(selectedBed.value?.emgSeq || '').trim()));
+const selectedPatient = computed<WorkstationPatientDirectoryRow | undefined>(() => {
+  if (!selectedBed.value || !selectedBedOccupied.value) return undefined;
+  return {
+    ...selectedBed.value,
+    version: Number(selectedBed.value.patientVersion || 0)
+  } as WorkstationPatientDirectoryRow;
+});
 
 function initialSection(): Section {
   const path = window.location.pathname.toLowerCase();
@@ -199,6 +310,151 @@ function selectBed(detail: {bed: BedCardRecord}) {
   selectedBed.value = detail.bed as ObservationBed;
 }
 
+function operationButtonTitle(action: BedOperation) {
+  if (!selectedBed.value) return '未选择床位';
+  if (!selectedBedOccupied.value) return '当前床位没有患者';
+  return action.label;
+}
+
+function patientRouteQuery(patient: WorkstationPatientDirectoryRow) {
+  return {
+    ...route.query,
+    emgSeq: patient.emgSeq === undefined ? undefined : String(patient.emgSeq),
+    patientId: patient.patientId === undefined ? undefined : String(patient.patientId),
+    patientName: patient.cstNam || undefined,
+    vstCad: patient.vstCad || undefined
+  };
+}
+
+async function openBedOperation(action: BedOperation) {
+  const patient = selectedPatient.value;
+  if (!patient) {
+    ElMessage.warning(selectedBed.value ? '当前为空床，无法执行患者操作' : '请先选择床位');
+    return;
+  }
+  if (action.key === 'clear-bed') {
+    await clearSelectedBed();
+    return;
+  }
+  if (action.key === 'document-management') {
+    await router.push({
+      path: '/documents/records',
+      query: {...patientRouteQuery(patient), mode: 'edit'}
+    });
+    return;
+  }
+  if (action.key === 'nursing-management') {
+    await router.push({
+      path: '/menu_manage_nursing_nursing_sheet_condition_condition_record_sheet',
+      query: patientRouteQuery(patient)
+    });
+    return;
+  }
+  await patientOperationsRef.value?.open(action.key, patient);
+}
+
+function handlePatientOperationChanged() {
+  void loadBeds();
+}
+
+function roomKeyForType(type: string): RoomKey | undefined {
+  return (Object.keys(roomMeta) as RoomKey[]).find(key => roomMeta[key].bedType === type);
+}
+
+function nextBedOrder(type: string) {
+  const currentOrders = beds.value
+    .filter(bed => String(bed.type || '') === type)
+    .map(bed => Number(bed.orderNum || 0))
+    .filter(Number.isFinite);
+  return (currentOrders.length ? Math.max(...currentOrders) : 0) + 10;
+}
+
+function openCreateBed() {
+  const type = roomMeta[roomKey.value].bedType;
+  bedDialogMode.value = 'create';
+  Object.assign(bedForm, {bedNum: '', bedPlace: '', type, orderNum: nextBedOrder(type), version: 0});
+  bedDialogVisible.value = true;
+}
+
+function openEditBed() {
+  const bed = selectedBed.value;
+  if (!bed?.bedid) return;
+  bedDialogMode.value = 'edit';
+  Object.assign(bedForm, {
+    bedNum: String(bed.bedNum || ''),
+    bedPlace: String(bed.bedPlace || ''),
+    type: String(bed.type || roomMeta[roomKey.value].bedType),
+    orderNum: Number(bed.orderNum || 0),
+    version: Number(bed.version || 0)
+  });
+  bedDialogVisible.value = true;
+}
+
+async function saveBed() {
+  const bedNum = bedForm.bedNum.trim();
+  if (!bedNum) {
+    ElMessage.warning('请填写床位号');
+    return;
+  }
+  const input: ObservationBedInput = {
+    bedNum,
+    bedPlace: bedForm.bedPlace.trim(),
+    type: bedForm.type,
+    orderNum: Number(bedForm.orderNum) || 0,
+    ...(bedDialogMode.value === 'edit' ? {version: bedForm.version} : {})
+  };
+  isSavingBed.value = true;
+  bedError.value = '';
+  try {
+    if (bedDialogMode.value === 'edit') {
+      const bedid = selectedBed.value?.bedid;
+      if (bedid === undefined || bedid === null) return;
+      await updateObservationBed(apiContext.value, bedid as string | number, input);
+    } else {
+      await createObservationBed(apiContext.value, input);
+    }
+    const nextRoom = roomKeyForType(input.type);
+    if (nextRoom) roomKey.value = nextRoom;
+    bedDialogVisible.value = false;
+    selectedBed.value = null;
+    ElMessage.success(bedDialogMode.value === 'create' ? '床位已新增' : '床位已更新');
+    await loadBeds();
+  } catch (error) {
+    const message = errorText(error, '床位保存失败');
+    bedError.value = message;
+    ElMessage.error(message);
+  } finally {
+    isSavingBed.value = false;
+  }
+}
+
+async function removeSelectedBed() {
+  const bed = selectedBed.value;
+  const bedid = bed?.bedid;
+  if (!bed || bedid === undefined || bedid === null || selectedBedOccupied.value) return;
+  try {
+    await ElMessageBox.confirm(`确认删除床位“${String(bed.bedNum || '')}”吗？`, '删除床位', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消'
+    });
+  } catch {
+    return;
+  }
+  isUpdatingBed.value = true;
+  bedError.value = '';
+  try {
+    await deleteObservationBed(apiContext.value, bedid as string | number, Number(bed.version));
+    selectedBed.value = null;
+    ElMessage.success('床位已删除');
+    await loadBeds();
+  } catch (error) {
+    bedError.value = errorText(error, '床位删除失败');
+  } finally {
+    isUpdatingBed.value = false;
+  }
+}
+
 async function handleBedDrop(detail: BedCardDropDetail) {
   const sourceSequence = detail.sourceBed.emgSeq;
   const oldBedId = detail.sourceBed.bedid;
@@ -309,8 +565,10 @@ onMounted(() => {
         </div>
         <div class="toolbar-actions">
           <ElCheckbox v-model="inBed" true-value="1" false-value="2" @change="loadBeds">仅显示在床患者</ElCheckbox>
-          <ElButton size="small" :loading="isLoadingBeds" @click="loadBeds">刷新床位</ElButton>
-          <ElButton size="small" type="danger" :disabled="!selectedBed?.emgSeq || isUpdatingBed" @click="clearSelectedBed">清空床位</ElButton>
+          <ElButton size="small" :icon="Plus" @click="openCreateBed">新增床位</ElButton>
+          <ElButton size="small" :icon="Edit" :disabled="!selectedBed || isUpdatingBed" @click="openEditBed">编辑</ElButton>
+          <ElButton size="small" :icon="Delete" :disabled="!selectedBed || selectedBedOccupied || isUpdatingBed" @click="removeSelectedBed">删除</ElButton>
+          <ElButton size="small" :icon="Refresh" :loading="isLoadingBeds" @click="loadBeds">刷新</ElButton>
         </div>
       </div>
 
@@ -318,7 +576,9 @@ onMounted(() => {
       <div class="bed-workspace">
         <div class="bed-board" aria-live="polite">
           <ElSkeleton v-if="isLoadingBeds" :rows="6" animated />
-          <ElEmpty v-else-if="!bedError && !roomBeds.length" description="接口未返回当前区域的床位数据" />
+          <ElEmpty v-else-if="!bedError && !roomBeds.length" description="当前区域暂无床位">
+            <ElButton type="primary" :icon="Plus" @click="openCreateBed">新增床位</ElButton>
+          </ElEmpty>
           <BedCardList
             v-else-if="!bedError"
             :beds="roomBeds"
@@ -332,17 +592,50 @@ onMounted(() => {
             @copy-success="ElMessage.success('就诊卡号已复制')"
           />
         </div>
-        <aside class="bed-detail" aria-label="当前床位">
-          <div class="panel-heading"><div><h2>床位信息</h2><span>选择床位后可执行床位操作。</span></div><ElTag v-if="selectedBed?.emgSeq" type="success">已占用</ElTag></div>
-          <ElEmpty v-if="!selectedBed" description="请选择一张床位" />
-          <dl v-else class="detail-list">
-            <div><dt>床位</dt><dd>{{ valueOf(selectedBed, 'bedNum') }}</dd></div>
-            <div><dt>患者</dt><dd>{{ valueOf(selectedBed, 'cstNam') }}</dd></div>
-            <div><dt>就诊卡</dt><dd>{{ valueOf(selectedBed, 'vstCad') }}</dd></div>
-            <div><dt>年龄 / 性别</dt><dd>{{ patientAge(selectedBed) }} · {{ valueOf(selectedBed, 'cstSexCodName') }}</dd></div>
-            <div><dt>急诊分级</dt><dd>{{ valueOf(selectedBed, 'emgDepCodName') }}</dd></div>
-            <div><dt>入观时间</dt><dd>{{ valueOf(selectedBed, 'rgDate') }}</dd></div>
-          </dl>
+        <aside class="bed-detail" aria-label="床位患者操作">
+          <div class="panel-heading">
+            <div>
+              <h2>床位操作</h2>
+              <span>{{ selectedBed ? `${roomMeta[roomKey].label} · ${valueOf(selectedBed, 'bedNum')}` : '未选择床位' }}</span>
+            </div>
+            <ElTag v-if="selectedBed" :type="selectedBedOccupied ? 'success' : 'info'" effect="plain">
+              {{ selectedBedOccupied ? '已占用' : '空床' }}
+            </ElTag>
+          </div>
+
+          <div v-if="selectedBed" class="selected-bed-summary">
+            <dl class="detail-list">
+              <div><dt>患者</dt><dd>{{ selectedBedOccupied ? valueOf(selectedBed, 'cstNam') : '暂无患者' }}</dd></div>
+              <div><dt>就诊卡</dt><dd>{{ selectedBedOccupied ? valueOf(selectedBed, 'vstCad') : '/' }}</dd></div>
+              <div><dt>年龄 / 性别</dt><dd>{{ selectedBedOccupied ? `${patientAge(selectedBed)} · ${valueOf(selectedBed, 'cstSexCodName')}` : '/' }}</dd></div>
+              <div><dt>急诊分级</dt><dd>{{ selectedBedOccupied ? valueOf(selectedBed, 'emgDepCodName') : '/' }}</dd></div>
+              <div><dt>入观时间</dt><dd>{{ selectedBedOccupied ? valueOf(selectedBed, 'rgDate') : '/' }}</dd></div>
+              <div><dt>床位位置</dt><dd>{{ valueOf(selectedBed, 'bedPlace') }}</dd></div>
+            </dl>
+          </div>
+          <ElEmpty v-else class="bed-selection-empty" :image-size="54" description="未选择床位" />
+
+          <div class="operation-groups" :aria-disabled="!selectedBedOccupied">
+            <section v-for="group in bedOperationGroups" :key="group.label" class="operation-group">
+              <h3>{{ group.label }}</h3>
+              <div class="operation-grid">
+                <ElButton
+                  v-for="action in group.actions"
+                  :key="action.key"
+                  size="small"
+                  :type="action.danger ? 'danger' : undefined"
+                  :plain="Boolean(action.danger)"
+                  :icon="action.icon"
+                  :disabled="!selectedBedOccupied || isUpdatingBed"
+                  :loading="action.key === 'clear-bed' && isUpdatingBed"
+                  :title="operationButtonTitle(action)"
+                  @click="openBedOperation(action)"
+                >
+                  {{ action.label }}
+                </ElButton>
+              </div>
+            </section>
+          </div>
         </aside>
       </div>
     </template>
@@ -377,6 +670,39 @@ onMounted(() => {
       </section>
       <footer class="pagination-footer"><Pagination v-model="pageConfig" :page-sizes="[20, 50, 100]" @turning-page="changePage" @turning-size="changePageSize" /></footer>
     </template>
+
+    <ElDialog v-model="bedDialogVisible" :title="bedDialogTitle" width="min(520px, calc(100vw - 32px))" destroy-on-close align-center>
+      <ElForm class="bed-form" label-position="top" @submit.prevent="saveBed">
+        <ElFormItem label="床位号" required>
+          <ElInput v-model="bedForm.bedNum" maxlength="64" autofocus :disabled="bedDialogMode === 'edit' && selectedBedOccupied" @keyup.enter="saveBed" />
+        </ElFormItem>
+        <ElFormItem label="床位区域" required>
+          <ElSelect v-model="bedForm.type" :disabled="bedDialogMode === 'edit' && selectedBedOccupied">
+            <ElOption v-for="meta in roomMeta" :key="meta.bedType" :label="meta.label" :value="meta.bedType" />
+          </ElSelect>
+        </ElFormItem>
+        <ElFormItem label="床位位置">
+          <ElInput v-model="bedForm.bedPlace" maxlength="150" placeholder="例如：留观区 A 区" />
+        </ElFormItem>
+        <ElFormItem label="显示顺序">
+          <ElInputNumber v-model="bedForm.orderNum" :min="0" :max="9999" controls-position="right" />
+        </ElFormItem>
+      </ElForm>
+      <template #footer>
+        <ElButton @click="bedDialogVisible = false">取消</ElButton>
+        <ElButton type="primary" :loading="isSavingBed" @click="saveBed">保存</ElButton>
+      </template>
+    </ElDialog>
+
+    <WorkstationPatientOperations
+      ref="patientOperationsRef"
+      role="nurse"
+      :project-id="projectId"
+      :api-base-url="apiBaseUrl"
+      :access-token="accessToken"
+      :hospital-code="user?.hospitalCode"
+      @changed="handlePatientOperationChanged"
+    />
   </section>
 </template>
 
@@ -405,15 +731,26 @@ onMounted(() => {
 .page-alert { flex: 0 0 auto; margin: 12px 22px 0; border-radius: 3px; }
 .bed-workspace { display: flex; min-height: 0; flex: 1 1 auto; gap: 14px; padding: 14px 22px 18px; }
 .bed-board { min-width: 0; flex: 1 1 auto; overflow: auto; padding: 12px; border: 1px solid #dce5e9; background: #fff; }
-.bed-detail { display: flex; width: 270px; flex: 0 0 270px; flex-direction: column; border: 1px solid #dce5e9; background: #fff; }
+.bed-detail { display: flex; width: 330px; flex: 0 0 330px; flex-direction: column; overflow: auto; border: 1px solid #dce5e9; background: #fff; }
 .panel-heading { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 12px; min-height: 54px; padding: 8px 14px; border-bottom: 1px solid #e8eef0; }
 .panel-heading h2 { margin: 0; color: #264754; font-size: 14px; font-weight: 700; }
 .panel-heading span { display: block; margin-top: 3px; color: #71818a; font-size: 11px; }
 .panel-heading .loading-label { flex: 0 0 auto; margin: 0; color: #2f7c80; }
-.detail-list { margin: 0; padding: 12px 14px; }
-.detail-list div { display: flex; gap: 12px; padding: 9px 0; border-bottom: 1px solid #eef2f3; font-size: 12px; }
+.selected-bed-summary { flex: 0 0 auto; border-bottom: 1px solid #e8eef0; }
+.detail-list { margin: 0; padding: 8px 14px; }
+.detail-list div { display: flex; gap: 12px; padding: 7px 0; border-bottom: 1px solid #eef2f3; font-size: 12px; }
+.detail-list div:last-child { border-bottom: 0; }
 .detail-list dt { width: 66px; flex: 0 0 66px; color: #71818a; }
 .detail-list dd { min-width: 0; margin: 0; overflow: hidden; color: #253746; text-overflow: ellipsis; white-space: nowrap; }
+.bed-selection-empty { min-height: 142px; flex: 0 0 142px; border-bottom: 1px solid #e8eef0; }
+.operation-groups { padding: 11px 12px 14px; }
+.operation-group + .operation-group { margin-top: 13px; padding-top: 12px; border-top: 1px solid #edf1f3; }
+.operation-group h3 { margin: 0 0 7px; color: #5f737c; font-size: 11px; font-weight: 700; letter-spacing: 0; }
+.operation-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.operation-grid :deep(.el-button) { width: 100%; min-width: 0; min-height: 30px; justify-content: flex-start; margin: 0; border-radius: 3px; }
+.operation-grid :deep(.el-button + .el-button) { margin-left: 0; }
+.operation-grid :deep(.el-button > span) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bed-form :deep(.el-select), .bed-form :deep(.el-input-number) { width: 100%; }
 .table-section { display: flex; min-width: 0; min-height: 280px; flex: 1 1 auto; flex-direction: column; margin: 14px 22px 0; overflow: hidden; border: 1px solid #dce5e9; background: #fff; }
 .table-wrap { min-width: 0; min-height: 0; flex: 1 1 auto; overflow: auto; }
 .table-wrap :deep(.el-table) { height: 100%; }
@@ -432,6 +769,7 @@ onMounted(() => {
   .page-alert { margin-right: 12px; margin-left: 12px; }
   .bed-workspace { flex-direction: column; padding-right: 12px; padding-left: 12px; }
   .bed-detail { width: 100%; flex-basis: auto; }
+  .operation-grid { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); }
   .table-section { margin-right: 12px; margin-left: 12px; }
   .pagination-footer { justify-content: flex-start; overflow-x: auto; padding-right: 12px; padding-left: 12px; }
 }

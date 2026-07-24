@@ -30,6 +30,15 @@ export type ObservationBed = ObservationPatient & {
   bedid?: string | number;
   bedNum?: string | number;
   type?: string | number;
+  patientVersion?: number;
+  version?: number;
+};
+
+export type ObservationBedInput = {
+  bedNum: string;
+  bedPlace: string;
+  type: string;
+  orderNum: number;
   version?: number;
 };
 
@@ -168,6 +177,37 @@ export async function listObservationPatients(context: ObservationRoomApiContext
 export async function listObservationBeds(context: ObservationRoomApiContext, inBed = '2') {
   const result = await requestJson<unknown>(context, '/beds', {query: {inBed}});
   return recordsFrom(result.data) as ObservationBed[];
+}
+
+export async function createObservationBed(context: ObservationRoomApiContext, input: ObservationBedInput) {
+  const result = await requestJson<ObservationBed>(context, '/beds', {method: 'POST', body: input});
+  return result.data as ObservationBed;
+}
+
+export async function updateObservationBed(
+  context: ObservationRoomApiContext,
+  bedid: string | number,
+  input: ObservationBedInput
+) {
+  const result = await requestJson<ObservationBed>(context, `/beds/${encodeURIComponent(String(bedid))}`, {
+    method: 'PUT',
+    body: input
+  });
+  return result.data as ObservationBed;
+}
+
+export async function deleteObservationBed(
+  context: ObservationRoomApiContext,
+  bedid: string | number,
+  version: number
+) {
+  if (version <= 0) {
+    throw new ObservationRoomApiError('床位缺少有效 version，请刷新后重试', 400, 'VERSION_REQUIRED');
+  }
+  await requestJson(context, `/beds/${encodeURIComponent(String(bedid))}`, {
+    method: 'DELETE',
+    query: {version}
+  });
 }
 
 export async function listWaitingPatients(context: ObservationRoomApiContext, pageNum = 1, pageSize = 50) {

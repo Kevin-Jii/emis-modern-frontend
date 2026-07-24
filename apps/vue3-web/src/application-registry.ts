@@ -36,6 +36,7 @@ const PersonnelMaintainPage = defineAsyncComponent(() => import('./modules/menu-
 const ApplicationCenterConfigPage = defineAsyncComponent(() => import('./modules/application-center/ApplicationCenterConfigPage.vue'));
 const DynamicFormDesignerPage = defineAsyncComponent(() => import('./modules/dynamic-form-designer/DynamicFormDesignerPage.vue'));
 const PreTriageRegistrationPage = defineAsyncComponent(() => import('./modules/pre-triage/PreTriageRegistrationPage.vue'));
+const ObservationRoomPage = defineAsyncComponent(() => import('./modules/menu_room_observation/ObservationRoomPage.vue'));
 const GradeformsRatingPage = defineAsyncComponent(() => import('./modules/gradeforms/RatingListPage.vue'));
 const GradeformsBradenPage = defineAsyncComponent(() => import('./modules/gradeforms/BradenListPage.vue'));
 const GradeformsSysAssessPage = defineAsyncComponent(() => import('./modules/gradeforms/SysAssessPage.vue'));
@@ -110,6 +111,7 @@ const componentRegistry: Record<string, Component> = {
   'nursing-management': NursingManagementPage,
   'nursing-records': NursingRecordsPage,
   'nursing-third-link': NursingThirdLinkPage,
+  'observation-room': ObservationRoomPage,
   'personnel-maintenance': PersonnelMaintainPage,
   'pre-triage-registration': PreTriageRegistrationPage
 };
@@ -151,6 +153,7 @@ export const applicationComponentOptions = [
   {key: 'nursing-management', label: '护理管理', permissionModule: 'MENU_MANAGE_NURSING'},
   {key: 'nursing-records', label: '护理记录', permissionModule: 'NURSING_CONDITION_RECORD'},
   {key: 'nursing-third-link', label: '护理单链接', permissionModule: 'NURSING_EXTERNAL_LINK'},
+  {key: 'observation-room', label: '床位卡', permissionModule: 'MENU_ROOM_OBSERVATION'},
   {key: 'personnel-maintenance', label: '组织配置', permissionModule: 'PERSONNEL_BASIC_INFO'},
   {key: 'pre-triage-registration', label: '预检登记', permissionModule: 'PRE_TRIAGE'}
 ];
