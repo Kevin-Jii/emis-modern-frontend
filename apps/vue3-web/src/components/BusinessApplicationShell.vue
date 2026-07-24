@@ -19,11 +19,15 @@ const emit = defineEmits<{
 
 const groupedMenus = computed(() => {
   const groups = new Map<string, ApplicationMenu[]>();
-  for (const menu of props.application.menus) {
+  for (const menu of props.application.menus.filter(item => item.navigationVisible)) {
     const key = menu.group || '功能菜单';
     groups.set(key, [...(groups.get(key) || []), menu]);
   }
-  return [...groups.entries()].map(([name, menus]) => ({name, menus}));
+  return [...groups.entries()].map(([name, menus]) => ({
+    name,
+    menus,
+    singleMenu: menus.length === 1 ? menus[0] : undefined
+  }));
 });
 
 function handleMenuSelect(path: string) {
@@ -55,14 +59,26 @@ function handleMenuSelect(path: string) {
       </header>
 
       <nav class="business-top-navigation" :aria-label="`${application.name}菜单`">
-        <ElMenu class="business-horizontal-menu" mode="horizontal" :default-active="activePath" :ellipsis="true" @select="handleMenuSelect">
-          <ElSubMenu v-for="group in groupedMenus" :key="group.name" :index="`group:${group.name}`">
-            <template #title>{{ group.name }}</template>
-            <ElMenuItem v-for="menu in group.menus" :key="menu.id" :index="menu.path">
-              <span class="business-menu-icon" aria-hidden="true"><component :is="menu.icon" /></span>
-              <span>{{ menu.title }}</span>
+        <ElMenu
+          class="business-horizontal-menu"
+          mode="horizontal"
+          :default-active="activePath"
+          :ellipsis="true"
+          @select="handleMenuSelect"
+        >
+          <template v-for="group in groupedMenus" :key="group.name">
+            <ElMenuItem v-if="group.singleMenu" :index="group.singleMenu.path">
+              <span class="business-menu-icon" aria-hidden="true"><component :is="group.singleMenu.icon" /></span>
+              <span>{{ group.singleMenu.title }}</span>
             </ElMenuItem>
-          </ElSubMenu>
+            <ElSubMenu v-else :index="`group:${group.name}`">
+              <template #title>{{ group.name }}</template>
+              <ElMenuItem v-for="menu in group.menus" :key="menu.id" :index="menu.path">
+                <span class="business-menu-icon" aria-hidden="true"><component :is="menu.icon" /></span>
+                <span>{{ menu.title }}</span>
+              </ElMenuItem>
+            </ElSubMenu>
+          </template>
         </ElMenu>
       </nav>
 

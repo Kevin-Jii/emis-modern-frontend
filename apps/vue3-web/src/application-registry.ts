@@ -1,4 +1,6 @@
 import {defineAsyncComponent, type Component} from 'vue';
+import {createGradeformsComponentAdapter, gradeformsPlugin} from '@emis/plugin-gradeforms';
+import {EmisPluginRegistry} from '@emis/plugin-runtime';
 import {
   Collection,
   DataAnalysis,
@@ -16,24 +18,36 @@ import {
   UserFilled
 } from '@element-plus/icons-vue';
 import type {ApplicationConfiguration} from './modules/application-center/application-center-api';
+import {isPatientNursingSheetMenu} from './modules/menu-manage-nursing/nursing-sheet-navigation';
 
 const DoctorWorkstationPage = defineAsyncComponent(() => import('../../doctor-remote/src/DoctorWorkstationPage.vue'));
+const DoctorPatientDirectoryPage = defineAsyncComponent(() => import('./modules/workstation-patient-directory/DoctorPatientDirectoryPage.vue'));
 const NursingAssessmentPage = defineAsyncComponent(() => import('./modules/menu-manage-nursing/NursingAssessmentPage.vue'));
 const NursingManagementPage = defineAsyncComponent(() => import('./modules/menu-manage-nursing/NursingManagementPage.vue'));
 const NursingRecordsPage = defineAsyncComponent(() => import('./modules/menu-manage-nursing/NursingRecordsPage.vue'));
 const NursingThirdLinkPage = defineAsyncComponent(() => import('./modules/menu-manage-nursing/NursingThirdLinkPage.vue'));
 const NurseWorkstationPage = defineAsyncComponent(() => import('./modules/menu_workstation_nurse/NurseWorkstationPage.vue'));
+const NursePatientDirectoryPage = defineAsyncComponent(() => import('./modules/workstation-patient-directory/NursePatientDirectoryPage.vue'));
 const InfusionLabelsPage = defineAsyncComponent(() => import('./modules/menu_workstation_nurse/InfusionLabelsPage.vue'));
 const DocumentPlatformPage = defineAsyncComponent(() => import('./modules/document-center/DocumentPlatformPage.vue'));
 const BasicDeviceManagePage = defineAsyncComponent(() => import('./modules/menu-manage-basic/BasicDeviceManagePage.vue'));
 const BasicManageDictionaryPage = defineAsyncComponent(() => import('./modules/menu-basic-manage/BasicManageDictionaryPage.vue'));
 const PersonnelMaintainPage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/OrganizationConfigPage.vue'));
 const ApplicationCenterConfigPage = defineAsyncComponent(() => import('./modules/application-center/ApplicationCenterConfigPage.vue'));
+const DynamicFormDesignerPage = defineAsyncComponent(() => import('./modules/dynamic-form-designer/DynamicFormDesignerPage.vue'));
 const PreTriageRegistrationPage = defineAsyncComponent(() => import('./modules/pre-triage/PreTriageRegistrationPage.vue'));
 const GradeformsRatingPage = defineAsyncComponent(() => import('./modules/gradeforms/RatingListPage.vue'));
 const GradeformsBradenPage = defineAsyncComponent(() => import('./modules/gradeforms/BradenListPage.vue'));
 const GradeformsSysAssessPage = defineAsyncComponent(() => import('./modules/gradeforms/SysAssessPage.vue'));
 const ApplicationUnavailablePage = defineAsyncComponent(() => import('./modules/application-center/ApplicationUnavailablePage.vue'));
+
+export const applicationPluginRegistry = new EmisPluginRegistry<Component>();
+applicationPluginRegistry.register(gradeformsPlugin);
+applicationPluginRegistry.registerAdapter(createGradeformsComponentAdapter<Component>('vue', {
+  'gradeforms-rating': GradeformsRatingPage,
+  'gradeforms-braden': GradeformsBradenPage,
+  'gradeforms-sys-assess': GradeformsSysAssessPage
+}));
 
 export type ApplicationMenu = {
   id: string;
@@ -45,6 +59,8 @@ export type ApplicationMenu = {
   icon: Component;
   component: Component;
   group?: string;
+  navigationVisible: boolean;
+  patientContextRequired: boolean;
 };
 
 export type BusinessApplication = {
@@ -82,12 +98,13 @@ const componentRegistry: Record<string, Component> = {
   'application-center-config': ApplicationCenterConfigPage,
   'basic-device': BasicDeviceManagePage,
   'basic-dictionary': BasicManageDictionaryPage,
+  'doctor-patient-directory': DoctorPatientDirectoryPage,
   'doctor-workstation': DoctorWorkstationPage,
   'document-platform': DocumentPlatformPage,
-  'gradeforms-braden': GradeformsBradenPage,
-  'gradeforms-rating': GradeformsRatingPage,
-  'gradeforms-sys-assess': GradeformsSysAssessPage,
+  'dynamic-form-designer': DynamicFormDesignerPage,
+  ...applicationPluginRegistry.componentsFor('vue'),
   'nurse-infusion-labels': InfusionLabelsPage,
+  'nurse-patient-directory': NursePatientDirectoryPage,
   'nurse-workstation': NurseWorkstationPage,
   'nursing-assessment': NursingAssessmentPage,
   'nursing-management': NursingManagementPage,
@@ -118,12 +135,17 @@ export const applicationComponentOptions = [
   {key: 'application-center-config', label: '应用配置', permissionModule: 'APPLICATION_CENTER_CONFIG'},
   {key: 'basic-device', label: '设备维护', permissionModule: 'BASIC_DEVICE'},
   {key: 'basic-dictionary', label: '业务字典', permissionModule: 'MENU_BASIC_MANAGE'},
+  {key: 'doctor-patient-directory', label: '医生患者列表', permissionModule: 'PATIENT'},
   {key: 'doctor-workstation', label: '医生工作站', permissionModule: 'DOCTOR_ORDER'},
   {key: 'document-platform', label: '文书平台', permissionModule: 'DOCUMENT_CENTER'},
-  {key: 'gradeforms-braden', label: 'Braden 评分', permissionModule: 'GRADEFORMS'},
-  {key: 'gradeforms-rating', label: '分级评估', permissionModule: 'GRADEFORMS'},
-  {key: 'gradeforms-sys-assess', label: '系统评估', permissionModule: 'GRADEFORMS'},
+  {key: 'dynamic-form-designer', label: '动态表单设计器', permissionModule: 'DYNAMIC_FORM_DESIGNER'},
+  ...applicationPluginRegistry.manifests().flatMap(manifest => manifest.components.map(component => ({
+    key: component.key,
+    label: component.label,
+    permissionModule: component.permissionModule || ''
+  }))),
   {key: 'nurse-infusion-labels', label: '输液贴', permissionModule: 'NURSE_INFUSION_LABEL'},
+  {key: 'nurse-patient-directory', label: '护士患者列表', permissionModule: 'PATIENT'},
   {key: 'nurse-workstation', label: '护士工作站', permissionModule: 'NURSE_ORDER_EXECUTION'},
   {key: 'nursing-assessment', label: '护理评估', permissionModule: 'NURSING_SHEET_ASSESSMENT'},
   {key: 'nursing-management', label: '护理管理', permissionModule: 'MENU_MANAGE_NURSING'},
@@ -149,7 +171,14 @@ export function resolveBusinessApplications(configurations: ApplicationConfigura
     iconKey: application.iconKey,
     icon: applicationIcon(application.iconKey),
     defaultPath: application.defaultPath,
-    menus: application.menus.map(menu => ({
+    menus: resolveApplicationMenus(application)
+  }));
+}
+
+function resolveApplicationMenus(application: ApplicationConfiguration): ApplicationMenu[] {
+  return application.menus.map(menu => {
+    const nursingPatientRoute = isPatientNursingSheetMenu(menu.menuKey);
+    return {
       id: menu.menuKey,
       menuId: menu.menuId,
       title: menu.title,
@@ -158,9 +187,11 @@ export function resolveBusinessApplications(configurations: ApplicationConfigura
       iconKey: menu.iconKey,
       icon: applicationIcon(menu.iconKey),
       component: componentRegistry[menu.componentKey] || ApplicationUnavailablePage,
-      group: menu.groupName || undefined
-    }))
-  }));
+      group: menu.groupName || undefined,
+      navigationVisible: menu.navigationVisible ?? !nursingPatientRoute,
+      patientContextRequired: menu.patientContextRequired ?? nursingPatientRoute
+    } satisfies ApplicationMenu;
+  });
 }
 
 export function applicationByPath(applications: BusinessApplication[], path: string) {

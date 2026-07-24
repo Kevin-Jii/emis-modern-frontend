@@ -1,13 +1,20 @@
 <script setup lang="ts">
 import {computed, onMounted, reactive, ref, watch} from 'vue';
-import {useRoute} from 'vue-router';
+import {useRoute, useRouter} from 'vue-router';
 import type {AuthUser} from '@emis/shared-store';
-import {Pagination, type PaginationModel} from '@emis/ui-vue';
 import {
-  ElAlert, ElButton, ElDatePicker, ElDialog, ElEmpty, ElForm, ElFormItem, ElInput, ElInputNumber, ElLoading,
-  ElMessage, ElMessageBox, ElOption, ElSelect, ElSkeleton, ElTable, ElTableColumn
+  Pagination,
+  WorkstationPatientList,
+  type PaginationModel,
+  type WorkstationPatient
+} from '@emis/ui-vue';
+import {
+  ElAlert, ElButton, ElDatePicker, ElDialog, ElDropdown, ElDropdownItem, ElDropdownMenu, ElForm,
+  ElFormItem, ElIcon, ElInput, ElInputNumber, ElLoading, ElMessage, ElMessageBox, ElOption, ElSelect,
+  ElSkeleton, ElTable, ElTableColumn
 } from 'element-plus';
-import {Delete, Download, Edit, Plus, Refresh, Search} from '@element-plus/icons-vue';
+import {ArrowDown, Delete, Download, Edit, Plus, Refresh, Search, Tickets} from '@element-plus/icons-vue';
+import {nursingSheetNavigation} from '../menu-manage-nursing/nursing-sheet-navigation';
 import {
   createNurseRecord, deleteNurseRecord, listDepartmentStatistics, listNursePatients, listNurseRecords,
   transitionNurseRecord, updateNurseRecord, type NurseListQuery, type NursePatient, type NursePermissionSet,
@@ -22,6 +29,7 @@ type DisplayRow = Record<string, unknown> & {recordId?: number; version?: number
 
 const props = defineProps<Props>();
 const route = useRoute();
+const router = useRouter();
 const vLoading = ElLoading.directive;
 const context = computed<NurseWorkstationApiContext>(() => ({
   apiBaseUrl: props.apiBaseUrl, projectId: props.projectId, accessToken: props.accessToken
@@ -55,6 +63,7 @@ const rows = ref<DisplayRow[]>([]);
 const total = ref(0);
 const permissions = ref<NursePermissionSet>({query: false, create: false, update: false, delete: false, export: false});
 const selectedEmgSeq = ref<number>();
+const patientSearch = ref('');
 const loadingPatients = ref(false);
 const loadingRows = ref(false);
 const initialLoading = ref(true);
@@ -75,6 +84,7 @@ const hasRowOperations = computed(() => Boolean(
   (permissions.value.update && (currentPage.value.actions?.length || currentPage.value.formFields?.length))
   || (permissions.value.delete && currentPage.value.formFields?.length)
 ));
+const workstationAreas = ['291', '290', '292'] as const;
 const pageConfig = computed<PaginationModel>({
   get: () => ({total: total.value, currentPage: filters.pageNum, pageSize: filters.pageSize}),
   set: value => {
@@ -98,12 +108,28 @@ async function loadPatients() {
   }
   loadingPatients.value = true;
   try {
+    const pageSize = 100;
     const result = await listNursePatients(context.value, currentPage.value.permissionModule, {
-      pageNum: 1, pageSize: 100, startDate: '', endDate: ''
+      pageNum: 1, pageSize, startDate: '', endDate: ''
     });
-    patients.value = result.rows;
-    if (selectedEmgSeq.value && !patients.value.some(patient => Number(patient.emgSeq) === selectedEmgSeq.value)) {
-      selectedEmgSeq.value = undefined;
+    const patientRows = [...result.rows];
+    let pageNum = 2;
+    while (patientRows.length < result.total && pageNum <= 100) {
+      const next = await listNursePatients(context.value, currentPage.value.permissionModule, {
+        pageNum, pageSize, startDate: '', endDate: ''
+      });
+      patientRows.push(...next.rows);
+      if (!next.rows.length) break;
+      pageNum += 1;
+    }
+    patients.value = patientRows;
+    const stillExists = selectedEmgSeq.value !== undefined
+      && patients.value.some(patient => Number(patient.emgSeq) === selectedEmgSeq.value);
+    if (!stillExists) {
+      const firstPatient = workstationAreas
+        .map(area => patients.value.find(patient => patientArea(patient) === area))
+        .find(Boolean);
+      selectedEmgSeq.value = firstPatient?.emgSeq ? Number(firstPatient.emgSeq) : undefined;
     }
   } catch (error) {
     patients.value = [];
@@ -140,7 +166,8 @@ async function loadRows() {
 
 async function loadPage() {
   initialLoading.value = true;
-  await Promise.all([loadPatients(), loadRows()]);
+  await loadPatients();
+  await loadRows();
 }
 
 function flattenRow(row: NurseRecord | Record<string, unknown>): DisplayRow {
@@ -151,10 +178,29 @@ function flattenRow(row: NurseRecord | Record<string, unknown>): DisplayRow {
   return {...row};
 }
 
-function selectPatient(patient?: NursePatient) {
+function selectPatient(patient?: WorkstationPatient) {
   selectedEmgSeq.value = patient?.emgSeq ? Number(patient.emgSeq) : undefined;
   filters.pageNum = 1;
   void loadRows();
+}
+
+/** 从当前选中的在床患者进入护理单，并强制携带患者就诊序号。 */
+function openNursingSheet(path: string) {
+  const patient = selectedPatient.value;
+  const emgSeq = patient?.emgSeq ? String(patient.emgSeq).trim() : '';
+  if (!patient || !emgSeq) {
+    ElMessage.warning('请先选择患者');
+    return;
+  }
+  void router.push({
+    path,
+    query: {
+      ...route.query,
+      emgSeq,
+      patientName: patient.cstNam || undefined,
+      vstCad: patient.vstCad || undefined
+    }
+  });
 }
 
 function submitFilters() {
@@ -164,7 +210,6 @@ function submitFilters() {
 
 function resetFilters() {
   Object.assign(filters, {condition: '', dateRange: [weekAgo(), today()], state: '', pageNum: 1, pageSize: 20});
-  selectedEmgSeq.value = undefined;
   void loadRows();
 }
 
@@ -318,9 +363,19 @@ function stateLabel(state: string) {
 }
 
 function stateClass(state: unknown) { return `state-${String(state || 'ACTIVE').toLowerCase()}`; }
-function patientName(patient: NursePatient) { return String(patient.cstNam || '未命名患者'); }
-function patientBed(patient: NursePatient) { return String(patient.bedNum || patient.lqBedNam || patient.lgBedNam || patient.fssBedNam || '未分床'); }
-function patientMeta(patient: NursePatient) { return [patient.vstCad, patient.cstSexCodName, `${patient.cstAge || ''}${patient.cstAgeCodeNam || ''}`].filter(Boolean).join(' · '); }
+function patientBed(patient: NursePatient) { return String(patient.bedNum || patient.bedNumber || patient.lqBedNam || patient.emgBed || patient.lgBedNam || patient.fssBedNam || patient.frlgBedNam || patient.cyBed || '未分床'); }
+function patientArea(patient: NursePatient) {
+  const explicit = String(patient.bedPlace || patient.type || '');
+  if (explicit === '290' || explicit === '291' || explicit === '292') return explicit;
+  const bed = String(patient.bedNum || patient.bedNumber || '');
+  const prefix = bed.match(/(?:^|[-_])(290|291|292)(?:[-_]|$)/)?.[1];
+  if (prefix === '290' || prefix === '291' || prefix === '292') return prefix;
+  if (patient.lqBedNam) return '291';
+  if (patient.emgBed) return '291';
+  if (patient.fssBedNam || patient.frlgBedNam) return '292';
+  if (patient.lgBedNam) return '290';
+  return '290';
+}
 function rowKey(row: DisplayRow) { return String(row.recordId || row.fkcode || JSON.stringify(row)); }
 function emptyValue(value: unknown) { return value === undefined || value === null || String(value).trim() === ''; }
 function textField(key: string) { return valueText(formData[key]); }
@@ -358,8 +413,26 @@ onMounted(() => void loadPage());
       <div class="nurse-heading">
         <h1>{{ currentPage.title }}</h1>
         <span aria-live="polite">{{ total }} 条记录</span>
+        <div v-if="showPatientPanel && selectedPatient" class="nurse-patient-context">
+          <strong>{{ selectedPatient.cstNam || '未命名患者' }}</strong>
+          <span>{{ patientBed(selectedPatient) }}</span>
+          <span>{{ selectedPatient.vstCad || '无就诊卡号' }}</span>
+        </div>
       </div>
       <div class="header-actions">
+        <ElDropdown v-if="showPatientPanel" trigger="click" @command="openNursingSheet">
+          <ElButton :icon="Tickets" size="small">
+            护理单
+            <ElIcon class="dropdown-arrow"><ArrowDown /></ElIcon>
+          </ElButton>
+          <template #dropdown>
+            <ElDropdownMenu>
+              <ElDropdownItem v-for="item in nursingSheetNavigation" :key="item.key" :command="item.path">
+                {{ item.title }}
+              </ElDropdownItem>
+            </ElDropdownMenu>
+          </template>
+        </ElDropdown>
         <ElButton v-if="permissions.export" :icon="Download" size="small" @click="exportCsv">导出</ElButton>
         <ElButton v-if="currentPage.formFields?.length" :icon="Plus" size="small" type="primary" :disabled="!canCreate" @click="openCreate">新增</ElButton>
       </div>
@@ -379,18 +452,17 @@ onMounted(() => void loadPage());
 
     <ElSkeleton v-if="initialLoading" class="nurse-skeleton" :rows="8" animated />
     <div v-else class="nurse-workspace" :class="{'has-patients': showPatientPanel}">
-      <aside v-if="showPatientPanel" class="patient-panel" aria-label="在床患者">
-        <div class="patient-panel__heading"><strong>在床患者</strong><span>{{ patients.length }}</span></div>
-        <div v-if="loadingPatients" class="patient-loading"><span v-for="item in 6" :key="item"></span></div>
-        <div v-else class="patient-list">
-          <button type="button" :class="{selected: !selectedEmgSeq}" @click="selectPatient()"><strong>全部患者</strong><small>显示当前权限范围</small></button>
-          <button v-for="patient in patients" :key="String(patient.emgSeq)" type="button" :class="{selected: Number(patient.emgSeq) === selectedEmgSeq}" @click="selectPatient(patient)">
-            <span class="patient-line"><strong>{{ patientName(patient) }}</strong><b>{{ patientBed(patient) }}</b></span>
-            <small>{{ patientMeta(patient) }}</small>
-          </button>
-          <ElEmpty v-if="!patients.length" :image-size="54" description="暂无在床患者" />
-        </div>
-      </aside>
+      <WorkstationPatientList
+        v-if="showPatientPanel"
+        v-model:search="patientSearch"
+        :patients="patients"
+        :selected-emg-seq="selectedEmgSeq"
+        :loading="loadingPatients"
+        default-area="291"
+        show-new-order-marker
+        @patient-selected="selectPatient"
+        @refresh="loadPage"
+      />
 
       <main class="records-panel">
         <div class="table-wrap">
@@ -433,10 +505,14 @@ onMounted(() => void loadPage());
 <style scoped>
 .nurse-page { display: flex; min-height: 100%; flex-direction: column; color: #253746; background: #f3f6f8; }
 .nurse-header { display: flex; min-height: 58px; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 22px; border-bottom: 1px solid #dce5e9; background: #fff; }
-.nurse-heading { display: flex; align-items: baseline; gap: 12px; }
+.nurse-heading { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .nurse-heading h1 { margin: 0; color: #264754; font-size: 18px; line-height: 1.3; text-wrap: balance; }
 .nurse-heading span { color: #61717a; font-size: 12px; }
+.nurse-patient-context { display: flex; align-items: baseline; gap: 7px; padding-left: 12px; border-left: 1px solid #dce5e9; }
+.nurse-patient-context strong { color: #244651; font-size: 13px; }
+.nurse-patient-context span + span::before { margin-right: 7px; color: #b2c0c5; content: '·'; }
 .header-actions, .filter-actions { display: flex; gap: 8px; }
+.dropdown-arrow { margin-left: 5px; font-size: 11px; }
 .nurse-filters { display: flex; flex: 0 0 auto; align-items: flex-end; gap: 12px 14px; flex-wrap: wrap; padding: 12px 22px; border-bottom: 1px solid #dce5e9; background: #fff; }
 .nurse-filters > label { flex: 1 1 180px; min-width: 180px; }
 .nurse-filters > label > span { display: block; margin-bottom: 5px; color: #536873; font-size: 12px; line-height: 1; }
@@ -445,21 +521,7 @@ onMounted(() => void loadPage());
 .nurse-alert { flex: 0 0 auto; margin: 12px 22px 0; border-radius: 3px; }
 .nurse-skeleton { margin: 22px; padding: 20px; background: #fff; }
 .nurse-workspace { display: flex; min-width: 0; min-height: 360px; flex: 1 1 auto; gap: 0; padding: 14px 22px 0; overflow: hidden; }
-.patient-panel { display: flex; width: 232px; min-width: 232px; flex-direction: column; overflow: hidden; border: 1px solid #dce5e9; border-right: 0; background: #fff; }
-.patient-panel__heading { display: flex; min-height: 46px; align-items: center; justify-content: space-between; padding: 0 13px; border-bottom: 1px solid #e5ecef; }
-.patient-panel__heading strong { color: #31515c; font-size: 13px; }
-.patient-panel__heading span { color: #6b7d85; font-size: 12px; }
-.patient-list { min-height: 0; flex: 1 1 auto; overflow-y: auto; }
-.patient-list > button { display: block; width: 100%; min-height: 58px; padding: 9px 12px; border: 0; border-bottom: 1px solid #edf1f3; color: #30444d; background: #fff; text-align: left; cursor: pointer; transition: background-color 180ms ease-out; }
-.patient-list > button:hover { background: #f3f8f8; }
-.patient-list > button:focus-visible { position: relative; outline: 2px solid #168c8c; outline-offset: -2px; }
-.patient-list > button.selected { color: #174f51; background: #e9f5f4; }
-.patient-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.patient-line strong { min-width: 0; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-.patient-line b { flex: none; color: #b75d20; font-size: 11px; font-weight: 700; }
-.patient-list small { display: block; margin-top: 5px; overflow: hidden; color: #6a7c84; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.patient-loading { padding: 8px 12px; }
-.patient-loading span { display: block; height: 42px; margin-bottom: 8px; background: #edf2f4; animation: pulse 1.4s ease-in-out infinite; }
+.nurse-workspace > :deep(.workstation-patient-list) { width: 232px; flex: 0 0 232px; border: 1px solid #dce5e9; border-right: 0; }
 .records-panel { display: flex; min-width: 0; min-height: 0; flex: 1 1 auto; flex-direction: column; overflow: hidden; border: 1px solid #dce5e9; background: #fff; }
 .table-wrap { min-width: 0; min-height: 260px; flex: 1 1 auto; overflow: hidden; }
 .table-wrap :deep(.el-table th.el-table__cell) { height: 36px; padding: 5px 0; color: #536873; font-weight: 700; background: #f7fafb; }
@@ -478,7 +540,7 @@ onMounted(() => void loadPage());
 @media (max-width: 980px) {
   .nurse-header, .nurse-filters { padding-right: 12px; padding-left: 12px; }
   .nurse-workspace { flex-direction: column; gap: 10px; overflow: visible; padding-right: 12px; padding-left: 12px; }
-  .patient-panel { width: 100%; min-width: 0; max-height: 230px; border-right: 1px solid #dce5e9; }
+  .nurse-workspace > :deep(.workstation-patient-list) { width: 100%; flex-basis: auto; max-height: 250px; border-right: 1px solid #dce5e9; }
   .records-panel { min-height: 440px; }.nurse-alert { margin-right: 12px; margin-left: 12px; }
 }
 @media (max-width: 640px) {

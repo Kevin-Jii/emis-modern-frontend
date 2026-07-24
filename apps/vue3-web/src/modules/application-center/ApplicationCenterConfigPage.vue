@@ -15,7 +15,6 @@ import {
   ElFormItem,
   ElInput,
   ElInputNumber,
-  ElLoading,
   ElMessage,
   ElMessageBox,
   ElOption,
@@ -26,6 +25,7 @@ import {
   ElTag,
   ElTooltip
 } from 'element-plus';
+import {EmisLoadingOverlay, useEmisLoading} from '@emis/ui-vue';
 import {
   applicationComponentOptions,
   applicationIcon,
@@ -51,7 +51,8 @@ const props = defineProps<{
   apiBaseUrl: string;
   accessToken?: string;
 }>();
-const vLoading = ElLoading.directive;
+const loadingService = useEmisLoading();
+const loadingScope = 'application-config';
 
 const context = computed<ApplicationCenterContext>(() => ({
   projectId: props.projectId,
@@ -60,7 +61,7 @@ const context = computed<ApplicationCenterContext>(() => ({
 }));
 const applications = ref<ApplicationConfiguration[]>([]);
 const selectedApplicationId = ref(0);
-const loading = ref(false);
+const loading = computed(() => loadingService.state(loadingScope).pending > 0);
 const saving = ref(false);
 const applicationDialogVisible = ref(false);
 const applicationDialogMode = ref<'create' | 'edit'>('create');
@@ -73,24 +74,31 @@ const applicationForm = reactive<ApplicationInput>({
 });
 const menuForm = reactive<ApplicationMenuInput>({
   menuKey: '', title: '', path: '', componentKey: '', iconKey: 'list', groupName: '功能菜单',
-  permissionModule: '', orderNum: 10, enabled: true
+  permissionModule: '', orderNum: 10, enabled: true, navigationVisible: true,
+  patientContextRequired: false
 });
 
 const selectedApplication = computed(() => applications.value.find(item => item.applicationId === selectedApplicationId.value));
 const selectedMenus = computed(() => selectedApplication.value?.menus || []);
 
 async function loadConfigurations(preserveSelection = true) {
-  loading.value = true;
   try {
-    const rows = await listApplicationConfigurations(context.value);
+    const rows = await loadingService.track(
+      () => listApplicationConfigurations(context.value),
+      {
+        mode: 'local',
+        scope: loadingScope,
+        message: '正在加载应用配置...',
+        description: '正在同步应用与菜单数据',
+        animation: 'dots'
+      }
+    );
     applications.value = rows;
     if (!preserveSelection || !rows.some(item => item.applicationId === selectedApplicationId.value)) {
       selectedApplicationId.value = rows[0]?.applicationId || 0;
     }
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '应用配置加载失败');
-  } finally {
-    loading.value = false;
   }
 }
 
@@ -163,7 +171,8 @@ function openCreateMenu() {
   menuDialogMode.value = 'create';
   Object.assign(menuForm, {
     menuKey: '', title: '', path: '', componentKey: '', iconKey: 'list', groupName: '功能菜单',
-    permissionModule: '', orderNum: nextMenuOrder(), enabled: true, version: undefined
+    permissionModule: '', orderNum: nextMenuOrder(), enabled: true, navigationVisible: true,
+    patientContextRequired: false, version: undefined
   });
   menuDialogVisible.value = true;
 }
@@ -181,6 +190,8 @@ function openEditMenu(row: unknown) {
     permissionModule: menu.permissionModule,
     orderNum: menu.orderNum,
     enabled: menu.enabled,
+    navigationVisible: menu.navigationVisible ?? true,
+    patientContextRequired: menu.patientContextRequired ?? false,
     version: menu.version
   });
   menuDialogVisible.value = true;
@@ -270,6 +281,7 @@ onMounted(() => void loadConfigurations(false));
 
 <template>
   <section class="application-config-page">
+    <EmisLoadingOverlay mode="local" :scope="loadingScope" />
     <header class="config-toolbar">
       <div>
         <h1>应用配置</h1>
@@ -326,7 +338,7 @@ onMounted(() => void loadConfigurations(false));
             </div>
           </header>
 
-          <ElTable v-loading="loading" :data="selectedMenus" row-key="menuId" height="100%" empty-text="暂无菜单配置">
+          <ElTable :data="selectedMenus" row-key="menuId" height="100%" empty-text="暂无菜单配置">
             <ElTableColumn label="菜单" min-width="180">
               <template #default="{row}">
                 <span class="menu-name-cell">
@@ -340,6 +352,13 @@ onMounted(() => void loadConfigurations(false));
             <ElTableColumn prop="componentKey" label="页面组件" min-width="170" show-overflow-tooltip />
             <ElTableColumn prop="permissionModule" label="权限模块" min-width="190" show-overflow-tooltip />
             <ElTableColumn prop="orderNum" label="排序" width="76" />
+            <ElTableColumn label="入口类型" width="104">
+              <template #default="{row}">
+                <ElTag v-if="row.patientContextRequired" size="small" type="warning" effect="plain">患者入口</ElTag>
+                <ElTag v-else-if="row.navigationVisible" size="small" effect="plain">应用菜单</ElTag>
+                <ElTag v-else size="small" type="info" effect="plain">隐藏路由</ElTag>
+              </template>
+            </ElTableColumn>
             <ElTableColumn label="状态" width="80">
               <template #default="{row}"><ElTag size="small" :type="row.enabled ? 'success' : 'info'" effect="plain">{{ row.enabled ? '启用' : '停用' }}</ElTag></template>
             </ElTableColumn>
@@ -401,7 +420,9 @@ onMounted(() => void loadConfigurations(false));
         <ElFormItem label="排序"><ElInputNumber v-model="menuForm.orderNum" :min="0" :max="9999" controls-position="right" /></ElFormItem>
         <ElFormItem label="菜单路径" required class="form-wide"><ElInput v-model="menuForm.path" maxlength="180" /></ElFormItem>
         <ElFormItem label="权限模块" class="form-wide"><ElInput v-model="menuForm.permissionModule" maxlength="64" /></ElFormItem>
-        <ElFormItem label="启用状态" class="form-wide"><ElSwitch v-model="menuForm.enabled" /></ElFormItem>
+        <ElFormItem label="启用状态"><ElSwitch v-model="menuForm.enabled" /></ElFormItem>
+        <ElFormItem label="显示在应用菜单"><ElSwitch v-model="menuForm.navigationVisible" /></ElFormItem>
+        <ElFormItem label="需要患者上下文" class="form-wide"><ElSwitch v-model="menuForm.patientContextRequired" /></ElFormItem>
       </ElForm>
       <template #footer><ElButton @click="menuDialogVisible = false">取消</ElButton><ElButton type="primary" :loading="saving" @click="saveMenu">保存</ElButton></template>
     </ElDialog>
@@ -409,7 +430,7 @@ onMounted(() => void loadConfigurations(false));
 </template>
 
 <style scoped>
-.application-config-page { display: grid; height: 100%; min-height: 0; grid-template-rows: auto minmax(0, 1fr); color: #273541; background: #fff; }
+.application-config-page { position: relative; display: grid; height: 100%; min-height: 0; grid-template-rows: auto minmax(0, 1fr); color: #273541; background: #fff; isolation: isolate; }
 .config-toolbar { display: flex; min-height: 68px; align-items: center; justify-content: space-between; gap: 16px; padding: 0 22px; border-bottom: 1px solid #e4e9ee; }
 .config-toolbar > div:first-child { display: flex; align-items: baseline; gap: 10px; }
 .config-toolbar h1 { margin: 0; font-size: 18px; letter-spacing: 0; }

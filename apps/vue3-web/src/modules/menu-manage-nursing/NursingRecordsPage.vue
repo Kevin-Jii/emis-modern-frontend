@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import {computed, onMounted, reactive, ref, watch} from 'vue';
+import {useRoute} from 'vue-router';
 import {ElAlert, ElButton, ElDatePicker, ElEmpty, ElInput, ElMessage, ElMessageBox, ElPagination, ElSkeleton, ElTable, ElTableColumn} from 'element-plus';
 import type {AuthUser} from '@emis/shared-store';
+import NursingPatientContextMenu from './components/NursingPatientContextMenu.vue';
 import {
   deleteConditionRecord,
   deleteDrugRegistration,
@@ -18,12 +20,17 @@ type Props = {projectId: string; apiBaseUrl: string; accessToken?: string; user?
 type RecordMode = 'condition' | 'drug' | 'handover';
 
 const props = defineProps<Props>();
+const route = useRoute();
 const context = computed<NursingApiContext>(() => ({apiBaseUrl: props.apiBaseUrl, projectId: props.projectId, accessToken: props.accessToken}));
-const currentPath = window.location.pathname.toLowerCase();
-const mode = computed<RecordMode>(() => currentPath.includes('drug-registration') ? 'drug' : currentPath.includes('condition-record-sheet') ? 'condition' : 'handover');
+const currentPath = computed(() => route.path.toLowerCase());
+const mode = computed<RecordMode>(() => {
+  if (currentPath.value.includes('drug-registration') || currentPath.value.includes('drug_registration')) return 'drug';
+  if (currentPath.value.includes('condition-record-sheet') || currentPath.value.includes('condition_record_sheet')) return 'condition';
+  return 'handover';
+});
 const title = computed(() => ({condition: '病情护理记录单', drug: '毒麻药品登记', handover: '交接单与告知书'}[mode.value]));
 const emptyDescription = computed(() => ({condition: '暂无病情护理记录', drug: '暂无毒麻药品登记', handover: '暂无交接单或告知书记录'}[mode.value]));
-const emgSeq = ref(new URLSearchParams(window.location.search).get('emgSeq') || '');
+const emgSeq = computed(() => String(route.query.emgSeq || '').trim());
 function dateString(date: Date) { return date.toISOString().slice(0, 10); }
 const defaultDrugDateRange = [dateString(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)), dateString(new Date())];
 const query = reactive({pageNum: 1, pageSize: 50, tempno: new URLSearchParams(window.location.search).get('tempno') || '', patientName: '', drugName: '', dateRange: defaultDrugDateRange});
@@ -95,12 +102,13 @@ async function removeRecord(record: NursingRecord) {
 function searchRecords() { query.pageNum = 1; void loadRecords(); }
 function changePage(page: number) { query.pageNum = page; void loadRecords(); }
 function changePageSize(size: number) { query.pageSize = size; query.pageNum = 1; void loadRecords(); }
-watch(() => [props.projectId, props.accessToken], () => { void loadRecords(); });
+watch(() => [props.projectId, props.accessToken, route.query.emgSeq], () => { void loadRecords(); });
 onMounted(loadRecords);
 </script>
 
 <template>
   <section class="nursing-records-page">
+    <NursingPatientContextMenu />
     <div class="nursing-records-toolbar">
       <template v-if="mode === 'drug'">
         <ElDatePicker v-model="query.dateRange" type="daterange" value-format="YYYY-MM-DD" range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期" />

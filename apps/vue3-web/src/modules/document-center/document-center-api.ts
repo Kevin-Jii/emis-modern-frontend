@@ -49,12 +49,16 @@ export type DocumentRecord = {
 
 export type RenderJob = {
   id: string | number;
+  projectId?: number;
   documentId: number;
   status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'SUCCEEDED' | 'FAILED';
   pdfUrl?: string;
   hasOutput?: boolean;
+  outputSize?: number;
   errorMessage?: string;
   createdAt: string;
+  updatedAt?: string;
+  completedAt?: string;
   finishedAt?: string;
 };
 
@@ -85,10 +89,10 @@ async function request<T>(context: DocumentCenterContext, path: string, init: Re
     ...init,
     headers: {...headers(context, Boolean(init.body)), ...(init.headers || {})}
   });
-  let payload: {code?: number | string; message?: string; data?: T} | undefined;
+  let payload: {code?: number | string; errorCode?: string; message?: string; data?: T} | undefined;
   try { payload = await response.json(); } catch { payload = undefined; }
   if (!response.ok || (payload?.code !== undefined && payload.code !== 200 && payload.code !== 'OK')) {
-    throw new DocumentCenterApiError(response.status, String(payload?.code || response.status), payload?.message || `文书中心接口请求失败（HTTP ${response.status}）`);
+    throw new DocumentCenterApiError(response.status, String(payload?.errorCode || payload?.code || response.status), payload?.message || `文书中心接口请求失败（HTTP ${response.status}）`);
   }
   return (payload?.data === undefined ? payload as T : payload.data) as T;
 }
@@ -102,10 +106,19 @@ export function listTemplates(context: DocumentCenterContext, query: {keyword?: 
     : result);
 }
 
-export function listDocuments(context: DocumentCenterContext, query: {keyword?: string; status?: DocumentStatus; pageNum?: number; pageSize?: number} = {}) {
+export function listDocuments(context: DocumentCenterContext, query: {
+  keyword?: string;
+  status?: DocumentStatus;
+  patientId?: number;
+  visitNo?: string;
+  pageNum?: number;
+  pageSize?: number;
+} = {}) {
   const params = new URLSearchParams();
   if (query.keyword?.trim()) params.set('keyword', query.keyword.trim());
   if (query.status) params.set('status', query.status);
+  if (query.patientId && query.patientId > 0) params.set('patientId', String(query.patientId));
+  if (query.visitNo?.trim()) params.set('visitNo', query.visitNo.trim());
   params.set('pageNum', String(query.pageNum || 1));
   params.set('pageSize', String(query.pageSize || 30));
   return request<DocumentPage<DocumentRecord>>(context, `/documents?${params}`);
@@ -138,6 +151,31 @@ export function renderDocument(context: DocumentCenterContext, id: number) {
 
 export function getRenderJob(context: DocumentCenterContext, id: string | number) {
   return request<RenderJob & {hasOutput?: boolean}>(context, `/render-jobs/${encodeURIComponent(id)}`).then(job => normalizeRenderJob(context, job));
+}
+
+export function listRenderJobs(context: DocumentCenterContext, query: {pageNum?: number; pageSize?: number} = {}) {
+  const params = new URLSearchParams({pageNum: String(query.pageNum || 1), pageSize: String(query.pageSize || 30)});
+  return request<DocumentPage<RenderJob>>(context, `/render-jobs?${params}`).then(page => ({
+    ...page,
+    rows: page.rows.map(job => normalizeRenderJob(context, job))
+  }));
+}
+
+export async function getRenderJobFile(context: DocumentCenterContext, id: string | number) {
+  const response = await fetch(`${baseUrl(context)}/render-jobs/${encodeURIComponent(id)}/file`, {
+    credentials: 'include',
+    headers: headers(context)
+  });
+  if (!response.ok) {
+    let payload: {errorCode?: string; code?: number | string; message?: string} | undefined;
+    try { payload = await response.json(); } catch { payload = undefined; }
+    throw new DocumentCenterApiError(response.status, String(payload?.errorCode || payload?.code || response.status), payload?.message || `PDF 文件读取失败（HTTP ${response.status}）`);
+  }
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.toLowerCase().startsWith('application/pdf')) {
+    throw new DocumentCenterApiError(502, 'INVALID_PDF_RESPONSE', '渲染服务未返回 PDF 文件。');
+  }
+  return response.blob();
 }
 
 export function saveTemplate(context: DocumentCenterContext, input: Partial<DocumentTemplate> & Pick<DocumentTemplate, 'code' | 'name' | 'paperSize' | 'orientation' | 'bodyHtml' | 'printCss'>) {

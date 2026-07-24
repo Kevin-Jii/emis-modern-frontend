@@ -25,6 +25,8 @@
 
 `apps/vue3-web/src/modules/gradeforms` 已接入项目级 `gradeform_records` REST，不再调用旧 `/emis/pfcx/*`、评分表专用接口或静态成功响应。当前表单目录覆盖旧 `sysAssess/editForm.vue` 的每日综合评估，以及旧 `sysAssess/forms` 的 20 个独立量表文件；`BradenQS-copy` 保留为独立儿童版，不与 `BradenQS` 或 `BradenQS-yw` 合并。
 
+评分评估同时作为首个标准业务插件接入：`plugins/gradeforms` 提供框架无关 manifest、真实 REST 客户端和适配器工厂，`packages/plugin-runtime` 负责注册、生命周期和组件解析。当前 Vue 页面使用 `vue` 适配器注册三个组件键；其他组件库复用相同 manifest 和客户端，不需要依赖 Vue 页面源码。
+
 - 每日综合评估保留 13 个业务分区和 188 个旧字段键，保存时使用稳定类型 `daily-system-assessment/editForm`。
 - 独立量表使用 20 组稳定 `assessmentKind/legacyFormKey` 配对，列表按量表类型隔离，不混排记录。
 - NRS 的数字、脸谱、VAS 和标尺模式不依赖业务字典；VRS、行为学、FLACC、PAINAD、危重患者观察和 NIPS 从项目真实 `/dictionaries/items` 读取 26 个 `TTPF_*` 类型，按旧 `remark` 分值计算并回写 `nrsXmbg`。缺少任一真实字典组时只禁用对应模式并显示错误，不生成默认临床选项。

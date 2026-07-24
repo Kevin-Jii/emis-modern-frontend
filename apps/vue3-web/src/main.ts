@@ -1,6 +1,7 @@
 import {createApp} from 'vue';
 import {createRouter, createWebHistory} from 'vue-router';
 import {VueQueryPlugin, authStore, queryClient} from '@emis/shared-store';
+import {EmisLoadingPlugin} from '@emis/ui-vue';
 import App from './App.vue';
 import '@emis/ui-vue/dist/index.css';
 import './styles.css';
@@ -27,4 +28,8 @@ const router = createRouter({
   routes: [{path: '/:pathMatch(.*)*', component: App}]
 });
 
-createApp(App).use(router).use(VueQueryPlugin, {queryClient}).mount('#app');
+createApp(App)
+  .use(router)
+  .use(VueQueryPlugin, {queryClient})
+  .use(EmisLoadingPlugin)
+  .mount('#app');

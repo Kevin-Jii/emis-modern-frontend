@@ -26,13 +26,8 @@ const visibleApplications = computed(() => {
     .some(text => text.toLowerCase().includes(value)));
 });
 const favoriteApplications = computed(() => visibleApplications.value.filter(application => favoriteKeys.value.includes(application.id)));
-const frequentApplications = computed(() => visibleApplications.value
-  .filter(application => (usageCounts.value[application.id] || 0) > 0)
-  .sort((left, right) => (usageCounts.value[right.id] || 0) - (usageCounts.value[left.id] || 0))
-  .slice(0, 8));
 const applicationSections = computed(() => [
   ...(favoriteApplications.value.length ? [{id: 'favorites', title: '我的收藏', applications: favoriteApplications.value}] : []),
-  ...(frequentApplications.value.length ? [{id: 'frequent', title: '常用应用', applications: frequentApplications.value}] : []),
   {id: 'all', title: '全部应用', applications: visibleApplications.value}
 ]);
 

@@ -36,14 +36,33 @@ export type NursePatient = Record<string, unknown> & {
   emgSeq?: number;
   vstCad?: string;
   cstNam?: string;
+  cstSexCod?: string;
   cstSexCodName?: string;
+  sexNam?: string;
   cstAge?: string;
   cstAgeCodeNam?: string;
+  age?: string | number;
+  bedPlace?: string | number;
+  type?: string | number;
   bedNum?: string;
+  bedNumber?: string;
   lqBedNam?: string;
   lgBedNam?: string;
   fssBedNam?: string;
+  frlgBedNam?: string;
+  cyBed?: string;
+  emgBed?: string;
   emgDat?: string;
+  emgDepCod?: string;
+  emgDepCodName?: string;
+  emgFkCode?: string;
+  emgFkCodName?: string;
+  preDgnCod?: string;
+  jbzdDes?: string;
+  hisYsZd?: string;
+  grnChl?: string | number;
+  grnChlPat?: string | number;
+  hasNewOrders?: string | number;
 };
 
 export type NursePage<T> = {

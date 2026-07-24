@@ -32,7 +32,7 @@ const currentYear = new Date().getFullYear();
     <footer class="status-page-footer">
       <span>&copy; {{ currentYear }} 急诊综合系统 版权所有</span>
       <i aria-hidden="true"></i>
-      <span>建议使用 Chrome 120+ 及以上版本浏览器</span>
+      <span>建议使用 Chrome 120 及以上版本浏览器</span>
     </footer>
   </div>
 </template>

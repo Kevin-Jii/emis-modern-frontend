@@ -1,15 +1,13 @@
 <script setup lang="ts">
 import {computed, onBeforeUnmount, ref} from 'vue';
 import {Odometer} from '@element-plus/icons-vue';
+import {VitalSigns, type VitalSignField, type VitalSignsValue, type VitalSignsVisibility} from '@emis/ui-vue';
 import {
   ElButton,
   ElCheckbox,
   ElFormItem,
   ElInput,
-  ElInputNumber,
-  ElMessage,
-  ElOption,
-  ElSelect
+  ElMessage
 } from 'element-plus';
 import type {PreTriageFormParameter, PreTriageRegistrationInput} from '../pre-triage-api';
 import {applyQuickTriageSelection, isParameterVisible} from '../pre-triage-form';
@@ -18,7 +16,42 @@ const props = defineProps<{formParameters: PreTriageFormParameter[]}>();
 const emit = defineEmits<{requestFeverScreening: []}>();
 const form = defineModel<PreTriageRegistrationInput>({required: true});
 const collectingVitals = ref(false);
+
+// 根据收缩压和舒张压实时判断是否展示疑似高血压确认项。
 const hasSuspectedHypertension = computed(() => (form.value.sbpupNbr ?? 0) >= 140 || (form.value.sbpdownNbr ?? 0) >= 90);
+
+// 从完整登记表单提取 Web Component 所需的八个生命体征字段。
+const vitalValues = computed<VitalSignsValue>(() => ({
+  tmpNbr: form.value.tmpNbr,
+  hrtRte: form.value.hrtRte,
+  breNbr: form.value.breNbr,
+  sbpupNbr: form.value.sbpupNbr,
+  sbpdownNbr: form.value.sbpdownNbr,
+  oxyNbr: form.value.oxyNbr,
+  xt: form.value.xt,
+  xtFlag: form.value.xtFlag
+}));
+
+// 将后端表单参数转换为独立体征组件的字段显隐配置。
+const vitalVisibility = computed<VitalSignsVisibility>(() => ({
+  tmpNbr: parameterVisible('tmpNbr'),
+  hrtRte: parameterVisible('hrtRte'),
+  breNbr: parameterVisible('breNbr'),
+  sbpupNbr: parameterVisible('sbpupNbr'),
+  sbpdownNbr: parameterVisible('sbpdownNbr'),
+  oxyNbr: parameterVisible('oxyNbr'),
+  xt: parameterVisible('xt'),
+  xtFlag: parameterVisible('xt')
+}));
+
+// 汇总达到旧版危险阈值的体征字段，供卡片统一显示红色警示。
+const dangerFields = computed<VitalSignField[]>(() => {
+  const fields: VitalSignField[] = [];
+  for (const field of ['tmpNbr', 'hrtRte', 'breNbr', 'sbpupNbr', 'oxyNbr'] as const) {
+    if (vitalDanger(field)) fields.push(field);
+  }
+  return fields;
+});
 let vitalSocket: WebSocket | null = null;
 let vitalTimer: number | undefined;
 let vitalAttempts = 0;
@@ -44,6 +77,20 @@ function handleTemperatureChange(value: number | undefined) {
 // 血糖状态选择 LO、HI 或无时清空数值输入，保持旧页面互斥行为。
 function handleBloodGlucoseFlag(value: string) {
   if (value === '1' || value === '2' || value === '3') form.value.xt = null;
+}
+
+// 接收独立体征组件的字段变更并回写登记表单，再执行原有业务联动。
+function handleVitalChange(value: VitalSignsValue, field: VitalSignField) {
+  form.value.tmpNbr = value.tmpNbr;
+  form.value.hrtRte = value.hrtRte;
+  form.value.breNbr = value.breNbr;
+  form.value.sbpupNbr = value.sbpupNbr;
+  form.value.sbpdownNbr = value.sbpdownNbr;
+  form.value.oxyNbr = value.oxyNbr;
+  form.value.xt = value.xt;
+  form.value.xtFlag = value.xtFlag;
+  if (field === 'tmpNbr') handleTemperatureChange(value.tmpNbr ?? undefined);
+  if (field === 'xtFlag') handleBloodGlucoseFlag(value.xtFlag);
 }
 
 // 按旧阈值判断危险生命体征，用于输入框红色提示和一级分诊建议。
@@ -129,6 +176,7 @@ function collectVitals() {
   };
 }
 
+// 页面卸载时关闭本地采集连接，避免重试计时器继续运行。
 onBeforeUnmount(() => stopVitalCollection());
 </script>
 
@@ -138,14 +186,7 @@ onBeforeUnmount(() => stopVitalCollection());
       <h3>生命体征</h3>
       <ElButton type="warning" plain :icon="Odometer" :loading="collectingVitals" @click="collectVitals">体征采集</ElButton>
     </div>
-    <div class="vital-row">
-      <ElFormItem v-if="parameterVisible('tmpNbr')" label="体温"><ElInputNumber v-model="form.tmpNbr" :class="{danger: vitalDanger('tmpNbr')}" :min="25" :max="45" :precision="1" :step="0.1" controls-position="right" @change="handleTemperatureChange" /><span class="unit">℃</span></ElFormItem>
-      <ElFormItem v-if="parameterVisible('hrtRte')" label="心率/脉搏"><ElInputNumber v-model="form.hrtRte" :class="{danger: vitalDanger('hrtRte')}" :min="0" :max="300" controls-position="right" /><span class="unit">次/分</span></ElFormItem>
-      <ElFormItem v-if="parameterVisible('breNbr')" label="呼吸"><ElInputNumber v-model="form.breNbr" :class="{danger: vitalDanger('breNbr')}" :min="0" :max="100" controls-position="right" /><span class="unit">次/分</span></ElFormItem>
-      <ElFormItem v-if="parameterVisible('sbpupNbr') || parameterVisible('sbpdownNbr')" label="血压"><div class="blood-pressure"><ElInputNumber v-model="form.sbpupNbr" :class="{danger: vitalDanger('sbpupNbr')}" :min="0" :max="300" controls-position="right" /><span>/</span><ElInputNumber v-model="form.sbpdownNbr" :min="0" :max="300" controls-position="right" /></div></ElFormItem>
-      <ElFormItem v-if="parameterVisible('oxyNbr')" label="血氧饱和度"><ElInputNumber v-model="form.oxyNbr" :class="{danger: vitalDanger('oxyNbr')}" :min="0" :max="100" :precision="1" controls-position="right" /><span class="unit">%</span></ElFormItem>
-      <ElFormItem v-if="parameterVisible('xt')" label="血糖"><div class="blood-glucose"><ElSelect v-model="form.xtFlag" clearable placeholder="状态" @change="handleBloodGlucoseFlag"><ElOption label="无" value="3" /><ElOption label="LO" value="1" /><ElOption label="HI" value="2" /></ElSelect><ElInputNumber v-model="form.xt" :disabled="Boolean(form.xtFlag)" :min="0" :max="50" :precision="1" :step="0.1" controls-position="right" /></div><span class="unit">mmol/L</span></ElFormItem>
-    </div>
+    <VitalSigns :model-value="vitalValues" :visibility="vitalVisibility" :danger-fields="dangerFields" @change="handleVitalChange" />
     <div v-if="hasSuspectedHypertension && parameterVisible('sbpupNbr')" class="vital-warning"><ElCheckbox v-model="form.gxyFlag" true-value="1" false-value="0">疑似高血压</ElCheckbox></div>
     <div class="supplementary-row">
       <ElFormItem v-if="parameterVisible('modDes')" label="超时二次说明"><ElInput v-model="form.modDes" maxlength="500" placeholder="超时二次说明" /></ElFormItem>
@@ -157,17 +198,11 @@ onBeforeUnmount(() => stopVitalCollection());
 <style scoped>
 .section-tools { display: flex; align-items: center; justify-content: space-between; margin-bottom: 7px; }
 .section-tools h3 { margin: 0; padding-left: 7px; border-left: 3px solid #0c68d6; color: #405167; font-size: 12px; line-height: 16px; }
-.vital-row { display: grid; grid-template-columns: repeat(3, minmax(190px, 1fr)); gap: 0 8px; }
-.blood-pressure { display: grid; width: 100%; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 3px; }
-.blood-glucose { display: grid; width: 100%; grid-template-columns: 64px minmax(0, 1fr); gap: 4px; }
-.unit { margin-left: 5px; color: #8b96a4; white-space: nowrap; }
-.vital-warning { display: flex; justify-content: flex-end; min-height: 24px; margin: -3px 0 3px; padding-right: 8px; }
+.vital-warning { display: flex; justify-content: flex-end; min-height: 24px; margin: 2px 0 3px; padding-right: 8px; }
 .vital-warning :deep(.el-checkbox__label) { color: #d33b30; font-weight: 650; }
 .supplementary-row { display: grid; grid-template-columns: repeat(2, minmax(240px, 1fr)); gap: 0 8px; }
-:deep(.el-input-number), :deep(.el-select) { width: 100%; }
-:deep(.danger .el-input__wrapper) { box-shadow: 0 0 0 1px #f56c6c inset; }
+:deep(emis-vital-signs) { width: 100%; --emis-primary: #0c68d6; }
 @media (max-width: 1250px) {
-  .vital-row { grid-template-columns: repeat(2, minmax(190px, 1fr)); }
   .supplementary-row { grid-template-columns: 1fr; }
 }
 </style>

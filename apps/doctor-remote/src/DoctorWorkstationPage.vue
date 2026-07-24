@@ -9,6 +9,10 @@ import {
 } from 'element-plus';
 import {Delete, Download, Edit, Plus, Refresh, Search} from '@element-plus/icons-vue';
 import {
+  WorkstationPatientList,
+  type WorkstationPatient
+} from '@emis/ui-vue';
+import {
   createDoctorOrder, deleteDoctorOrder, listDoctorPatients, listDoctorRecords, transitionDoctorRecord,
   updateDoctorOrder, type DoctorListQuery, type DoctorPatient, type DoctorPermissionSet,
   type DoctorRecord, type DoctorRecordInput, type DoctorWorkstationApiContext
@@ -78,12 +82,6 @@ const actionForm = reactive({reason: '', stopTime: nowText()});
 const selectedRevocations = ref<DisplayRow[]>([]);
 
 const selectedPatient = computed(() => patients.value.find(patient => Number(patient.emgSeq) === selectedEmgSeq.value));
-const visiblePatients = computed(() => {
-  const keyword = patientSearch.value.trim().toLowerCase();
-  if (!keyword) return patients.value;
-  return patients.value.filter(patient => [patient.cstNam, patient.vstCad, patientBed(patient)]
-    .some(value => String(value || '').toLowerCase().includes(keyword)));
-});
 const isOrderPage = computed(() => currentPage.value.key === 'doctor-orders');
 const isRevocationPage = computed(() => currentPage.value.key === 'doctor-order-revocations');
 const isChargePage = computed(() => currentPage.value.key === 'doctor-fee-cancellations');
@@ -92,6 +90,8 @@ const stateOptions = computed(() => isChargePage.value
   ? [['PENDING', '待处理'], ['ACTIVE', '进行中'], ['CHARGED', '已收费'], ['CANCELLED', '已撤销']]
   : [['PENDING', '待处理'], ['ACTIVE', '进行中'], ['SPLIT', '已拆分'], ['EXECUTED', '已执行'], ['STOPPED', '已停止'], ['CANCELLED', '已撤销']]
 );
+
+const workstationAreas = ['290', '291', '292'] as const;
 
 function listQuery(): DoctorListQuery {
   return {
@@ -105,11 +105,27 @@ async function loadPatients() {
   if (!props.projectId) return;
   loadingPatients.value = true;
   try {
-    const result = await listDoctorPatients(context.value, currentPage.value.permissionModule, {pageNum: 1, pageSize: 100});
-    patients.value = result.rows;
+    const pageSize = 100;
+    const result = await listDoctorPatients(context.value, currentPage.value.permissionModule, {pageNum: 1, pageSize});
+    const patientRows = [...result.rows];
+    let pageNum = 2;
+    while (patientRows.length < result.total && pageNum <= 100) {
+      const next = await listDoctorPatients(context.value, currentPage.value.permissionModule, {pageNum, pageSize});
+      patientRows.push(...next.rows);
+      permissions.value = next.permissions;
+      if (!next.rows.length) break;
+      pageNum += 1;
+    }
+    patients.value = patientRows;
     permissions.value = result.permissions;
-    const stillExists = selectedEmgSeq.value && patients.value.some(patient => Number(patient.emgSeq) === selectedEmgSeq.value);
-    if (!stillExists) selectedEmgSeq.value = patients.value[0]?.emgSeq ? Number(patients.value[0].emgSeq) : undefined;
+    const stillExists = selectedEmgSeq.value !== undefined
+      && patients.value.some(patient => Number(patient.emgSeq) === selectedEmgSeq.value);
+    if (!stillExists) {
+      const firstPatient = workstationAreas
+        .map(area => patients.value.find(patient => patientArea(patient) === area))
+        .find(Boolean);
+      selectedEmgSeq.value = firstPatient?.emgSeq ? Number(firstPatient.emgSeq) : undefined;
+    }
   } catch (error) {
     patients.value = [];
     selectedEmgSeq.value = undefined;
@@ -161,7 +177,7 @@ function flattenRecord(record: DoctorRecord): DisplayRow {
   return {...record, ...record.fields};
 }
 
-function selectPatient(patient: DoctorPatient) {
+function selectPatient(patient: WorkstationPatient) {
   selectedEmgSeq.value = Number(patient.emgSeq);
   filters.pageNum = 1;
   void loadRows();
@@ -353,9 +369,19 @@ function exportCsv() {
 }
 
 function patientBed(patient: DoctorPatient) {
-  return text(patient.bedNum || patient.lqBedNam || patient.lgBedNam || patient.fssBedNam || patient.frlgBedNam || patient.cyBed || '未分床');
+  return text(patient.bedNum || patient.bedNumber || patient.lqBedNam || patient.lgBedNam || patient.fssBedNam || patient.frlgBedNam || patient.cyBed || '未分床');
 }
-function patientAge(patient: DoctorPatient) { return `${text(patient.cstAge)}${text(patient.cstAgeCodeNam)}` || '年龄未知'; }
+function patientArea(patient: DoctorPatient) {
+  const explicit = text(patient.bedPlace || patient.type);
+  if (explicit === '290' || explicit === '291' || explicit === '292') return explicit;
+  const bed = text(patient.bedNum || patient.bedNumber);
+  const prefix = bed.match(/(?:^|[-_])(290|291|292)(?:[-_]|$)/)?.[1];
+  if (prefix === '290' || prefix === '291' || prefix === '292') return prefix;
+  if (patient.lqBedNam) return '291';
+  if (patient.fssBedNam || patient.frlgBedNam) return '292';
+  if (patient.lgBedNam) return '290';
+  return '290';
+}
 function text(value: unknown) { return value === undefined || value === null ? '' : String(value); }
 function numeric(value: unknown, fallback = 0) { const parsed = Number(value); return Number.isFinite(parsed) ? parsed : fallback; }
 function orderCategory(value: unknown) {
@@ -386,34 +412,14 @@ onMounted(() => void loadPage());
 
 <template>
   <section class="doctor-page" :aria-busy="initialLoading || loadingRows">
-    <aside class="patient-pane" aria-label="在床患者">
-      <header class="patient-pane__header">
-        <div>
-          <h2>在床患者</h2>
-          <span>{{ patients.length }} 人</span>
-        </div>
-        <ElButton :icon="Refresh" circle title="刷新患者" aria-label="刷新患者" :loading="loadingPatients" @click="loadPage" />
-      </header>
-      <div class="patient-search">
-        <ElInput v-model="patientSearch" :prefix-icon="Search" clearable placeholder="姓名、卡号或床位" />
-      </div>
-      <div v-loading="loadingPatients" class="patient-list">
-        <button
-          v-for="patient in visiblePatients"
-          :key="String(patient.emgSeq || patient.patientId)"
-          class="patient-item"
-          :class="{active: Number(patient.emgSeq) === selectedEmgSeq}"
-          type="button"
-          @click="selectPatient(patient)"
-        >
-          <span class="patient-bed">{{ patientBed(patient) }}</span>
-          <span class="patient-name">{{ patient.cstNam || '未命名患者' }}</span>
-          <span class="patient-meta">{{ patient.cstSexCodName || '性别未知' }} · {{ patientAge(patient) }}</span>
-          <span class="patient-card">{{ patient.vstCad || '无就诊卡号' }}</span>
-        </button>
-        <ElEmpty v-if="!loadingPatients && !visiblePatients.length" :image-size="54" description="暂无在床患者" />
-      </div>
-    </aside>
+    <WorkstationPatientList
+      v-model:search="patientSearch"
+      :patients="patients"
+      :selected-emg-seq="selectedEmgSeq"
+      :loading="loadingPatients"
+      @patient-selected="selectPatient"
+      @refresh="loadPage"
+    />
 
     <main class="clinical-pane">
       <header class="clinical-header">
@@ -593,16 +599,8 @@ onMounted(() => void loadPage());
   color: #303133;
 }
 
-.patient-pane {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  overflow: hidden;
-  border-right: 1px solid #dcdfe6;
-  background: #f7f8fa;
-}
+.doctor-page > :deep(.workstation-patient-list) { border-right: 1px solid #dcdfe6; background: #f7f8fa; }
 
-.patient-pane__header,
 .clinical-header,
 .filter-bar,
 .pagination-bar {
@@ -610,93 +608,9 @@ onMounted(() => void loadPage());
   align-items: center;
 }
 
-.patient-pane__header {
-  min-height: 58px;
-  justify-content: space-between;
-  padding: 10px 12px 8px 16px;
-  border-bottom: 1px solid #e4e7ed;
-  background: #fff;
-}
-
-.patient-pane__header h2,
 .clinical-header h1 {
   margin: 0;
   letter-spacing: 0;
-}
-
-.patient-pane__header h2 {
-  display: inline;
-  font-size: 15px;
-}
-
-.patient-pane__header span {
-  margin-left: 7px;
-  color: #909399;
-  font-size: 12px;
-}
-
-.patient-search {
-  padding: 10px 12px;
-}
-
-.patient-list {
-  flex: 1;
-  padding: 0 8px 10px;
-  overflow: auto;
-}
-
-.patient-item {
-  display: grid;
-  width: 100%;
-  min-height: 72px;
-  grid-template-columns: 52px minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  gap: 5px 9px;
-  align-items: center;
-  padding: 10px 9px;
-  border: 0;
-  border-bottom: 1px solid #e4e7ed;
-  color: inherit;
-  background: transparent;
-  cursor: pointer;
-  font: inherit;
-  text-align: left;
-}
-
-.patient-item:hover {
-  background: #fff;
-}
-
-.patient-item.active {
-  box-shadow: inset 3px 0 #ff8f1f;
-  background: #fff4e8;
-}
-
-.patient-bed {
-  grid-row: 1 / span 2;
-  color: #c55f08;
-  font-size: 15px;
-  font-weight: 700;
-  text-align: center;
-}
-
-.patient-name {
-  min-width: 0;
-  overflow: hidden;
-  font-size: 14px;
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.patient-meta,
-.patient-card {
-  color: #73767a;
-  font-size: 12px;
-}
-
-.patient-card {
-  display: none;
 }
 
 .clinical-pane {

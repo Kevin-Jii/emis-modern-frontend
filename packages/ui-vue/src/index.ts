@@ -28,8 +28,21 @@ import NRSCritically from './components/NRSCritically.vue';
 import NRSRuler from './components/NRSRuler.vue';
 import NRSNips from './components/NRSNips.vue';
 import FallBed from './components/FallBed.vue';
+import VitalSigns from './components/VitalSigns.vue';
+import WorkstationPatientList from './components/WorkstationPatientList.vue';
+import WorkstationPatientDirectory from './components/WorkstationPatientDirectory.vue';
+import WorkstationPatientOperations from './components/WorkstationPatientOperations.vue';
+import {EmisLoadingHost, EmisLoadingOverlay, EmisLoadingVisual} from './loading';
 import 'element-plus/dist/index.css';
 
-export {EmisButton, AdminShell, BedCard, BedCardList, EmisDialog, EmisDrawer, Pagination, DoubleBindCheckbox, DoubleBindRadio, DoubleBindSelect, DatePicker, InputSearch, QuickSearchTableList, SvgIcon, FormCheckbox, FormRadio, AsideCard, IframePrintTable, NrsScore, NRSScale, NRSFacial, NRSVrs, NRSVas, NRSBas, NRSFlacc, NRSPainad, NRSCritically, NRSRuler, NRSNips, FallBed};
+export {EmisButton, AdminShell, BedCard, BedCardList, EmisDialog, EmisDrawer, Pagination, DoubleBindCheckbox, DoubleBindRadio, DoubleBindSelect, DatePicker, InputSearch, QuickSearchTableList, SvgIcon, FormCheckbox, FormRadio, AsideCard, IframePrintTable, NrsScore, NRSScale, NRSFacial, NRSVrs, NRSVas, NRSBas, NRSFlacc, NRSPainad, NRSCritically, NRSRuler, NRSNips, FallBed, VitalSigns, WorkstationPatientList, WorkstationPatientDirectory, WorkstationPatientOperations, EmisLoadingHost, EmisLoadingOverlay, EmisLoadingVisual};
+export type {WorkstationPatient} from './components/WorkstationPatientList.vue';
+export type {
+  WorkstationPatientDirectoryAction,
+  WorkstationPatientDirectoryActionKey,
+  WorkstationPatientDirectoryRow,
+  WorkstationPatientRole
+} from './components/workstation-patient-controller';
 export type {PaginationModel} from './components/Pagination.vue';
+export * from './loading';
 export * from '@emis/ui-wc';

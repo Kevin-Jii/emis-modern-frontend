@@ -1,54 +1,91 @@
 <script setup lang="ts">
 import {computed} from 'vue';
-import {ElAlert, ElTag} from 'element-plus';
+import {useRoute, useRouter} from 'vue-router';
+import {ElButton, ElTag} from 'element-plus';
+import {ArrowRight, Tickets} from '@element-plus/icons-vue';
+import NursingPatientContextMenu from './components/NursingPatientContextMenu.vue';
 
 type Props = {projectId: string; apiBaseUrl: string; accessToken?: string};
 const props = defineProps<Props>();
-const queryString = computed(() => window.location.search);
-const hasPatientContext = computed(() => Boolean(new URLSearchParams(window.location.search).get('emgSeq')));
+const route = useRoute();
+const router = useRouter();
+const hasPatientContext = computed(() => Boolean(String(route.query.emgSeq || '').trim()));
 
-const nursingAreas = [
-  {title: '入院护理评估', description: '查看入院评估单返回内容，按患者就诊序号进入。', path: '/menu-manage-nursing/nursing-sheet-assessment/index-In.vue'},
-  {title: '病情护理记录', description: '查询患者生命体征、护理观察和护理措施记录。', path: '/menu-manage-nursing/nursing-sheet-condition/condition-record-sheet/index-Basic.vue'},
-  {title: '系统评估', description: '查询系统评估记录和护士签名信息。', path: '/menu-manage-nursing/nursing-sys-assessment/index.vue'},
-  {title: '交接单与告知书', description: '按表单类型查询患者交接单、告知书记录。', path: '/menu-manage-nursing/nursing-sheet-handover/handover-hospital-patients/index.vue'},
-  {title: '毒麻药品登记', description: '按日期、患者和药品名称查询登记记录。', path: '/menu-manage-nursing/nursing-drug-registration/index.vue'}
-];
-
-function areaHref(path: string) { return `${path}${queryString.value}`; }
+/** 返回护士工作站，由在床患者列表建立护理单需要的患者上下文。 */
+function openNurseWorkstation() {
+  void router.push({path: '/nurse/order-execution', query: route.query});
+}
 </script>
 
 <template>
   <section class="nursing-management-page">
-    <div class="nursing-management-meta">
+    <NursingPatientContextMenu />
+
+    <header class="nursing-management-header">
+      <div>
+        <span class="nursing-management-icon" aria-hidden="true"><Tickets /></span>
+        <span>
+          <h1>护理管理</h1>
+          <p>{{ hasPatientContext ? '当前患者的护理评估、记录和交接单' : '患者护理单统一从护士工作站进入' }}</p>
+        </span>
+      </div>
       <ElTag type="info" effect="plain">项目 {{ props.projectId || '未配置' }}</ElTag>
-    </div>
-    <ElAlert v-if="!hasPatientContext" class="nursing-management-context" type="warning" :closable="false" title="当前未选择患者。请从患者详情进入护理管理，页面才会携带 emgSeq 并请求真实护理接口。" />
-    <section class="nursing-management-list" aria-label="护理管理业务分区">
-      <a v-for="area in nursingAreas" :key="area.path" class="nursing-management-item" :href="areaHref(area.path)">
-        <span class="nursing-management-item-mark" aria-hidden="true"></span>
-        <span><strong>{{ area.title }}</strong><small>{{ area.description }}</small></span>
-        <span class="nursing-management-item-arrow" aria-hidden="true">→</span>
-      </a>
-    </section>
-    <p class="nursing-management-note">页面请求旧版 `/emis` 护理接口；后端未接入时会显示实际 HTTP 错误，不使用本地或 mock 数据。</p>
+    </header>
+
+    <main class="nursing-management-content">
+      <section v-if="hasPatientContext" class="nursing-management-state">
+        <strong>患者上下文已就绪</strong>
+        <span>请从上方护理单菜单选择需要处理的表单。</span>
+        <ElButton :icon="ArrowRight" @click="openNurseWorkstation">返回护士工作站</ElButton>
+      </section>
+      <section v-else class="nursing-management-state nursing-management-state--empty">
+        <span class="nursing-management-state__icon" aria-hidden="true"><Tickets /></span>
+        <strong>请先选择患者</strong>
+        <span>护理单必须携带患者就诊序号 emgSeq。</span>
+        <ElButton type="primary" :icon="ArrowRight" @click="openNurseWorkstation">进入护士工作站</ElButton>
+      </section>
+    </main>
   </section>
 </template>
 
 <style scoped>
-.nursing-management-page { min-height: 100%; padding: 24px 28px; background: #f4f7f9; color: #172b36; }
-.nursing-management-meta { display: flex; justify-content: flex-end; min-height: 28px; }
-.nursing-management-context { margin-top: 18px; }
-.nursing-management-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 20px; }
-.nursing-management-item { display: flex; align-items: center; gap: 13px; min-height: 82px; padding: 15px 17px; border: 1px solid #d5e0e5; border-radius: 8px; background: #fff; color: inherit; text-decoration: none; transition: border-color 180ms ease, background-color 180ms ease; }
-.nursing-management-item:hover { border-color: #0f7c7a; background: #f8ffff; }
-.nursing-management-item:focus-visible { outline: 3px solid #f29f3d; outline-offset: 2px; }
-.nursing-management-item-mark { width: 8px; height: 40px; flex: 0 0 8px; border-radius: 4px; background: #0f7c7a; }
-.nursing-management-item strong, .nursing-management-item small { display: block; }
-.nursing-management-item strong { font-size: 14px; }
-.nursing-management-item small { margin-top: 5px; color: #5b707a; font-size: 12px; line-height: 1.45; }
-.nursing-management-item-arrow { margin-left: auto; color: #0f7c7a; font-size: 20px; }
-.nursing-management-note { margin: 22px 0 0; color: #657983; font-size: 12px; line-height: 1.5; }
-@media (max-width: 700px) { .nursing-management-page { padding: 18px 16px; } }
-@media (prefers-reduced-motion: reduce) { .nursing-management-item { transition: none; } }
+.nursing-management-page { min-height: 100%; color: #233944; background: #f4f7f9; }
+.nursing-management-header {
+  display: flex;
+  min-height: 74px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 12px 24px;
+  border-bottom: 1px solid #dbe4e8;
+  background: #fff;
+}
+.nursing-management-header > div { display: flex; min-width: 0; align-items: center; gap: 11px; }
+.nursing-management-icon,
+.nursing-management-state__icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  place-items: center;
+  border-radius: 6px;
+  color: #0b67b2;
+  background: #eaf3fc;
+}
+.nursing-management-icon svg { width: 20px; height: 20px; }
+.nursing-management-header h1 { margin: 0; font-size: 17px; letter-spacing: 0; }
+.nursing-management-header p { margin: 3px 0 0; color: #6b7c84; font-size: 11px; }
+.nursing-management-content { display: grid; min-height: 330px; place-items: center; padding: 24px; }
+.nursing-management-state { display: grid; justify-items: center; gap: 8px; color: #687981; text-align: center; }
+.nursing-management-state strong { color: #294752; font-size: 15px; }
+.nursing-management-state > span:not(.nursing-management-state__icon) { max-width: 430px; font-size: 12px; line-height: 1.6; }
+.nursing-management-state :deep(.el-button) { margin-top: 8px; }
+.nursing-management-state__icon { width: 48px; height: 48px; margin-bottom: 3px; color: #5e7884; background: #e8eef1; }
+.nursing-management-state__icon svg { width: 24px; height: 24px; }
+
+@media (max-width: 640px) {
+  .nursing-management-header { align-items: flex-start; padding: 12px 16px; }
+  .nursing-management-header > :deep(.el-tag) { display: none; }
+  .nursing-management-content { padding: 18px 16px; }
+}
 </style>

@@ -12,6 +12,8 @@
 
 前端 17 个通用菜单接入项目级在床患者、业务记录、部门统计、创建/编辑/删除及状态动作。输液贴由 `InfusionLabelsPage.vue` 独立实现患者/床位筛选、打印状态和执行日期查询、卡片选择/全选、处方二维码、拖拽排序、PDF 预览和打印任务。列表返回后端计算的权限；页面处理 loading、空数据、403、503、网络错误和重复提交。
 
+护理管理入口和 6 个护理单菜单也归属本应用。它们继续使用原 `menu_manage_nursing` 路由与权限模块；患者级菜单不直接显示在顶部导航中，而是从已选择患者的护理单入口进入。已有数据库通过 `docs/sql/move-nursing-menus-to-nurse-workstation.sql` 更新应用归属。
+
 Go handler 要求 `moduleCode` 与资源映射一致，再按项目级 Casbin 权限位校验 Query/Create/Update/Delete/Export。查询和写入都应用部门/本人数据范围；写操作与审计同事务提交，更新、删除和状态动作使用 `version` 乐观锁。执行医嘱时会在同一事务生成执行记录。
 
 输液贴专用 REST 固定使用 `NURSE_INFUSION_LABEL`：GET 使用 Query，PATCH 排序使用 Update，POST 预览/打印使用 Export。后端向 HIS 传递当前项目和行级范围并复核每一行；排序和打印前重新查询处方。只有幂等列表读取允许重试，排序、打印提交和已打印标记只执行一次。未配置外部 Adapter 时返回 `503 EXTERNAL_SYSTEM_UNAVAILABLE`，前端不显示假标签。

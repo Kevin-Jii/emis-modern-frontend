@@ -9,7 +9,7 @@ import type {AuthUser} from '@emis/shared-store';
 import {ElAlert, ElButton, ElEmpty, ElInput, ElMessage, ElOption, ElSelect, ElSkeleton} from 'element-plus';
 import {Check, Clock, Document, EditPen, Files, Lock, Plus, Printer, Refresh, Search, View} from '@element-plus/icons-vue';
 import {
-  DocumentCenterApiError, getDocument, getRenderJob, listDocuments, listTemplates, publishTemplate,
+  DocumentCenterApiError, getDocument, getRenderJob, getRenderJobFile, listDocuments, listRenderJobs, listTemplates, publishTemplate,
   renderDocument, saveDocument, saveTemplate, updateTemplatePermissions,
   type DocumentCenterContext, type DocumentTemplatePermission, type DocumentRecord, type DocumentStatus,
   type DocumentTemplate, type PaperSize, type RenderJob, type TemplateStatus
@@ -20,6 +20,17 @@ type ViewKey = 'workspace' | 'editor' | 'templates' | 'rendering';
 const props = defineProps<Props>();
 const route = useRoute();
 const context = computed<DocumentCenterContext>(() => ({apiBaseUrl: props.apiBaseUrl, projectId: props.projectId, accessToken: props.accessToken}));
+const patientContext = computed(() => {
+  const patientId = Number(route.query.patientId || 0);
+  return {
+    patientId: Number.isInteger(patientId) && patientId > 0 ? patientId : undefined,
+    patientName: String(route.query.patientName || '').trim(),
+    visitNo: String(route.query.vstCad || '').trim()
+  };
+});
+const hasPatientContext = computed(() => Boolean(
+  patientContext.value.patientId || patientContext.value.patientName || patientContext.value.visitNo
+));
 function viewForPath(path: string): ViewKey {
   if (path.endsWith('/templates')) return 'templates';
   if (path.endsWith('/print-jobs')) return 'rendering';
@@ -41,6 +52,7 @@ const isRendering = ref(false);
 const serviceError = ref('');
 const pdfUrl = ref('');
 const pdfObjectUrl = ref('');
+const previewJobId = ref<string>();
 const editor = ref<any>(null);
 const editorHost = ref<HTMLElement>();
 const isDirty = ref(false);
@@ -49,6 +61,7 @@ const templateDraft = reactive<Partial<DocumentTemplate> & Pick<DocumentTemplate
 const permissionDraft = reactive<DocumentTemplatePermission>({roleId: 0, permissionMask: '0000000'});
 const publishedTemplates = computed(() => templates.value.filter(item => item.status === 'PUBLISHED').length);
 const readyDocuments = computed(() => documents.value.filter(item => item.status === 'FINAL').length);
+const previewJob = computed(() => renderJobs.value.find(job => String(job.id) === previewJobId.value));
 function errorText(error: unknown, fallback: string) { return error instanceof DocumentCenterApiError ? error.message : error instanceof Error ? error.message : fallback; }
 function statusLabel(status: TemplateStatus | DocumentStatus) { return {DRAFT: '草稿', PUBLISHED: '已发布', ARCHIVED: '已归档', FINAL: '已定稿', VOID: '已作废', RENDERING: '渲染中', READY: '可打印'}[status] || status; }
 function statusClass(status: string) { return 'is-' + status.toLowerCase(); }
@@ -69,12 +82,33 @@ async function loadTemplates() {
 }
 async function loadDocuments() {
   try {
-    const result = await listDocuments(context.value, {keyword: documentKeyword.value, status: documentStatus.value || undefined});
+    const result = await listDocuments(context.value, {
+      keyword: hasPatientContext.value ? undefined : documentKeyword.value,
+      status: documentStatus.value || undefined,
+      patientId: patientContext.value.patientId,
+      visitNo: patientContext.value.visitNo || undefined
+    });
     documents.value = result.rows;
-    renderJobs.value = result.rows.filter(row => row.status === 'FINAL').map(row => ({id: 'document-' + row.id, documentId: row.id, status: 'SUCCEEDED', pdfUrl: row.pdfUrl, createdAt: row.updatedAt}));
   } catch (error) { serviceError.value = errorText(error, '文书列表接口不可用'); }
 }
-async function loadAll() { isLoading.value = true; serviceError.value = ''; await Promise.all([loadTemplates(), loadDocuments()]); isLoading.value = false; }
+async function loadRenderJobs() {
+  try {
+    const result = await listRenderJobs(context.value);
+    renderJobs.value = result.rows;
+  } catch (error) { serviceError.value = errorText(error, '渲染任务接口不可用'); }
+}
+async function loadAll() {
+  isLoading.value = true;
+  serviceError.value = '';
+  await Promise.all([loadTemplates(), loadDocuments(), loadRenderJobs()]);
+  isLoading.value = false;
+  if (!hasPatientContext.value || route.query.mode !== 'edit') return;
+  if (documents.value[0]) {
+    await selectDocument(documents.value[0]);
+    return;
+  }
+  await startNewDocument();
+}
 function setTemplateDraft(template: DocumentTemplate) {
   selectedTemplateId.value = template.id;
   Object.assign(templateDraft, {id: template.id, code: template.code, name: template.name, description: template.description, paperSize: template.paperSize, orientation: template.orientation, bodyHtml: template.bodyHtml, printCss: template.printCss});
@@ -90,7 +124,18 @@ async function startNewDocument() {
   const template = templates.value.find(item => item.status === 'PUBLISHED');
   if (!template) { ElMessage.warning('请先在模板中心接入一个已发布模板。'); setView('templates'); return; }
   selectedDocumentId.value = undefined;
-  Object.assign(documentDraft, {id: undefined, templateId: template.id, templateCode: template.code, templateVersion: template.version, title: '', patientName: '', visitNo: '', contentHtml: template.bodyHtml || '<p></p>', status: 'DRAFT'});
+  Object.assign(documentDraft, {
+    id: undefined,
+    templateId: template.id,
+    templateCode: template.code,
+    templateVersion: template.version,
+    title: '',
+    patientId: patientContext.value.patientId,
+    patientName: patientContext.value.patientName,
+    visitNo: patientContext.value.visitNo,
+    contentHtml: '<p></p>',
+    status: 'DRAFT'
+  });
   setView('editor'); isDirty.value = true; await nextTick(); mountEditor(documentDraft.contentHtml);
 }
 async function selectDocument(row: DocumentRecord) {
@@ -122,12 +167,12 @@ async function renderCurrentDocument() {
   if (!documentDraft.id) return;
   isRendering.value = true; serviceError.value = '';
   try { const job = await renderDocument(context.value, documentDraft.id); renderJobs.value = [job, ...renderJobs.value.filter(item => item.id !== job.id)]; setView('rendering'); await pollRenderJob(String(job.id)); }
-  catch (error) { serviceError.value = errorText(error, 'PDF 渲染任务提交失败'); } finally { isRendering.value = false; }
+  catch (error) { serviceError.value = errorText(error, 'PDF 渲染任务提交失败'); await loadRenderJobs(); } finally { isRendering.value = false; }
 }
 async function pollRenderJob(jobId: string) {
   for (let attempt = 0; attempt < 20; attempt += 1) {
     const job = await getRenderJob(context.value, jobId); renderJobs.value = [job, ...renderJobs.value.filter(item => item.id !== job.id)];
-    if (job.status === 'SUCCEEDED') { if (job.pdfUrl) await loadPdfPreview(job.pdfUrl); ElMessage.success('PDF 已生成'); return; }
+    if (job.status === 'SUCCEEDED') { if (job.hasOutput) await loadPdfPreview(job); ElMessage.success('PDF 已生成'); return; }
     if (job.status === 'FAILED') throw new Error(job.errorMessage || 'PDF 渲染失败');
     await new Promise(resolve => window.setTimeout(resolve, 1000));
   }
@@ -156,23 +201,35 @@ async function savePermissions() {
   try { await updateTemplatePermissions(context.value, selectedTemplateId.value, [permissionDraft]); ElMessage.success('模板权限已保存'); }
   catch (error) { serviceError.value = errorText(error, '模板权限保存失败'); }
 }
-async function loadPdfPreview(url: string) {
-  if (!url) return;
-  if (url.startsWith('blob:')) { pdfUrl.value = url; return; }
-  const response = await fetch(url, {credentials: 'include', headers: props.accessToken ? {Authorization: `Bearer ${props.accessToken}`} : undefined});
-  if (!response.ok) throw new Error('PDF 预览文件读取失败');
+async function loadPdfPreview(job: RenderJob) {
+  if (!job.hasOutput) throw new Error(job.errorMessage || 'PDF 产物尚未生成');
+  const blob = await getRenderJobFile(context.value, job.id);
   if (pdfObjectUrl.value) URL.revokeObjectURL(pdfObjectUrl.value);
-  pdfObjectUrl.value = URL.createObjectURL(await response.blob());
+  pdfObjectUrl.value = URL.createObjectURL(blob);
   pdfUrl.value = pdfObjectUrl.value;
+  previewJobId.value = String(job.id);
 }
-async function openPdf(url: string) {
-  if (!url) return;
-  try { await loadPdfPreview(url); if (pdfUrl.value) window.open(pdfUrl.value, '_blank', 'noopener,noreferrer'); }
+async function previewPdf(job: RenderJob) {
+  try { await loadPdfPreview(job); }
   catch (error) { serviceError.value = errorText(error, 'PDF 文件读取失败'); }
 }
+async function openPdf(job: RenderJob) {
+  const popup = window.open('about:blank', '_blank');
+  if (popup) popup.opener = null;
+  try {
+    await loadPdfPreview(job);
+    if (popup && pdfUrl.value) popup.location.replace(pdfUrl.value);
+    else if (pdfUrl.value) window.open(pdfUrl.value, '_blank', 'noopener,noreferrer');
+  }
+  catch (error) { popup?.close(); serviceError.value = errorText(error, 'PDF 文件读取失败'); }
+}
 watch(() => [props.projectId, props.accessToken], () => void loadAll());
+watch(() => [route.query.patientId, route.query.patientName, route.query.vstCad, route.query.mode], () => void loadAll());
 watch(() => route.path, path => { activeView.value = viewForPath(path); });
-watch(() => activeView.value, value => { if (value === 'editor' && !editor.value) void nextTick(() => mountEditor(documentDraft.contentHtml)); });
+watch(() => activeView.value, value => {
+  if (value === 'editor' && !editor.value) void nextTick(() => mountEditor(documentDraft.contentHtml));
+  if (value === 'rendering') void loadRenderJobs();
+});
 onMounted(() => void loadAll());
 onBeforeUnmount(() => { editor.value?.destroy(); if (pdfObjectUrl.value) URL.revokeObjectURL(pdfObjectUrl.value); });
 </script>
@@ -196,7 +253,7 @@ onBeforeUnmount(() => { editor.value?.destroy(); if (pdfObjectUrl.value) URL.rev
       <section v-else-if="activeView === 'workspace'" class="platform-view workspace-view"><div class="summary-strip"><div><span>模板总数</span><strong>{{ templates.length }}</strong><small>项目级模板</small></div><div><span>已发布模板</span><strong>{{ publishedTemplates }}</strong><small>可用于新建文书</small></div><div><span>近期文书</span><strong>{{ documents.length }}</strong><small>按项目隔离</small></div><div><span>可打印文书</span><strong>{{ readyDocuments }}</strong><small>已有 PDF 产物</small></div></div><div class="workspace-grid"><section class="platform-panel"><div class="panel-heading"><div><h2>最近文书</h2><span>编辑、渲染和归档都由文书服务记录。</span></div><ElButton text @click="setView('editor')">进入编辑器</ElButton></div><ElEmpty v-if="!documents.length" description="文书服务尚未返回记录" /><div v-else class="document-list"><button v-for="row in documents.slice(0, 8)" :key="row.id" class="document-row" type="button" @click="selectDocument(row)"><span class="document-row-icon"><Document /></span><span class="document-row-copy"><strong>{{ row.title || '未命名文书' }}</strong><small>{{ row.patientName || '未关联患者' }} · {{ row.templateCode }} · {{ formatDate(row.updatedAt) }}</small></span><span class="status-badge" :class="statusClass(row.status)">{{ statusLabel(row.status) }}</span></button></div></section><section class="platform-panel"><div class="panel-heading"><div><h2>模板目录</h2><span>独立维护打印 HTML 与 CSS。</span></div><ElButton text @click="setView('templates')">管理模板</ElButton></div><ElEmpty v-if="!templates.length" description="模板服务尚未返回模板" /><div v-else class="template-list"><button v-for="template in templates.slice(0, 6)" :key="template.id" type="button" class="template-row" @click="setTemplateDraft(template); setView('templates')"><span><strong>{{ template.name }}</strong><small>{{ template.code }} · {{ paperLabel(template.paperSize) }}</small></span><span class="status-badge" :class="statusClass(template.status)">{{ statusLabel(template.status) }}</span></button></div></section></div></section>
       <section v-else-if="activeView === 'editor'" class="platform-view editor-view"><aside class="editor-document-list"><div class="section-toolbar"><strong>文书列表</strong><ElButton text :icon="Plus" aria-label="新建文书" title="新建文书" @click="startNewDocument" /></div><ElInput v-model="documentKeyword" clearable placeholder="搜索文书" :prefix-icon="Search" @keyup.enter="loadDocuments" /><div class="editor-list-scroll"><ElEmpty v-if="!documents.length" description="暂无文书记录" /><button v-for="row in documents" :key="row.id" type="button" class="editor-document-row" :class="{active: selectedDocumentId === row.id}" @click="selectDocument(row)"><strong>{{ row.title || '未命名文书' }}</strong><span>{{ row.patientName || '未关联患者' }}</span><small>{{ formatDate(row.updatedAt) }}</small></button></div></aside><section class="editor-canvas-panel"><div class="editor-toolbar"><div class="editor-toolbar-group"><ElButton text :class="{pressed: editor?.isActive('bold')}" @click="toggleMark('bold')"><b>B</b></ElButton><ElButton text :class="{pressed: editor?.isActive('italic')}" @click="toggleMark('italic')"><i>I</i></ElButton><ElButton text @click="toggleMark('bulletList')">列表</ElButton><ElButton text @click="toggleMark('orderedList')">编号</ElButton></div><div class="editor-toolbar-group"><span v-if="isDirty" class="dirty-indicator">未保存</span><ElButton type="primary" :loading="isSaving" :disabled="!documentDraft.templateId" @click="saveCurrentDocument">保存草稿</ElButton><ElButton :loading="isRendering" :disabled="!documentDraft.id" @click="renderCurrentDocument">生成 PDF</ElButton></div></div><div ref="editorHost" class="editor-host"><EditorContent v-if="editor" :editor="editor" /></div></section><aside class="editor-inspector"><div class="inspector-section"><div class="inspector-heading"><strong>文书属性</strong><span>保存到项目文书库</span></div><label>文书标题<ElInput v-model="documentDraft.title" placeholder="例如：入院护理评估单" /></label><label>患者姓名<ElInput v-model="documentDraft.patientName" placeholder="可选" /></label><label>就诊号<ElInput v-model="documentDraft.visitNo" placeholder="可选" /></label><label>使用模板<ElSelect v-model="documentDraft.templateId" placeholder="选择模板" @change="applyTemplateSelection"><ElOption v-for="template in templates" :key="template.id" :label="template.name + ' v' + template.version" :value="template.id" /></ElSelect></label></div><div class="inspector-section"><div class="inspector-heading"><strong>插入变量</strong><span>由模板契约定义</span></div><div class="token-grid"><button v-for="token in ['patient.name', 'patient.visitNo', 'document.title', 'document.date', 'doctor.name']" :key="token" type="button" @click="insertToken(token)">{{ token }}</button></div></div><div class="inspector-section inspector-note"><Lock /><span>正文保存为编辑模型；打印时由渲染服务套用模板 CSS，浏览器不执行 window.print。</span></div></aside></section>
       <section v-else-if="activeView === 'templates'" class="platform-view template-view"><div class="template-center-toolbar"><div class="template-filters"><ElInput v-model="templateKeyword" clearable placeholder="搜索模板名称或编码" :prefix-icon="Search" @keyup.enter="loadTemplates" /><ElSelect v-model="templateStatus" clearable placeholder="全部状态" @change="loadTemplates"><ElOption label="草稿" value="DRAFT" /><ElOption label="已发布" value="PUBLISHED" /><ElOption label="已归档" value="ARCHIVED" /></ElSelect></div><ElButton :icon="Plus" @click="startNewTemplate">新建模板</ElButton></div><div class="template-center-grid"><section class="template-catalog"><div class="catalog-heading"><strong>模板目录</strong><span>{{ templates.length }} 个模板</span></div><ElEmpty v-if="!templates.length" description="模板接口未返回数据" /><button v-for="template in templates" :key="template.id" type="button" class="catalog-item" :class="{active: selectedTemplateId === template.id}" @click="setTemplateDraft(template)"><span><strong>{{ template.name }}</strong><small>{{ template.code }} · v{{ template.version }}</small></span><span class="status-badge" :class="statusClass(template.status)">{{ statusLabel(template.status) }}</span></button></section><section class="template-detail"><div class="detail-toolbar"><div><strong>{{ templateDraft.name || '新建模板' }}</strong><span>版本由后端保存并递增</span></div><div><ElButton :disabled="!selectedTemplateId" @click="publishCurrentTemplate">发布版本</ElButton><ElButton type="primary" :loading="isSaving" @click="saveCurrentTemplate">保存模板</ElButton></div></div><div class="template-form-grid"><label>模板编码<ElInput v-model="templateDraft.code" placeholder="例如 admission-assessment" /></label><label>模板名称<ElInput v-model="templateDraft.name" placeholder="例如 入院护理评估单" /></label><label>纸张<ElSelect v-model="templateDraft.paperSize"><ElOption label="A4" value="A4" /><ElOption label="A3" value="A3" /><ElOption label="标签纸" value="LABEL" /></ElSelect></label><label>方向<ElSelect v-model="templateDraft.orientation"><ElOption label="纵向" value="PORTRAIT" /><ElOption label="横向" value="LANDSCAPE" /></ElSelect></label></div><div class="template-code-grid"><label><span>打印 HTML 模板</span><textarea v-model="templateDraft.bodyHtml" spellcheck="false" placeholder="由模板中心维护独立 HTML"></textarea></label><label><span>打印 CSS</span><textarea v-model="templateDraft.printCss" spellcheck="false" placeholder="@page { size: A4 portrait; }"></textarea></label></div><div class="permission-section"><div class="inspector-heading"><strong>模板权限</strong><span>服务端按项目和角色校验</span></div><label>角色 ID<ElInput v-model.number="permissionDraft.roleId" type="number" min="1" placeholder="输入真实项目角色 ID" /></label><label>权限掩码<ElInput v-model="permissionDraft.permissionMask" placeholder="例如 1110000" /></label><ElButton text @click="savePermissions">保存权限</ElButton></div></section></div></section>
-      <section v-else class="platform-view rendering-view"><div class="rendering-toolbar"><div><strong>渲染与归档</strong><span>Go 渲染服务负责生成 PDF；浏览器只预览和打开打印。</span></div><ElButton :icon="Refresh" @click="loadDocuments">刷新任务</ElButton></div><div class="rendering-grid"><section class="rendering-jobs"><ElEmpty v-if="!renderJobs.length" description="暂无渲染任务" /><div v-for="job in renderJobs" :key="job.id" class="render-job-row" :class="{active: pdfUrl === job.pdfUrl}" @click="void loadPdfPreview(job.pdfUrl || '')"><span class="job-icon"><Check v-if="job.status === 'SUCCEEDED'" /><Clock v-else /></span><span><strong>文书 #{{ job.documentId }}</strong><small>{{ formatDate(job.createdAt) }} · {{ job.status === 'SUCCEEDED' ? 'PDF 已生成' : job.status === 'FAILED' ? job.errorMessage : '等待渲染服务处理' }}</small></span><ElButton v-if="job.pdfUrl" text @click.stop="openPdf(job.pdfUrl)">打开 PDF</ElButton></div></section><section class="pdf-preview-panel"><div class="panel-heading"><div><h2>PDF 预览</h2><span>预览文件来自渲染服务</span></div><ElButton v-if="pdfUrl" type="primary" :icon="Printer" @click="openPdf(pdfUrl)">打开打印</ElButton></div><iframe v-if="pdfUrl" :src="pdfUrl" title="文书 PDF 预览"></iframe><ElEmpty v-else description="选择一个已完成的渲染任务查看 PDF" /></section></div></section>
+      <section v-else class="platform-view rendering-view"><div class="rendering-toolbar"><div><strong>渲染与归档</strong><span>Go 渲染服务负责生成 PDF；浏览器只预览和打开打印。</span></div><ElButton :icon="Refresh" @click="loadRenderJobs">刷新任务</ElButton></div><div class="rendering-grid"><section class="rendering-jobs"><ElEmpty v-if="!renderJobs.length" description="暂无渲染任务" /><div v-for="job in renderJobs" :key="job.id" class="render-job-row" :class="{active: previewJobId === String(job.id)}" @click="void previewPdf(job)"><span class="job-icon"><Check v-if="job.status === 'SUCCEEDED'" /><Clock v-else /></span><span><strong>文书 #{{ job.documentId }}</strong><small>{{ formatDate(job.createdAt) }} · {{ job.status === 'SUCCEEDED' ? 'PDF 已生成' : job.status === 'FAILED' ? job.errorMessage : '等待渲染服务处理' }}</small></span><ElButton v-if="job.hasOutput" text @click.stop="openPdf(job)">打开 PDF</ElButton></div></section><section class="pdf-preview-panel"><div class="panel-heading"><div><h2>PDF 预览</h2><span>预览文件来自渲染服务</span></div><ElButton v-if="previewJob" type="primary" :icon="Printer" @click="openPdf(previewJob)">打开打印</ElButton></div><iframe v-if="pdfUrl" :src="pdfUrl" title="文书 PDF 预览"></iframe><ElEmpty v-else description="选择一个已完成的渲染任务查看 PDF" /></section></div></section>
     </main>
   </section>
 </template>

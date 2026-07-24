@@ -7,6 +7,9 @@
 - `apps/vue3-web`：急诊综合系统应用中心。根路径展示可访问应用，进入应用后只显示该应用自己的左侧菜单。
 - `apps/doctor-remote`：医生工作站独立构建入口，可单独部署；同一页面也可由应用中心直接加载。
 - `apps/identity-web`：独立的统一身份门户前端实验项目，不是急诊综合系统应用中心。
+- `plugins`：框架无关的业务插件；评分评估是首个接入插件运行时的业务模块。
+- `packages/plugin-contract`：插件 manifest、路由、权限、宿主上下文、适配器和生命周期契约。
+- `packages/plugin-runtime`：插件注册、校验、启停、卸载和跨框架组件解析器。
 - `packages/runtime-contract`：医生工作站等业务应用的稳定页面与接口契约。
 - `packages/ui-wc`：基于 Lit 的自定义元素，是共享行为和样式的唯一事实来源。
 - `packages/ui-vue`：Web Components 的 Vue 3 适配器。后台壳层左侧显示认证接口返回的完整菜单树，使用 Element Plus 的 `el-menu` 和 `el-sub-menu` 展开业务子页面。
@@ -25,15 +28,16 @@ pnpm typecheck
 
 编码规范见 [CODING_STANDARDS.md](CODING_STANDARDS.md)。它以旧版 Vue 2 项目的实际代码风格为基础，同时规定 Vue 3、Lit、动态菜单、院区变体和清晰注释的迁移边界。
 
+插件开发和宿主接入规则见 [`plugins/README.md`](./plugins/README.md)。插件核心通过 `@emis/plugin-contract` 与宿主通信，不能直接依赖 Vue、Element Plus 或主应用路由。
+
 路由 SQL 生成器位于业务项目的 `tools/` 目录中，因为它需要读取业务项目的 `src/views` 目录树。它不属于当前前端项目的运行时和构建依赖图。
 
 ## 应用中心边界
 
 认证平台只负责登录、用户身份、项目授权和进入急诊综合系统，不负责维护急诊内部的应用中心。`apps/vue3-web/src/application-registry.ts` 是当前急诊应用与应用菜单的配置入口：
 
-- 护理管理：护理评估、护理记录、护理交接等菜单。
 - 医生工作站：医嘱管理、医嘱撤销、费用撤销。
-- 护士工作站：医嘱执行、计费、交班、文书和统计。
+- 护士工作站：医嘱执行、计费、交班、文书、统计，以及护理评估、护理记录等患者护理单。
 - 文书管理：临床文书、文书模板、打印任务。
 - 系统设置：业务字典、设备维护、人员维护。
 

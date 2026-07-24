@@ -70,12 +70,11 @@ const emit = defineEmits<{home: []; back: []; switchAccount: []}>();
 
 .forbidden-code {
   color: rgb(43 103 214 / 12%);
-  font-size: clamp(124px, 13vw, 182px);
+  font-size: clamp(108px, 10vw, 146px);
   font-weight: 820;
   letter-spacing: 0;
   line-height: 1;
   text-shadow: 0 14px 36px rgb(36 102 210 / 8%);
-  writing-mode: vertical-rl;
 }
 
 .forbidden-lock {
@@ -220,7 +219,7 @@ const emit = defineEmits<{home: []; back: []; switchAccount: []}>();
   }
 
   .forbidden-visual { min-height: 164px; }
-  .forbidden-code { font-size: 112px; writing-mode: horizontal-tb; }
+  .forbidden-code { font-size: 104px; }
   .forbidden-lock { width: 90px; height: 90px; box-shadow: inset 0 0 0 8px rgb(222 235 255 / 52%), 0 16px 38px rgb(31 93 190 / 15%); }
   .forbidden-lock svg { width: 38px; height: 38px; }
   .forbidden-content { gap: 20px; text-align: center; }

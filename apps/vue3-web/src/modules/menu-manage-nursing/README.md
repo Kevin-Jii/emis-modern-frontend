@@ -2,6 +2,12 @@
 
 模块元数据：`source_prefix=menu-manage-nursing`、`table_name=emis_menu_manage_nursing`。
 
+## 应用归属
+
+护理管理入口、护理评估、护理记录、护理交接、系统评估、护理单链接和毒麻药品登记统一归属“护士工作站”应用，不再作为独立应用目录展示。页面保留原有路由和权限模块，避免旧深链与角色授权失效；患者级护理单仍需从护士工作站选择患者后进入。
+
+已有数据库可执行 `docs/sql/move-nursing-menus-to-nurse-workstation.sql` 完成目录迁移。脚本在护理管理没有剩余菜单时自动停用空应用。
+
 旧版入口来自 `emis-Unified/src/views/menu-manage-nursing/`，动态路由和院区变体来自 `emis-Unified-go/migrations/002_emis_routes.sql`。旧版共注册 87 个组件路径，但多数 `index-yw.vue`、`index-yh.vue`、`index-xh.vue` 只是院区变体；Vue 3 通过 `nursing-management-routes.ts` 归并到四类页面，不按院区复制页面。
 
 已实现：

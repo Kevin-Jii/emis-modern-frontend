@@ -1,0 +1,483 @@
+{
+  "code": "NARCOTIC_DRUG_HANDOVER",
+  "name": "药品交接单",
+  "description": "急诊科毒麻药品班次交接、库存核对、异常处理和签字确认",
+  "fields": [
+    {
+      "id": "section_handover_info",
+      "key": "section_handover_info",
+      "type": "section",
+      "label": "交接信息",
+      "description": "记录本次药品交接的班次、药柜和人员信息"
+    },
+    {
+      "id": "layout_handover_info",
+      "key": "layout_handover_info",
+      "type": "layout",
+      "label": "交接信息布局",
+      "layout": {
+        "gap": 12,
+        "columns": [
+          {
+            "id": "column_handover_time",
+            "title": "时间与班次",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_handover_at",
+                "key": "handoverAt",
+                "type": "datetime",
+                "label": "交接时间",
+                "placeholder": "请选择交接时间",
+                "required": true
+              },
+              {
+                "id": "field_shift_code",
+                "key": "shiftCode",
+                "type": "select",
+                "label": "班次",
+                "placeholder": "请选择班次",
+                "required": true,
+                "optionSource": {
+                  "type": "static",
+                  "dictionaryCode": ""
+                },
+                "options": [
+                  {"id": "option_shift_morning", "label": "早班", "value": "morning"},
+                  {"id": "option_shift_middle", "label": "中班", "value": "middle"},
+                  {"id": "option_shift_night", "label": "夜班", "value": "night"}
+                ]
+              }
+            ]
+          },
+          {
+            "id": "column_handover_location",
+            "title": "科室与药柜",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_department_name",
+                "key": "departmentName",
+                "type": "text",
+                "label": "交接科室",
+                "placeholder": "请输入交接科室",
+                "required": true
+              },
+              {
+                "id": "field_medicine_cabinet_no",
+                "key": "medicineCabinetNo",
+                "type": "text",
+                "label": "药柜编号",
+                "placeholder": "请输入药柜编号",
+                "required": true
+              }
+            ]
+          },
+          {
+            "id": "column_handover_people",
+            "title": "交接人员",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_outgoing_nurse",
+                "key": "outgoingNurse",
+                "type": "text",
+                "label": "交班人",
+                "placeholder": "请输入交班人",
+                "required": true
+              },
+              {
+                "id": "field_incoming_nurse",
+                "key": "incomingNurse",
+                "type": "text",
+                "label": "接班人",
+                "placeholder": "请输入接班人",
+                "required": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "section_drug_inventory",
+      "key": "section_drug_inventory",
+      "type": "section",
+      "label": "毒麻药品库存核对",
+      "description": "按照实物逐项填写当前结存数量"
+    },
+    {
+      "id": "layout_drug_inventory",
+      "key": "layout_drug_inventory",
+      "type": "layout",
+      "label": "药品库存布局",
+      "layout": {
+        "gap": 12,
+        "columns": [
+          {
+            "id": "column_drug_inventory_1",
+            "title": "第一组",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_morphine_injection",
+                "key": "morphineInjectionStock",
+                "type": "number",
+                "label": "吗啡针 10mg（支）",
+                "required": true,
+                "validation": {"min": 0, "message": "库存数量不能小于 0"}
+              },
+              {
+                "id": "field_bucinnazine_injection",
+                "key": "bucinnazineInjectionStock",
+                "type": "number",
+                "label": "布桂嗪针 100mg（支）",
+                "required": true,
+                "validation": {"min": 0, "message": "库存数量不能小于 0"}
+              }
+            ]
+          },
+          {
+            "id": "column_drug_inventory_2",
+            "title": "第二组",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_pethidine_injection",
+                "key": "pethidineInjectionStock",
+                "type": "number",
+                "label": "哌替啶针 100mg（支）",
+                "required": true,
+                "validation": {"min": 0, "message": "库存数量不能小于 0"}
+              },
+              {
+                "id": "field_morphine_tablet",
+                "key": "morphineTabletStock",
+                "type": "number",
+                "label": "吗啡片 10mg（片）",
+                "required": true,
+                "validation": {"min": 0, "message": "库存数量不能小于 0"}
+              }
+            ]
+          },
+          {
+            "id": "column_drug_inventory_3",
+            "title": "第三组",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_oxycodone_tablet",
+                "key": "oxycodoneTabletStock",
+                "type": "number",
+                "label": "羟考酮片 10mg（片）",
+                "required": true,
+                "validation": {"min": 0, "message": "库存数量不能小于 0"}
+              },
+              {
+                "id": "field_sufentanil_injection",
+                "key": "sufentanilInjectionStock",
+                "type": "number",
+                "label": "舒芬太尼针 50μg（支）",
+                "required": true,
+                "validation": {"min": 0, "message": "库存数量不能小于 0"}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "layout_inventory_check",
+      "key": "layout_inventory_check",
+      "type": "layout",
+      "label": "核对信息布局",
+      "layout": {
+        "gap": 12,
+        "columns": [
+          {
+            "id": "column_check_items",
+            "title": "核对项目",
+            "span": 12,
+            "children": [
+              {
+                "id": "field_check_items",
+                "key": "checkItems",
+                "type": "checkbox",
+                "label": "已核对项目",
+                "description": "至少选择一项已完成的核对内容",
+                "defaultValue": [],
+                "required": true,
+                "optionSource": {
+                  "type": "static",
+                  "dictionaryCode": ""
+                },
+                "options": [
+                  {"id": "option_check_stock", "label": "实物与账册一致", "value": "stock_matches_ledger"},
+                  {"id": "option_check_prescription", "label": "处方登记完整", "value": "prescription_complete"},
+                  {"id": "option_check_ampoule", "label": "空安瓿回收完整", "value": "ampoule_complete"},
+                  {"id": "option_check_expiry", "label": "批号与效期正常", "value": "batch_expiry_normal"},
+                  {"id": "option_check_seal", "label": "药柜封签完好", "value": "cabinet_seal_intact"}
+                ]
+              }
+            ]
+          },
+          {
+            "id": "column_ledger_info",
+            "title": "账册信息",
+            "span": 12,
+            "children": [
+              {
+                "id": "field_ledger_no",
+                "key": "ledgerNo",
+                "type": "text",
+                "label": "账册编号",
+                "placeholder": "请输入账册编号",
+                "required": true
+              },
+              {
+                "id": "field_inventory_checked_at",
+                "key": "inventoryCheckedAt",
+                "type": "datetime",
+                "label": "清点完成时间",
+                "placeholder": "请选择清点完成时间",
+                "required": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "section_handover_result",
+      "key": "section_handover_result",
+      "type": "section",
+      "label": "交接结论",
+      "description": "记录账物核对结果和异常处置情况"
+    },
+    {
+      "id": "layout_handover_result",
+      "key": "layout_handover_result",
+      "type": "layout",
+      "label": "交接结论布局",
+      "layout": {
+        "gap": 12,
+        "columns": [
+          {
+            "id": "column_result_status",
+            "title": "结论",
+            "span": 12,
+            "children": [
+              {
+                "id": "field_handover_result",
+                "key": "handoverResult",
+                "type": "radio",
+                "label": "交接结果",
+                "required": true,
+                "optionSource": {
+                  "type": "static",
+                  "dictionaryCode": ""
+                },
+                "options": [
+                  {"id": "option_result_normal", "label": "正常", "value": "normal"},
+                  {"id": "option_result_abnormal", "label": "异常", "value": "abnormal"}
+                ]
+              },
+              {
+                "id": "field_accounts_match",
+                "key": "accountsMatch",
+                "type": "switch",
+                "label": "账物相符",
+                "defaultValue": true
+              }
+            ]
+          },
+          {
+            "id": "column_result_count",
+            "title": "差异与封签",
+            "span": 12,
+            "children": [
+              {
+                "id": "field_discrepancy_count",
+                "key": "discrepancyCount",
+                "type": "number",
+                "label": "差异数量",
+                "defaultValue": 0,
+                "validation": {"min": 0, "message": "差异数量不能小于 0"}
+              },
+              {
+                "id": "field_seal_intact",
+                "key": "sealIntact",
+                "type": "switch",
+                "label": "封签完好",
+                "defaultValue": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "field_exception_reasons",
+      "key": "exceptionReasons",
+      "type": "checkbox",
+      "label": "异常类型",
+      "description": "交接结果为异常时选择",
+      "defaultValue": [],
+      "optionSource": {
+        "type": "static",
+        "dictionaryCode": ""
+      },
+      "options": [
+        {"id": "option_exception_shortage", "label": "数量短缺", "value": "shortage"},
+        {"id": "option_exception_surplus", "label": "数量盈余", "value": "surplus"},
+        {"id": "option_exception_ledger", "label": "账册记录不符", "value": "ledger_mismatch"},
+        {"id": "option_exception_ampoule", "label": "空安瓿缺失", "value": "ampoule_missing"},
+        {"id": "option_exception_expired", "label": "近效期或过期", "value": "expiry_issue"},
+        {"id": "option_exception_seal", "label": "封签异常", "value": "seal_issue"},
+        {"id": "option_exception_other", "label": "其他", "value": "other"}
+      ],
+      "visibility": {
+        "enabled": true,
+        "fieldKey": "handoverResult",
+        "operator": "equals",
+        "value": "abnormal"
+      },
+      "span": 24
+    },
+    {
+      "id": "field_exception_description",
+      "key": "exceptionDescription",
+      "type": "textarea",
+      "label": "异常情况与处理措施",
+      "placeholder": "请描述差异原因、上报对象、临时处置和后续跟进事项",
+      "required": true,
+      "validation": {
+        "maxLength": 1000,
+        "message": "异常说明不能超过 1000 个字符"
+      },
+      "visibility": {
+        "enabled": true,
+        "fieldKey": "handoverResult",
+        "operator": "equals",
+        "value": "abnormal"
+      },
+      "span": 24
+    },
+    {
+      "id": "field_handover_photos",
+      "key": "handoverPhotos",
+      "type": "image",
+      "label": "药柜、账册与封签照片",
+      "description": "可留存药柜库存、账册页和封签状态照片",
+      "defaultValue": [],
+      "image": {
+        "maxCount": 6,
+        "maxSizeMb": 5,
+        "accept": "image/jpeg,image/png,image/webp",
+        "fit": "cover"
+      },
+      "span": 24
+    },
+    {
+      "id": "field_handover_remark",
+      "key": "handoverRemark",
+      "type": "textarea",
+      "label": "交接备注",
+      "placeholder": "请输入需特别提醒接班人员的事项",
+      "validation": {"maxLength": 500},
+      "span": 24
+    },
+    {
+      "id": "section_handover_confirm",
+      "key": "section_handover_confirm",
+      "type": "section",
+      "label": "签字确认",
+      "description": "交接双方核对无误后完成确认"
+    },
+    {
+      "id": "layout_handover_confirm",
+      "key": "layout_handover_confirm",
+      "type": "layout",
+      "label": "签字确认布局",
+      "layout": {
+        "gap": 12,
+        "columns": [
+          {
+            "id": "column_outgoing_signature",
+            "title": "交班确认",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_outgoing_signature",
+                "key": "outgoingSignature",
+                "type": "text",
+                "label": "交班人签名",
+                "placeholder": "请输入交班人签名",
+                "required": true
+              }
+            ]
+          },
+          {
+            "id": "column_incoming_signature",
+            "title": "接班确认",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_incoming_signature",
+                "key": "incomingSignature",
+                "type": "text",
+                "label": "接班人签名",
+                "placeholder": "请输入接班人签名",
+                "required": true
+              }
+            ]
+          },
+          {
+            "id": "column_supervisor_signature",
+            "title": "复核确认",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_supervisor_signature",
+                "key": "supervisorSignature",
+                "type": "text",
+                "label": "复核人签名",
+                "placeholder": "异常时由复核人签名"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "field_final_confirmation",
+      "key": "finalConfirmation",
+      "type": "checkbox",
+      "label": "交接确认",
+      "defaultValue": [],
+      "required": true,
+      "optionSource": {
+        "type": "static",
+        "dictionaryCode": ""
+      },
+      "options": [
+        {
+          "id": "option_final_confirmation",
+          "label": "交接双方已共同完成实物、账册、处方、空安瓿和封签核对",
+          "value": "confirmed"
+        }
+      ],
+      "span": 24
+    }
+  ],
+  "settings": {
+    "columns": 2,
+    "labelPosition": "top",
+    "labelWidth": 112,
+    "size": "default",
+    "submitText": "确认交接",
+    "resetText": "重新填写",
+    "showReset": true,
+    "permissionModule": "NURSE_DRUG_HANDOVER"
+  }
+}

@@ -1,15 +1,22 @@
 <script setup lang="ts">
 import {computed, onMounted, ref, watch} from 'vue';
+import {useRoute} from 'vue-router';
 import {ElAlert, ElButton, ElEmpty, ElSkeleton, ElTable, ElTableColumn, ElTag} from 'element-plus';
 import type {AuthUser} from '@emis/shared-store';
 import {getAdmissionAssessment, listSystemAssessments, NursingApiError, type NursingApiContext, type NursingRecord} from './nursing-api';
+import NursingPatientContextMenu from './components/NursingPatientContextMenu.vue';
 
 type Props = {projectId: string; apiBaseUrl: string; accessToken?: string; user?: AuthUser | null};
 const props = defineProps<Props>();
+const route = useRoute();
 const context = computed<NursingApiContext>(() => ({apiBaseUrl: props.apiBaseUrl, projectId: props.projectId, accessToken: props.accessToken}));
-const isSystemAssessment = computed(() => window.location.pathname.toLowerCase().includes('nursing-sys-assessment') || window.location.pathname.toLowerCase().includes('sysassess'));
+const isSystemAssessment = computed(() => {
+  const path = route.path.toLowerCase();
+  return path.includes('nursing-sys-assessment') || path.includes('nursing_sys_assessment')
+    || path.includes('system-assessment') || path.includes('sysassess');
+});
 const title = computed(() => isSystemAssessment.value ? '系统评估' : '入院护理评估单');
-const emgSeq = ref(new URLSearchParams(window.location.search).get('emgSeq') || '');
+const emgSeq = computed(() => String(route.query.emgSeq || '').trim());
 const rows = ref<NursingRecord[]>([]);
 const fields = ref<Array<{key: string; value: string}>>([]);
 const isLoading = ref(false);
@@ -39,12 +46,13 @@ async function loadAssessment() {
   finally { isLoading.value = false; }
 }
 
-watch(() => [props.projectId, props.accessToken], () => { void loadAssessment(); });
+watch(() => [props.projectId, props.accessToken, route.query.emgSeq], () => { void loadAssessment(); });
 onMounted(loadAssessment);
 </script>
 
 <template>
   <section class="nursing-assessment-page">
+    <NursingPatientContextMenu />
     <div class="nursing-assessment-toolbar"><ElButton :loading="isLoading" @click="loadAssessment">刷新</ElButton></div>
     <ElAlert v-if="errorMessage" class="nursing-assessment-alert" type="error" :closable="false" :title="errorMessage" />
     <section class="nursing-assessment-content" :aria-busy="isLoading">

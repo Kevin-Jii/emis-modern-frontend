@@ -12,6 +12,9 @@
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.2",
+    "@emis/plugin-contract": "workspace:*",
+    "@emis/plugin-gradeforms": "workspace:*",
+    "@emis/plugin-runtime": "workspace:*",
     "@emis/runtime-contract": "workspace:*",
     "@emis/shared-store": "workspace:*",
     "@emis/ui-vue": "workspace:*",

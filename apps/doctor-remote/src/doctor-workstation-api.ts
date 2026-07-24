@@ -18,16 +18,31 @@ export type DoctorPatient = Record<string, unknown> & {
   vstCad?: string;
   cstNam?: string;
   cstSexCodName?: string;
+  cstSexCod?: string;
+  sexNam?: string;
   cstAge?: string;
   cstAgeCodeNam?: string;
+  age?: string | number;
+  bedPlace?: string | number;
+  type?: string | number;
   bedNum?: string;
+  bedNumber?: string;
   lqBedNam?: string;
   lgBedNam?: string;
   fssBedNam?: string;
   frlgBedNam?: string;
   cyBed?: string;
   emgDat?: string;
+  emgDepCod?: string;
+  emgDepCodName?: string;
+  emgFkCode?: string;
+  emgFkCodName?: string;
+  preDgnCod?: string;
+  jbzdDes?: string;
   hisYsZd?: string;
+  grnChl?: string | number;
+  grnChlPat?: string | number;
+  hasNewOrders?: string | number;
 };
 
 export type DoctorRecord = {

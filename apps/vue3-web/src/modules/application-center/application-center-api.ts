@@ -17,6 +17,8 @@ export type ApplicationMenuConfiguration = {
   permissionModule: string;
   orderNum: number;
   enabled: boolean;
+  navigationVisible: boolean;
+  patientContextRequired: boolean;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -52,7 +54,8 @@ export type ApplicationInput = Pick<ApplicationConfiguration,
 
 export type ApplicationMenuInput = Pick<ApplicationMenuConfiguration,
   'menuKey' | 'title' | 'path' | 'componentKey' | 'iconKey' | 'groupName' |
-  'permissionModule' | 'orderNum' | 'enabled'> & {version?: number};
+  'permissionModule' | 'orderNum' | 'enabled' | 'navigationVisible' |
+  'patientContextRequired'> & {version?: number};
 
 type ApiEnvelope<T> = {code?: number; message?: string; errorCode?: string; data?: T};
 

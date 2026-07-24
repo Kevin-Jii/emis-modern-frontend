@@ -9,10 +9,12 @@
   "scripts": {
     "build": "vue-tsc --declaration --emitDeclarationOnly --outDir dist && vite build",
     "typecheck": "vue-tsc --noEmit",
+    "test": "node tests/run-loading-machine-tests.mjs",
     "lint": "vue-tsc --noEmit",
     "clean": "rimraf dist"
   },
   "dependencies": {
+    "@element-plus/icons-vue": "^2.3.2",
     "@emis/ui-wc": "workspace:*",
     "element-plus": "^2.14.3",
     "vue": "^3.5.13"

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import {computed, onBeforeUnmount, onErrorCaptured, onMounted, ref, shallowRef, watch} from 'vue';
 import {useRoute, useRouter} from 'vue-router';
-import {ElConfigProvider} from 'element-plus';
+import {ElButton, ElConfigProvider} from 'element-plus';
 import zhCn from 'element-plus/es/locale/lang/zh-cn';
 import {authStore, fetchAuthUser, queryClient, type AuthStoreState} from '@emis/shared-store';
+import {EmisLoadingHost, useEmisLoading} from '@emis/ui-vue';
 import ApplicationCenter from './components/ApplicationCenter.vue';
 import BusinessApplicationShell from './components/BusinessApplicationShell.vue';
 import RouteStatePage from './components/RouteStatePage.vue';
@@ -25,6 +26,7 @@ type SystemPageKind = 'not-found' | 'forbidden' | 'error';
 
 const route = useRoute();
 const router = useRouter();
+const loading = useEmisLoading();
 const apiBaseUrl = (import.meta.env.VITE_EMIS_API_BASE_URL || '/api').replace(/\/$/, '');
 const query = new URLSearchParams(window.location.search);
 const systemId = import.meta.env.VITE_EMIS_SYSTEM_ID || query.get('systemid') || query.get('systemId') || '';
@@ -44,6 +46,9 @@ let unsubscribeAuth: (() => void) | undefined;
 
 const currentApplication = computed(() => applicationByPath(businessApplications.value, route.path));
 const currentMenu = computed(() => menuByPath(businessApplications.value, route.path));
+const missingPatientContext = computed(() => Boolean(
+  currentMenu.value?.patientContextRequired && !String(route.query.emgSeq || '').trim()
+));
 const userName = computed(() => authSnapshot.value.user?.empName || authSnapshot.value.user?.userName || '系统用户');
 const departmentName = computed(() => authSnapshot.value.user?.deptName || '当前项目');
 const explicitSystemPage = computed<SystemPageKind | null>(() => {
@@ -144,6 +149,11 @@ function goHome() {
   if (route.path !== '/') void router.push({path: '/', query: route.query});
 }
 
+/** 打开具备在床患者列表的护士工作站，作为患者级护理单的统一入口。 */
+function openNursePatientList() {
+  void router.push({path: '/nurse/order-execution', query: route.query});
+}
+
 function goBack() {
   if (window.history.length > 1) {
     router.back();
@@ -159,7 +169,7 @@ function logout() {
 
 function retrySystemPage() {
   if (catalogError.value) {
-    void loadApplicationCatalog();
+    void loadCatalogWithGlobalLoading();
     return;
   }
   if (pageRenderError.value) {
@@ -168,6 +178,15 @@ function retrySystemPage() {
     return;
   }
   window.location.reload();
+}
+
+function loadCatalogWithGlobalLoading() {
+  return loading.track(() => loadApplicationCatalog(), {
+    mode: 'global',
+    message: '正在加载应用目录...',
+    description: '正在同步当前项目的应用与菜单',
+    animation: 'orbit'
+  });
 }
 
 function handleCatalogChanged() {
@@ -189,8 +208,15 @@ onMounted(async () => {
     if (state.projectId) projectId.value = state.projectId;
   });
   window.addEventListener('emis:application-catalog-changed', handleCatalogChanged);
-  await Promise.all([resolveProjectContext(), loadCurrentUser()]);
-  await loadApplicationCatalog();
+  await loading.track(async () => {
+    await Promise.all([resolveProjectContext(), loadCurrentUser()]);
+    await loadApplicationCatalog();
+  }, {
+    mode: 'global',
+    message: '正在进入急诊工作台...',
+    description: '正在加载用户与项目数据',
+    animation: 'orbit'
+  });
 });
 
 onBeforeUnmount(() => {
@@ -201,6 +227,7 @@ onBeforeUnmount(() => {
 
 <template>
   <ElConfigProvider :locale="zhCn">
+    <EmisLoadingHost />
     <RouteStatePage
       v-if="systemPage === 'not-found'"
       :path="route.path"
@@ -247,6 +274,11 @@ onBeforeUnmount(() => {
         <strong>无法加载业务应用</strong>
         <span>{{ contextError || '缺少项目上下文，请从认证平台重新进入急诊综合系统。' }}</span>
       </section>
+      <section v-else-if="missingPatientContext" class="patient-context-required" role="alert">
+        <strong>请先选择患者</strong>
+        <span>{{ currentMenu.title }}必须携带患者就诊序号 emgSeq。</span>
+        <ElButton type="primary" @click="openNursePatientList">进入护士工作站</ElButton>
+      </section>
       <Suspense v-else>
         <component
           :is="currentMenu.component"
@@ -279,6 +311,19 @@ onBeforeUnmount(() => {
 }
 .context-error strong { color: #344252; font-size: 17px; }
 .context-error span { max-width: 460px; font-size: 13px; line-height: 1.6; }
+.patient-context-required {
+  display: grid;
+  min-height: 360px;
+  place-content: center;
+  justify-items: center;
+  gap: 9px;
+  padding: 28px;
+  color: #6d7d85;
+  text-align: center;
+}
+.patient-context-required strong { color: #294752; font-size: 16px; }
+.patient-context-required span { max-width: 440px; font-size: 12px; line-height: 1.6; }
+.patient-context-required :deep(.el-button) { margin-top: 7px; }
 .application-loading { display: grid; width: min(720px, calc(100% - 48px)); gap: 14px; padding: 36px 0; margin: 0 auto; }
 .application-loading span { display: block; height: 72px; border-radius: 7px; background: linear-gradient(90deg, #edf1f5, #f7f9fb, #edf1f5); background-size: 220% 100%; }
 .application-loading span:first-child { width: 48%; height: 34px; }
