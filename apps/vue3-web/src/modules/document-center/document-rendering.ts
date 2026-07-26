@@ -165,6 +165,20 @@ export function normalizeDocumentEditorHtml(source: string) {
   return parsed.body.innerHTML;
 }
 
+export function hasComposedDocumentTemplateRoot(source: string) {
+  const content = source.trim();
+  if (!content) return false;
+  if (typeof DOMParser === 'undefined') {
+    return /^\s*(?:<!--[\s\S]*?-->\s*)*<[a-z][^>]*\sdata-document-composed-template(?:\s*=|\s|>)/i.test(source);
+  }
+  const parsed = new DOMParser().parseFromString(source, 'text/html');
+  for (const child of Array.from(parsed.body.childNodes)) {
+    if (child.nodeType === 8 || (child.nodeType === 3 && !child.textContent?.trim())) continue;
+    return child.nodeType === 1 && (child as Element).hasAttribute('data-document-composed-template');
+  }
+  return false;
+}
+
 export function renderReadonlyDocumentRegions(input: {
   document: DocumentRecord;
   template: DocumentTemplateWithRegions;
@@ -175,7 +189,7 @@ export function renderReadonlyDocumentRegions(input: {
   const content = sanitizeDocumentHtml(resolveTokens(input.document.contentHtml || '', values).replace(CONTENT_TOKENS, ''));
   const templateBody = resolveTokens(input.template.bodyHtml || '', values);
   let bodyHtml = content;
-  if (CONTENT_TOKEN.test(templateBody)) {
+  if (!hasComposedDocumentTemplateRoot(content) && CONTENT_TOKEN.test(templateBody)) {
     let inserted = false;
     const composed = templateBody.replace(CONTENT_TOKENS, () => {
       if (inserted) return '';

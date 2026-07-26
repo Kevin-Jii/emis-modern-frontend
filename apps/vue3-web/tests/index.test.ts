@@ -1,6 +1,9 @@
 import './periodontal-chart.test.ts';
 import './document-editor-extensions.test.ts';
+import './document-rendering.test.ts';
 import './observation-room-api.test.ts';
 import './knowledge-import.test.ts';
 import './score-import.test.ts';
 import './template-maintenance.test.ts';
+import './document-center-api.test.ts';
+import './dynamic-form-template.test.ts';

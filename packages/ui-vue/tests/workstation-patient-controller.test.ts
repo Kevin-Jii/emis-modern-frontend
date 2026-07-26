@@ -164,7 +164,8 @@ test('hospital 13 keeps primary actions and specialist operations in the more me
   const moreKeys = controller.moreActions({emgSeq: 1, grnChl: '0'}).map(action => action.key);
 
   assert.deepEqual(controller.directActions({emgSeq: 1}), []);
-  assert.deepEqual(moreKeys.slice(0, 4), [
+  assert.deepEqual(moreKeys.slice(0, 5), [
+    'order-entry',
     'edit-information',
     'delete-patient',
     'sign-patient',

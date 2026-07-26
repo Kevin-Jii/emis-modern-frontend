@@ -421,7 +421,7 @@ export class WorkstationPatientController {
       actions.push(this.action('green-channel', greenChannel === '0' ? '开通绿通' : '关闭绿通', row));
     }
     if (config.showVisitHistory) actions.push(this.action('visit-history', '历史就诊', row));
-    if (config.showExamResults) actions.push(this.action('exam-results', '检查检验结果', row));
+    if (role === 'doctor' || config.showExamResults) actions.push(this.action('exam-results', '检查检验结果', row));
     return actions;
   }
 

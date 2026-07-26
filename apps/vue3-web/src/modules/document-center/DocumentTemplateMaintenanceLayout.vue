@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed, nextTick, ref, watch} from 'vue';
+import {computed, nextTick, onMounted, ref, watch} from 'vue';
 import {
   ElButton,
   ElEmpty,
@@ -138,9 +138,9 @@ function selectFilter(filter: DocumentTemplateMaintenanceFilter) {
   emit('filterChange', query({filterKey: filter.key, pageNum: 1}));
 }
 
-function triggerSearch() {
+function triggerSearch(keyword = props.keyword) {
   emit('update:pageNum', 1);
-  emit('search', query({pageNum: 1}));
+  emit('search', query({keyword: String(keyword).trim(), pageNum: 1}));
 }
 
 function handlePageChange(pageNum: number) {
@@ -201,6 +201,7 @@ async function syncSelection() {
 }
 
 watch(() => [props.rows, props.selectedIds, props.showSelection], syncSelection, {deep: true, flush: 'post'});
+onMounted(syncSelection);
 </script>
 
 <template>
@@ -217,8 +218,8 @@ watch(() => [props.rows, props.selectedIds, props.showSelection], syncSelection,
           placeholder="输入模板名称或编码"
           aria-label="搜索模板"
           @update:model-value="emit('update:keyword', String($event))"
-          @keyup.enter="triggerSearch"
-          @clear="triggerSearch"
+          @keyup.enter="triggerSearch()"
+          @clear="triggerSearch('')"
         >
           <template #prefix><Search /></template>
         </ElInput>
@@ -248,7 +249,7 @@ watch(() => [props.rows, props.selectedIds, props.showSelection], syncSelection,
         </div>
         <div class="results-actions">
           <ElTooltip content="搜索" placement="bottom">
-            <ElButton :icon="Search" circle aria-label="搜索" @click="triggerSearch" />
+            <ElButton :icon="Search" circle aria-label="搜索" @click="triggerSearch()" />
           </ElTooltip>
           <ElTooltip content="刷新" placement="bottom">
             <ElButton :icon="Refresh" circle :loading="loading" aria-label="刷新" @click="emit('refresh', query())" />

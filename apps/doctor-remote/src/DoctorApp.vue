@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {ref} from 'vue';
+import {computed, ref} from 'vue';
 import {useRoute, useRouter} from 'vue-router';
 import {ElConfigProvider} from 'element-plus';
 import zhCn from 'element-plus/es/locale/lang/zh-cn';
@@ -7,6 +7,7 @@ import {authStore} from '@emis/shared-store';
 import {AdminShell, type AdminMenu} from '@emis/ui-vue';
 import {doctorWorkstationPageContracts} from '@emis/runtime-contract';
 import DoctorWorkstationPage from './DoctorWorkstationPage.vue';
+import DoctorOrderEntryPage from './DoctorOrderEntryPage.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -18,6 +19,7 @@ const userInfoUrl = import.meta.env.VITE_EMIS_USER_INFO_URL || `${apiBaseUrl}/v1
 const systemId = import.meta.env.VITE_EMIS_SYSTEM_ID || query.get('systemid') || query.get('systemId') || '';
 const systemName = import.meta.env.VITE_EMIS_SYSTEM_NAME || '医生工作站';
 const selectedPath = ref(route.path);
+const isOrderEntryRoute = computed(() => ['/doctor/order-entry', '/doctorAdviceTab'].includes(route.path));
 const doctorMenus: AdminMenu[] = doctorWorkstationPageContracts.map(page => ({
   path: page.routePath,
   name: page.title,
@@ -58,8 +60,15 @@ function handleMenuSelected(detail: {path: string; menu?: AdminMenu}) {
           <span class="app-brand-name">医生工作站</span>
         </template>
         <template #content>
+          <DoctorOrderEntryPage
+            v-if="projectId && isOrderEntryRoute"
+            :project-id="projectId"
+            :api-base-url="apiBaseUrl"
+            :access-token="authState.token"
+            :user="authState.user"
+          />
           <DoctorWorkstationPage
-            v-if="projectId"
+            v-else-if="projectId"
             :project-id="projectId"
             :api-base-url="apiBaseUrl"
             :access-token="authState.token"

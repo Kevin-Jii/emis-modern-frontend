@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {Editor} from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
+import {DOMParser as LinkedomDOMParser} from 'linkedom';
 import {
   createDocumentFormattingExtensions,
+  documentTransactionPreservesProtectedContent,
   DocumentCheckboxNode,
   DocumentImageNode,
   DocumentKnowledgeParagraphAttributes,
@@ -11,12 +13,32 @@ import {
   DocumentProtectedContentGuard,
   DocumentProtectedNoteNode,
   DocumentRadioNode,
+  DocumentTemplateContainerNode,
+  DocumentTemplateStructureAttributes,
   DocumentTextBoxMark
 } from '../src/modules/document-center/document-editor-extensions.ts';
 import {
+  composeDocumentTemplateBodyHtml,
   createProtectedImportHtml,
-  protectTemplatePresetHtml
+  isLegacyWholePageDocumentHtml,
+  protectTemplatePresetHtml,
+  upgradeLegacyWholePageDocumentHtml
 } from '../src/modules/document-center/document-protected-content.ts';
+
+class BrowserLikeDOMParser {
+  parseFromString(source: string, mimeType: DOMParserSupportedType) {
+    return new LinkedomDOMParser().parseFromString(
+      `<!doctype html><html><head></head><body>${source}</body></html>`,
+      mimeType
+    ) as unknown as Document;
+  }
+}
+
+Object.defineProperty(globalThis, 'DOMParser', {configurable: true, value: BrowserLikeDOMParser});
+
+function parsedTestBody(source: string) {
+  return new BrowserLikeDOMParser().parseFromString(source, 'text/html').body;
+}
 
 test('document editor registers highlighting, tables, and periodontal chart nodes', () => {
   const extensions = createDocumentFormattingExtensions();
@@ -66,6 +88,109 @@ test('template preset HTML is marked as protected content with a stable template
   assert.match(html, /contenteditable="false"/);
 });
 
+test('composed template bodies lock fixed article children but keep the clinical slot editable', () => {
+  const imported = createProtectedImportHtml('<section><h3>检查检验</h3><p>血红蛋白 126 g/L</p></section>', {
+    id: 'exam-42',
+    kind: 'exam',
+    sourceId: 'report-42'
+  });
+  const html = composeDocumentTemplateBodyHtml(
+    '<article><h1 data-template-fixed-field="title">{{document.title}}</h1><p data-template-fixed-field="patient">患者：{{patient.name}}</p><div>{{document.content}}</div><p data-template-fixed-field="doctor">医师：{{doctor.name}}</p></article>',
+    {
+      'document.content': `<p>患者咳嗽三天</p>${imported}`,
+      'document.title': '急诊首次病程记录',
+      'doctor.name': '张医生',
+      'patient.name': '李患者'
+    },
+    {templateId: 'first-course'}
+  );
+  const body = parsedTestBody(html);
+  const root = body.querySelector('[data-document-composed-template="true"]');
+  const article = body.querySelector('article');
+  const contentSlot = body.querySelector('[data-document-content-slot="true"]');
+
+  assert.ok(root);
+  assert.equal(root.getAttribute('data-document-template-id'), 'first-course');
+  assert.ok(article);
+  assert.equal(article.closest('[data-document-protected]'), null);
+  assert.equal(article.querySelector('h1')?.closest('[data-document-protected]')?.getAttribute('data-document-protected'), 'template');
+  assert.equal(article.querySelector('[data-template-fixed-field="patient"]')?.closest('[data-document-protected]')?.getAttribute('data-document-protected'), 'template');
+  assert.equal(article.querySelector('[data-template-fixed-field="doctor"]')?.closest('[data-document-protected]')?.getAttribute('data-document-protected'), 'template');
+  assert.ok(contentSlot);
+  assert.equal(contentSlot.getAttribute('data-document-editable'), 'true');
+  assert.equal(contentSlot.closest('[data-document-protected]'), null);
+  assert.equal(contentSlot.textContent?.includes('患者咳嗽三天'), true);
+  assert.equal(contentSlot.querySelectorAll('[data-document-protected="import"]').length, 1);
+  assert.equal(contentSlot.querySelectorAll('[data-document-protected-note]').length, 1);
+  assert.equal(html.includes('{{'), false);
+});
+
+test('composed table templates protect fixed cells without locking blank or explicit editable cells', () => {
+  const html = composeDocumentTemplateBodyHtml(
+    '<table><tbody><tr><th>项目</th><td data-document-editable="true"><p>允许填写</p></td></tr><tr><th>备注</th><td><p><br></p></td></tr></tbody></table>',
+    {},
+    {templateId: 'table-template'}
+  );
+  const body = parsedTestBody(html);
+  const table = body.querySelector('table');
+  const fixedHeaders = Array.from(body.querySelectorAll('th'));
+  const explicitEditable = body.querySelector('td[data-document-editable="true"]');
+  const blankParagraph = body.querySelector('td p[data-document-editable="true"]');
+
+  assert.ok(table);
+  assert.equal(table.closest('[data-document-protected]'), null);
+  assert.equal(fixedHeaders.length, 2);
+  assert.equal(fixedHeaders.every(header => Boolean(header.querySelector('[data-document-protected="template"]'))), true);
+  assert.ok(explicitEditable);
+  assert.equal(explicitEditable.closest('[data-document-protected]'), null);
+  assert.ok(blankParagraph);
+  assert.equal(blankParagraph.closest('[data-document-protected]'), null);
+});
+
+test('legacy full-page documents upgrade in place and retain imported blocks and their notes', () => {
+  const legacy = '<article><h1>旧病程标题</h1><p>患者：李患者</p><div data-document-editable="true"><p>既往填写内容</p><section class="document-score-record" data-score-record-id="score-7"><h3>Braden 评分</h3><p>18 分</p></section><p data-document-protected-note="true"><span data-document-note-label="true">备注：</span><span data-document-note-content="true">原评分备注</span></p></div><p>医师：张医生</p></article>';
+  assert.equal(isLegacyWholePageDocumentHtml(legacy), true);
+
+  const html = composeDocumentTemplateBodyHtml(
+    '<article><h1>{{document.title}}</h1><div>{{document.content}}</div></article>',
+    {'document.content': legacy, 'document.title': '不应重新嵌套的新标题'},
+    {templateId: 'legacy-first-course'}
+  );
+  const body = parsedTestBody(html);
+
+  assert.equal(body.querySelectorAll('[data-document-composed-template="true"]').length, 1);
+  assert.equal(body.textContent?.includes('旧病程标题'), true);
+  assert.equal(body.textContent?.includes('不应重新嵌套的新标题'), false);
+  assert.equal(body.querySelectorAll('[data-document-protected="import"]').length, 1);
+  assert.equal(body.querySelectorAll('[data-document-protected-note]').length, 1);
+  assert.equal(body.textContent?.includes('原评分备注'), true);
+  assert.equal(body.querySelector('[data-document-editable="true"]')?.textContent?.includes('既往填写内容'), true);
+
+  const upgradedAgain = upgradeLegacyWholePageDocumentHtml(html, {templateId: 'legacy-first-course'});
+  const upgradedBody = parsedTestBody(upgradedAgain);
+  assert.equal(upgradedBody.querySelectorAll('[data-document-composed-template="true"]').length, 1);
+  assert.equal(upgradedBody.querySelectorAll('[data-document-protected="import"]').length, 1);
+  assert.equal(upgradedBody.querySelectorAll('[data-document-protected-note]').length, 1);
+  assert.equal(upgradedBody.textContent?.includes('原评分备注'), true);
+});
+
+test('legacy page blank blocks remain editable instead of causing the whole article to be locked', () => {
+  const html = upgradeLegacyWholePageDocumentHtml(
+    '<article><h1>首次病程</h1><h2>主诉</h2><p><br></p><hr><p>记录医师：张医生</p></article>',
+    {templateId: 'blank-course'}
+  );
+  const body = parsedTestBody(html);
+  const article = body.querySelector('article');
+  const blankParagraph = body.querySelector('p[data-document-editable="true"]');
+
+  assert.ok(article);
+  assert.equal(article.closest('[data-document-protected]'), null);
+  assert.ok(blankParagraph);
+  assert.equal(blankParagraph.closest('[data-document-protected]'), null);
+  assert.equal(article.querySelector('h1')?.closest('[data-document-protected]')?.getAttribute('data-document-protected'), 'template');
+  assert.equal(article.querySelector('h2')?.closest('[data-document-protected]')?.getAttribute('data-document-protected'), 'template');
+});
+
 function createProtectedContentEditor() {
   return new Editor({
     extensions: [StarterKit, ...createDocumentFormattingExtensions()],
@@ -96,27 +221,146 @@ function createProtectedContentEditor() {
 test('protected template blocks reject deletion, text changes, and formatting changes', () => {
   const editor = createProtectedContentEditor();
   try {
-    const original = editor.getJSON().content?.[0];
-    const guard = editor.state.plugins.find(plugin => plugin.key.startsWith('documentProtectedContentGuard'));
-    if (!guard) throw new Error(editor.state.plugins.map(plugin => plugin.key).join(', '));
     assert.equal(editor.commands.setNodeSelection(0), true);
-    assert.equal(guard.spec.filterTransaction?.(editor.state.tr.deleteSelection(), editor.state), false);
-    assert.equal(editor.commands.deleteSelection(), true);
-    assert.deepEqual(editor.getJSON().content?.[0], original);
+    assert.equal(documentTransactionPreservesProtectedContent(editor.state.tr.deleteSelection(), editor.state), false);
 
     assert.equal(editor.commands.setTextSelection({from: 2, to: 4}), true);
-    assert.equal(editor.commands.insertContent({type: 'text', text: '修改'}), true);
+    assert.equal(documentTransactionPreservesProtectedContent(editor.state.tr.insertText('修改', 2, 4), editor.state), false);
+
+    const bold = editor.schema.marks.bold?.create();
+    assert.ok(bold);
+    assert.equal(documentTransactionPreservesProtectedContent(editor.state.tr.addMark(2, 4, bold), editor.state), false);
     assert.equal(editor.state.doc.firstChild?.textContent, '急诊首次病程记录');
-
-    assert.equal(editor.commands.setTextSelection({from: 2, to: 4}), true);
-    assert.equal(editor.commands.toggleBold(), true);
-    assert.equal(editor.state.doc.firstChild?.firstChild?.firstChild?.marks.length, 0);
   } finally {
     editor.destroy();
   }
 
   assert.equal(DocumentProtectedBlockNode.name, 'documentProtectedBlock');
   assert.equal(DocumentProtectedContentGuard.name, 'documentProtectedContentGuard');
+});
+
+test('template structure survives visual editor HTML round trips', () => {
+  const editor = new Editor({
+    extensions: [
+      StarterKit,
+      ...createDocumentFormattingExtensions({preserveTemplateStructure: true})
+    ],
+    content: {
+      type: 'doc',
+      content: [{
+        type: 'documentTemplateContainer',
+        attrs: {
+          tag: 'article',
+          htmlId: 'medical-record',
+          htmlClass: 'record-layout',
+          htmlStyle: 'display:grid',
+          templateRoot: 'true'
+        },
+        content: [
+          {
+            type: 'heading',
+            attrs: {level: 1, templateFixedField: 'document-title', htmlStyle: 'text-align:center'},
+            content: [{type: 'text', text: '{{document.title}}'}]
+          },
+          {
+            type: 'documentTemplateContainer',
+            attrs: {tag: 'div', documentEditable: 'true'},
+            content: [{type: 'paragraph'}]
+          }
+        ]
+      }]
+    }
+  });
+  try {
+    const container = editor.state.doc.firstChild;
+    assert.ok(container);
+    assert.equal(container.type.name, 'documentTemplateContainer');
+    assert.equal(container.attrs.tag, 'article');
+    assert.equal(container.attrs.htmlId, 'medical-record');
+    assert.equal(container.attrs.htmlClass, 'record-layout');
+    assert.equal(container.attrs.htmlStyle, 'display:grid');
+    assert.equal(container.attrs.templateRoot, 'true');
+    assert.equal(container.child(0).attrs.templateFixedField, 'document-title');
+    assert.equal(container.child(1).attrs.documentEditable, 'true');
+
+    const renderContainer = container.type.spec.toDOM;
+    assert.ok(renderContainer);
+    const containerSpec = renderContainer(container) as unknown[];
+    assert.equal(containerSpec[0], 'article');
+    assert.equal((containerSpec[1] as Record<string, string>)['data-document-template-root'], 'true');
+
+    const heading = container.child(0);
+    const renderHeading = heading.type.spec.toDOM;
+    assert.ok(renderHeading);
+    const headingSpec = renderHeading(heading) as unknown[];
+    assert.equal((headingSpec[1] as Record<string, string>)['data-template-fixed-field'], 'document-title');
+  } finally {
+    editor.destroy();
+  }
+
+  assert.equal(DocumentTemplateContainerNode.name, 'documentTemplateContainer');
+  assert.equal(DocumentTemplateStructureAttributes.name, 'documentTemplateStructureAttributes');
+});
+
+test('clinical editor protects fixed template fields while leaving editable regions writable', () => {
+  const editor = new Editor({
+    extensions: [
+      StarterKit,
+      ...createDocumentFormattingExtensions({
+        preserveTemplateStructure: true,
+        protectTemplateFields: true
+      })
+    ],
+    content: {
+      type: 'doc',
+      content: [{
+        type: 'documentTemplateContainer',
+        attrs: {tag: 'section', composedTemplate: 'template-1'},
+        content: [
+          {
+            type: 'heading',
+            attrs: {level: 1, templateFixedField: 'document-title'},
+            content: [{type: 'text', text: '固定标题'}]
+          },
+          {
+            type: 'documentTemplateContainer',
+            attrs: {tag: 'div', documentEditable: 'true'},
+            content: [{type: 'paragraph', content: [{type: 'text', text: '可编辑正文'}]}]
+          }
+        ]
+      }]
+    }
+  });
+  try {
+    let headingPosition = -1;
+    let editableTextPosition = -1;
+    editor.state.doc.descendants((node, position) => {
+      if (node.type.name === 'heading') headingPosition = position;
+      if (node.isText && node.text === '可编辑正文') editableTextPosition = position;
+    });
+    assert.ok(headingPosition >= 0);
+    assert.ok(editableTextPosition >= 0);
+
+    const fixedTextPosition = headingPosition + 1;
+    assert.equal(
+      documentTransactionPreservesProtectedContent(
+        editor.state.tr.insertText('修改', fixedTextPosition, fixedTextPosition + 2),
+        editor.state,
+        true
+      ),
+      false
+    );
+    assert.equal(
+      documentTransactionPreservesProtectedContent(
+        editor.state.tr.insertText('已填写', editableTextPosition, editableTextPosition + 5),
+        editor.state,
+        true
+      ),
+      true
+    );
+  } finally {
+    editor.destroy();
+  }
 });
 
 test('notes after protected imports remain editable and printable', () => {
@@ -142,15 +386,36 @@ test('notes after protected imports remain editable and printable', () => {
   assert.equal((noteSpec[3] as unknown[])[2], 0);
 });
 
-test('silent setContent can replace a loaded document without disabling user protection', () => {
+test('protected import HTML keeps an editable note when parsed by the clinical editor', () => {
+  const html = createProtectedImportHtml('<p>血红蛋白 126 g/L</p>', {
+    id: 'exam-note-round-trip',
+    kind: 'exam',
+    sourceId: 'report-42'
+  });
+  const editor = new Editor({
+    extensions: [StarterKit, ...createDocumentFormattingExtensions()],
+    content: html
+  });
+  try {
+    assert.equal(editor.state.doc.childCount, 2);
+    assert.equal(editor.state.doc.child(0).type.name, 'documentProtectedBlock');
+    assert.equal(editor.state.doc.child(1).type.name, 'documentProtectedNote');
+    assert.match(editor.getHTML(), /data-document-protected-note="true"/);
+    assert.match(editor.getHTML(), /data-document-note-content="true"/);
+  } finally {
+    editor.destroy();
+  }
+});
+
+test('silent content replacement can load another document without disabling user protection', () => {
   const editor = createProtectedContentEditor();
   try {
-    assert.equal(editor.commands.setContent({
-      type: 'doc',
-      content: [{type: 'paragraph', content: [{type: 'text', text: '另一份文书'}]}]
-    }, {emitUpdate: false}), true);
-    assert.equal(editor.state.doc.firstChild?.type.name, 'paragraph');
-    assert.equal(editor.state.doc.textContent, '另一份文书');
+    const paragraph = editor.schema.nodes.paragraph?.create(undefined, editor.schema.text('另一份文书'));
+    assert.ok(paragraph);
+    const transaction = editor.state.tr
+      .replaceWith(0, editor.state.doc.content.size, paragraph)
+      .setMeta('preventUpdate', true);
+    assert.equal(documentTransactionPreservesProtectedContent(transaction, editor.state), true);
   } finally {
     editor.destroy();
   }

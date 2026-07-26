@@ -40,8 +40,11 @@ const props = withDefaults(defineProps<{
   title?: string;
   defaultArea?: BedArea['key'];
   showNewOrderMarker?: boolean;
+  showHeader?: boolean;
+  showSearch?: boolean;
 }>(), {
-  search: '', loading: false, title: '在床患者', defaultArea: '290', showNewOrderMarker: false
+  search: '', loading: false, title: '在床患者', defaultArea: '290', showNewOrderMarker: false,
+  showHeader: true, showSearch: true
 });
 const vLoading = ElLoading.directive;
 
@@ -126,7 +129,7 @@ function text(value: unknown) { return value === undefined || value === null ? '
 
 <template>
   <aside class="workstation-patient-list" :aria-label="title">
-    <header class="workstation-patient-list__header">
+    <header v-if="showHeader" class="workstation-patient-list__header">
       <div>
         <h2>{{ title }}</h2>
         <span>{{ patients.length }} 人</span>
@@ -142,7 +145,7 @@ function text(value: unknown) { return value === undefined || value === null ? '
       />
     </header>
 
-    <div class="workstation-patient-list__search">
+    <div v-if="showSearch" class="workstation-patient-list__search">
       <ElInput
         :model-value="search"
         clearable

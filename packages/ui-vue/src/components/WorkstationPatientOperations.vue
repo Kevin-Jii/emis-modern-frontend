@@ -47,7 +47,7 @@ import {
 } from './workstation-patient-controller';
 import type {WorkstationPatientVariantOverride} from './workstation-patient-variants';
 
-type OperationKey = WorkstationPatientDirectoryActionKey | 'statistics';
+type OperationKey = Exclude<WorkstationPatientDirectoryActionKey, 'order-entry'> | 'statistics';
 type ImmediateActionKey = 'delete-patient' | 'green-channel';
 type RegistrationForm = {
   vstCad: string; binganhao: string; sqlInpatientNum: string; cstNam: string; cstSexCod: string;
@@ -291,6 +291,7 @@ function resetState() {
 
 async function open(action: WorkstationPatientDirectoryActionKey, target: WorkstationPatientDirectoryRow) {
   patient.value = target;
+  if (action === 'order-entry') return;
   if (action === 'delete-patient' || action === 'green-channel') {
     await runImmediateAction(action, target);
     return;

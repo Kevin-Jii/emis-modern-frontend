@@ -32,26 +32,26 @@ export function normalizeOrderItem(item: DoctorOrderEntryItem): DoctorOrderEntry
   const source = item as Record<string, unknown>;
   return {
     ...item,
-    itemCode: textValue(item.itemCode ?? source.code ?? source.xh ?? source.cdjgxh),
-    name: textValue(item.name ?? source.orderName ?? source.mc),
+    itemCode: textValue(item.itemCode ?? source.code ?? source.xh ?? source.cdjgxh ?? source.recordId ?? source.orderNo),
+    name: textValue(item.name ?? item.itemName ?? source.orderName ?? source.mc),
     kind: textValue(item.kind ?? source.orderKind).toUpperCase() as DoctorOrderKind,
     systemCode: textValue(item.systemCode ?? source.xtxh),
     systemName: textValue(item.systemName ?? source.xtmc),
-    spec: textValue(item.spec ?? source.ypgg),
+    spec: textValue(item.spec ?? item.specification ?? source.ypgg),
     dosageForm: textValue(item.dosageForm ?? source.zjlxmc),
     dosageUnit: textValue(item.dosageUnit ?? source.smallDw ?? source.ypzxdw),
     quantityUnit: textValue(item.quantityUnit ?? source.bigDw ?? source.ypbzdw),
     defaultDosage: numberValue(item.defaultDosage ?? source.smallSl, 1),
     conversionRatio: numberValue(item.conversionRatio ?? source.ypbzl, 1),
-    routeCode: textValue(item.routeCode ?? source.supplyCode ?? source.gyfs),
-    routeName: textValue(item.routeName ?? source.supplyName ?? source.gyfsmc),
-    frequencyCode: textValue(item.frequencyCode ?? source.frequCode),
-    frequencyName: textValue(item.frequencyName ?? source.frequName),
+    routeCode: textValue(item.routeCode ?? item.defaultRouteCode ?? source.supplyCode ?? source.gyfs),
+    routeName: textValue(item.routeName ?? item.defaultRouteName ?? source.supplyName ?? source.gyfsmc),
+    frequencyCode: textValue(item.frequencyCode ?? item.defaultFrequencyCode ?? source.frequCode),
+    frequencyName: textValue(item.frequencyName ?? item.defaultFrequencyName ?? source.frequName),
     pickupFrequencyCode: textValue(item.pickupFrequencyCode ?? source.lypcCode),
     pickupFrequencyName: textValue(item.pickupFrequencyName ?? source.lypcName),
     price: numberValue(item.price ?? source.lsj),
-    stock: numberValue(item.stock ?? source.actualkc),
-    warning: Boolean(item.warning ?? source.warnFlag)
+    stock: numberValue(item.stock ?? item.inventoryQuantity ?? source.actualkc),
+    warning: Boolean(item.warning ?? item.warningFlag ?? source.warnFlag)
   };
 }
 

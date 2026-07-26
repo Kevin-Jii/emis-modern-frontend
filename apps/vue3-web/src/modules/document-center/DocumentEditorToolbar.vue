@@ -20,6 +20,8 @@ const props = defineProps<{
   isRendering: boolean;
   canSave: boolean;
   canRender: boolean;
+  saveLabel?: string;
+  renderLabel?: string;
 }>();
 
 const emit = defineEmits<{
@@ -278,8 +280,8 @@ function openDateDialog() {
 
     <div class="document-save-actions">
       <span v-if="isDirty" class="dirty-indicator">未保存</span>
-      <ElButton type="primary" :loading="isSaving" :disabled="!canSave || isRendering" @click="emit('save')">保存草稿</ElButton>
-      <ElButton :loading="isRendering" :disabled="!canRender || isSaving" @click="emit('render')">生成 PDF</ElButton>
+      <ElButton type="primary" :loading="isSaving" :disabled="!canSave || isRendering" @click="emit('save')">{{ saveLabel || '保存草稿' }}</ElButton>
+      <ElButton :loading="isRendering" :disabled="!canRender || isSaving" @click="emit('render')">{{ renderLabel || '生成 PDF' }}</ElButton>
     </div>
 
     <DocumentDateInsertControl v-model="dateDialogVisible" @insert="emit('insert-date', $event)" />

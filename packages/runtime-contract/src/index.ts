@@ -69,6 +69,7 @@ export const doctorWorkstationApiContracts: DoctorWorkstationApiContract[] = [
   {method: 'GET', path: '/doctor-workstation/status', purpose: '工作站能力'},
   {method: 'GET', path: '/doctor-workstation/patients', purpose: '在床患者'},
   {method: 'GET', path: '/doctor-workstation/order-entry/options', purpose: '医嘱开设选项', permissionModule: 'DOCTOR_ORDER'},
+  {method: 'GET', path: '/doctor-workstation/order-entry/patient', purpose: '医嘱开设患者上下文', permissionModule: 'DOCTOR_ORDER'},
   {method: 'GET', path: '/doctor-workstation/order-entry/items', purpose: '药品、收费与文本医嘱项目检索', permissionModule: 'DOCTOR_ORDER'},
   {method: 'GET', path: '/doctor-workstation/order-entry/parent-orders', purpose: '父医嘱检索', permissionModule: 'DOCTOR_ORDER'},
   {method: 'GET', path: '/doctor-workstation/orders', purpose: '医嘱列表', permissionModule: 'DOCTOR_ORDER'},

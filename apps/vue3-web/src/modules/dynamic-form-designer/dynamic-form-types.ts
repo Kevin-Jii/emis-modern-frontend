@@ -2,10 +2,14 @@ export const FORM_FIELD_TYPES = [
   'text',
   'textarea',
   'number',
+  'search-input',
   'select',
   'radio',
   'checkbox',
   'image',
+  'table',
+  'score',
+  'face-score',
   'date',
   'datetime',
   'switch',
@@ -16,7 +20,10 @@ export const FORM_FIELD_TYPES = [
 
 export type DynamicFormFieldType = typeof FORM_FIELD_TYPES[number];
 export type DynamicFormStatus = 'draft' | 'published' | 'archived';
-export type DynamicFormValue = string | number | boolean | string[] | null;
+export type DynamicFormScalarValue = string | number | boolean | null;
+export type DynamicFormTableCellValue = DynamicFormScalarValue | string[];
+export type DynamicFormTableRow = Record<string, DynamicFormTableCellValue>;
+export type DynamicFormValue = DynamicFormScalarValue | string[] | DynamicFormTableRow[];
 export type DynamicFormValues = Record<string, DynamicFormValue>;
 
 export type DynamicFormOption = {
@@ -35,6 +42,44 @@ export type DynamicFormImageConfig = {
   maxSizeMb: number;
   accept: string;
   fit: 'cover' | 'contain';
+};
+
+export type DynamicFormTableColumnType = 'text' | 'number' | 'select' | 'date';
+
+export type DynamicFormTableColumn = {
+  id: string;
+  key: string;
+  label: string;
+  type: DynamicFormTableColumnType;
+  width: number;
+  required: boolean;
+  placeholder: string;
+  options: DynamicFormOption[];
+};
+
+export type DynamicFormTableConfig = {
+  columns: DynamicFormTableColumn[];
+  minRows: number;
+  maxRows: number;
+  showIndex: boolean;
+  allowAdd: boolean;
+  allowDelete: boolean;
+};
+
+export type DynamicFormScoreConfig = {
+  max: number;
+  showValue: boolean;
+};
+
+export type DynamicFormSearchConfig = {
+  url: string;
+  method: 'GET' | 'POST';
+  queryParam: string;
+  resultPath: string;
+  labelField: string;
+  valueField: string;
+  minChars: number;
+  debounceMs: number;
 };
 
 export type DynamicFormValidation = {
@@ -104,6 +149,9 @@ export type DynamicFormField = {
   options: DynamicFormOption[];
   optionSource: DynamicFormOptionSource;
   image: DynamicFormImageConfig | null;
+  table: DynamicFormTableConfig | null;
+  score: DynamicFormScoreConfig | null;
+  search: DynamicFormSearchConfig | null;
   validation: DynamicFormValidation;
   visibility: DynamicFormVisibility;
   permission: DynamicFormPermission;
@@ -154,7 +202,7 @@ export type FieldPaletteItem = {
   type: DynamicFormFieldType;
   label: string;
   description: string;
-  category: '基础字段' | '选择字段' | '媒体' | '日期与状态' | '布局';
+  category: '基础字段' | '选择字段' | '高级字段' | '媒体' | '日期与状态' | '布局';
   layoutColumns?: 1 | 2 | 3 | 4;
 };
 
@@ -162,10 +210,14 @@ export const FIELD_PALETTE: readonly FieldPaletteItem[] = [
   {type: 'text', label: '单行文本', description: '姓名、编号、简短内容', category: '基础字段'},
   {type: 'textarea', label: '多行文本', description: '病情描述、备注内容', category: '基础字段'},
   {type: 'number', label: '数字', description: '数量、评分、计量值', category: '基础字段'},
+  {type: 'search-input', label: '接口检索', description: '调用接口检索并选择数据', category: '高级字段'},
   {type: 'select', label: '下拉选择', description: '单选字典项', category: '选择字段'},
   {type: 'radio', label: '单选组', description: '平铺的互斥选项', category: '选择字段'},
   {type: 'checkbox', label: '多选组', description: '可选择多个选项', category: '选择字段'},
   {type: 'image', label: '图片上传', description: '采集并预览图片', category: '媒体'},
+  {type: 'table', label: '明细表格', description: '可增删行的结构化明细', category: '高级字段'},
+  {type: 'score', label: '评分', description: '0 至 10 分连续评分', category: '高级字段'},
+  {type: 'face-score', label: '脸谱评分', description: '疼痛脸谱可视化评分', category: '高级字段'},
   {type: 'date', label: '日期', description: '年、月、日', category: '日期与状态'},
   {type: 'datetime', label: '日期时间', description: '精确到分钟', category: '日期与状态'},
   {type: 'switch', label: '开关', description: '是/否状态', category: '日期与状态'},
@@ -193,6 +245,31 @@ export const DEFAULT_IMAGE_CONFIG: DynamicFormImageConfig = {
   maxSizeMb: 5,
   accept: 'image/jpeg,image/png,image/webp',
   fit: 'cover'
+};
+
+export const DEFAULT_TABLE_CONFIG: DynamicFormTableConfig = {
+  columns: [
+    {id: 'column_name', key: 'itemName', label: '项目', type: 'text', width: 180, required: true, placeholder: '请输入项目', options: []},
+    {id: 'column_value', key: 'itemValue', label: '内容', type: 'text', width: 220, required: false, placeholder: '请输入内容', options: []}
+  ],
+  minRows: 0,
+  maxRows: 20,
+  showIndex: true,
+  allowAdd: true,
+  allowDelete: true
+};
+
+export const DEFAULT_SCORE_CONFIG: DynamicFormScoreConfig = {max: 10, showValue: true};
+
+export const DEFAULT_SEARCH_CONFIG: DynamicFormSearchConfig = {
+  url: '',
+  method: 'GET',
+  queryParam: 'keyword',
+  resultPath: 'data.rows',
+  labelField: 'name',
+  valueField: 'id',
+  minChars: 1,
+  debounceMs: 300
 };
 
 export function createId(prefix: string) {
@@ -225,10 +302,12 @@ export function createField(type: DynamicFormFieldType, index = 0, layoutColumns
         ? '请选择图片'
         : ['select', 'date', 'datetime'].includes(type)
           ? `请选择${label}`
+          : type === 'search-input'
+            ? `请输入关键词检索${label}`
           : `请输入${label}`,
     description: '',
-    defaultValue: type === 'checkbox' || type === 'image' ? [] : type === 'switch' ? false : type === 'number' ? null : '',
-    span: structural || ['textarea', 'radio', 'checkbox', 'image'].includes(type) ? 24 : 12,
+    defaultValue: ['checkbox', 'image', 'table'].includes(type) ? [] : type === 'switch' ? false : ['number', 'score', 'face-score'].includes(type) ? null : '',
+    span: structural || ['textarea', 'radio', 'checkbox', 'image', 'table', 'score', 'face-score'].includes(type) ? 24 : 12,
     required: false,
     readonly: false,
     disabled: false,
@@ -240,6 +319,9 @@ export function createField(type: DynamicFormFieldType, index = 0, layoutColumns
       : [],
     optionSource: {type: 'static', dictionaryCode: ''},
     image: type === 'image' ? cloneValue(DEFAULT_IMAGE_CONFIG) : null,
+    table: type === 'table' ? createTableConfig() : null,
+    score: type === 'score' || type === 'face-score' ? cloneValue(DEFAULT_SCORE_CONFIG) : null,
+    search: type === 'search-input' ? cloneValue(DEFAULT_SEARCH_CONFIG) : null,
     validation: {},
     visibility: {enabled: false, fieldKey: '', operator: 'equals', value: ''},
     permission: {enabled: false, module: 'DYNAMIC_FORM', action: 'query', deniedBehavior: 'hidden'},
@@ -259,6 +341,12 @@ export function createLayout(columns: 1 | 2 | 3 | 4): DynamicFormLayout {
       children: []
     }))
   };
+}
+
+export function createTableConfig(): DynamicFormTableConfig {
+  const config = cloneValue(DEFAULT_TABLE_CONFIG);
+  config.columns.forEach(column => { column.id = createId('table_column'); });
+  return config;
 }
 
 export function isLayoutField(field: DynamicFormField) {
@@ -286,6 +374,9 @@ export function normalizeFormField(input: DynamicFormField): DynamicFormField {
   const source = input as DynamicFormField & {
     optionSource?: Partial<DynamicFormOptionSource>;
     image?: Partial<DynamicFormImageConfig> | null;
+    table?: Partial<DynamicFormTableConfig> | null;
+    score?: Partial<DynamicFormScoreConfig> | null;
+    search?: Partial<DynamicFormSearchConfig> | null;
   };
   const normalized: DynamicFormField = {
     ...base,
@@ -299,6 +390,9 @@ export function normalizeFormField(input: DynamicFormField): DynamicFormField {
     image: inputType === 'image'
       ? normalizeImageConfig(source.image)
       : null,
+    table: inputType === 'table' ? normalizeTableConfig(source.table) : null,
+    score: inputType === 'score' || inputType === 'face-score' ? normalizeScoreConfig(source.score) : null,
+    search: inputType === 'search-input' ? normalizeSearchConfig(source.search) : null,
     validation: {...base.validation, ...(source.validation || {})},
     visibility: {...base.visibility, ...(source.visibility || {})},
     permission: {...base.permission, ...(source.permission || {})},
@@ -351,6 +445,52 @@ function normalizeImageConfig(config?: Partial<DynamicFormImageConfig> | null): 
     maxSizeMb,
     accept: String(config?.accept || DEFAULT_IMAGE_CONFIG.accept),
     fit: config?.fit === 'contain' ? 'contain' : 'cover'
+  };
+}
+
+function normalizeTableConfig(config?: Partial<DynamicFormTableConfig> | null): DynamicFormTableConfig {
+  const base = createTableConfig();
+  const columns = Array.isArray(config?.columns) && config.columns.length
+    ? config.columns.slice(0, 20).map((column, index) => ({
+        id: column.id || createId('table_column'),
+        key: String(column.key || `column_${index + 1}`).trim(),
+        label: String(column.label || `列 ${index + 1}`).trim(),
+        type: ['text', 'number', 'select', 'date'].includes(column.type) ? column.type : 'text',
+        width: Math.min(600, Math.max(100, Number(column.width) || 160)),
+        required: Boolean(column.required),
+        placeholder: String(column.placeholder || ''),
+        options: Array.isArray(column.options) ? column.options : []
+      } as DynamicFormTableColumn))
+    : base.columns;
+  const minRows = Math.min(20, Math.max(0, Number(config?.minRows) || 0));
+  const maxRows = Math.min(100, Math.max(minRows || 1, Number(config?.maxRows) || DEFAULT_TABLE_CONFIG.maxRows));
+  return {
+    columns,
+    minRows,
+    maxRows,
+    showIndex: config?.showIndex !== false,
+    allowAdd: config?.allowAdd !== false,
+    allowDelete: config?.allowDelete !== false
+  };
+}
+
+function normalizeScoreConfig(config?: Partial<DynamicFormScoreConfig> | null): DynamicFormScoreConfig {
+  return {
+    max: Math.min(10, Math.max(1, Number(config?.max) || DEFAULT_SCORE_CONFIG.max)),
+    showValue: config?.showValue !== false
+  };
+}
+
+function normalizeSearchConfig(config?: Partial<DynamicFormSearchConfig> | null): DynamicFormSearchConfig {
+  return {
+    url: String(config?.url || ''),
+    method: config?.method === 'POST' ? 'POST' : 'GET',
+    queryParam: String(config?.queryParam || DEFAULT_SEARCH_CONFIG.queryParam),
+    resultPath: String(config?.resultPath || DEFAULT_SEARCH_CONFIG.resultPath),
+    labelField: String(config?.labelField || DEFAULT_SEARCH_CONFIG.labelField),
+    valueField: String(config?.valueField || DEFAULT_SEARCH_CONFIG.valueField),
+    minChars: Math.min(10, Math.max(0, Number(config?.minChars) || DEFAULT_SEARCH_CONFIG.minChars)),
+    debounceMs: Math.min(2000, Math.max(0, Number(config?.debounceMs) || DEFAULT_SEARCH_CONFIG.debounceMs))
   };
 }
 

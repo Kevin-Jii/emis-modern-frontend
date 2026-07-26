@@ -1,0 +1,927 @@
+{
+  "code": "EMERGENCY_NURSING_CONDITION_RECORD",
+  "name": "急诊病情护理记录单",
+  "description": "基于旧版病情护理记录单标准版整理，用于记录单个护理时点的患者生命体征、意识与瞳孔、呼吸支持、出入量、护理措施和效果评价",
+  "fields": [
+    {
+      "id": "section_record_context",
+      "key": "section_record_context",
+      "type": "section",
+      "label": "患者与记录信息",
+      "description": "患者资料由当前就诊上下文带入，护士只需确认本次记录时间和签名"
+    },
+    {
+      "id": "layout_record_context",
+      "key": "layout_record_context",
+      "type": "layout",
+      "label": "患者与记录信息布局",
+      "layout": {
+        "gap": 12,
+        "columns": [
+          {
+            "id": "column_patient_identity",
+            "title": "患者信息",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_patient_name",
+                "key": "patientName",
+                "type": "text",
+                "label": "患者姓名",
+                "placeholder": "由当前患者上下文自动带入",
+                "description": "运行时通过患者上下文回填",
+                "readonly": true
+              },
+              {
+                "id": "field_visit_number",
+                "key": "visitNumber",
+                "type": "text",
+                "label": "门诊/住院号",
+                "placeholder": "由当前患者上下文自动带入",
+                "description": "对应旧版患者就诊标识",
+                "readonly": true
+              }
+            ]
+          },
+          {
+            "id": "column_patient_location",
+            "title": "就诊位置",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_department_name",
+                "key": "departmentName",
+                "type": "text",
+                "label": "科室/诊区",
+                "placeholder": "由当前患者上下文自动带入",
+                "readonly": true
+              },
+              {
+                "id": "field_bed_number",
+                "key": "bedNumber",
+                "type": "text",
+                "label": "床位号",
+                "placeholder": "未分配床位时可为空",
+                "readonly": true
+              }
+            ]
+          },
+          {
+            "id": "column_record_identity",
+            "title": "记录信息",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_recorded_at",
+                "key": "recordedAt",
+                "type": "datetime",
+                "label": "记录时间",
+                "placeholder": "请选择护理记录时间",
+                "required": true
+              },
+              {
+                "id": "field_recorder_name",
+                "key": "recorderName",
+                "type": "text",
+                "label": "责任护士",
+                "placeholder": "请输入或由当前登录人带入",
+                "required": true,
+                "validation": {
+                  "maxLength": 40,
+                  "message": "责任护士姓名不能超过 40 个字符"
+                }
+              },
+              {
+                "id": "field_supervisor_name",
+                "key": "supervisorName",
+                "type": "text",
+                "label": "上级护士",
+                "placeholder": "需要复核时填写",
+                "validation": {"maxLength": 40}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "section_vital_signs",
+      "key": "section_vital_signs",
+      "type": "section",
+      "label": "生命体征",
+      "description": "记录本护理时点的核心生命体征；无法测量时请选择相应状态，不强制填写数值"
+    },
+    {
+      "id": "layout_vital_signs",
+      "key": "layout_vital_signs",
+      "type": "layout",
+      "label": "生命体征布局",
+      "layout": {
+        "gap": 12,
+        "columns": [
+          {
+            "id": "column_temperature_consciousness",
+            "title": "体温与意识",
+            "span": 6,
+            "children": [
+              {
+                "id": "field_temperature_type",
+                "key": "temperatureType",
+                "type": "radio",
+                "label": "体温测量",
+                "defaultValue": "ear",
+                "required": true,
+                "optionSource": {"type": "static", "dictionaryCode": ""},
+                "options": [
+                  {"id": "option_temperature_ear", "label": "耳温", "value": "ear"},
+                  {"id": "option_temperature_axillary", "label": "腋温", "value": "axillary"},
+                  {"id": "option_temperature_oral", "label": "口温", "value": "oral"},
+                  {"id": "option_temperature_unmeasurable", "label": "不升/无法测量", "value": "unmeasurable"}
+                ]
+              },
+              {
+                "id": "field_temperature",
+                "key": "temperature",
+                "type": "number",
+                "label": "体温（℃）",
+                "description": "建议记录一位小数",
+                "validation": {"min": 25, "max": 45},
+                "visibility": {
+                  "enabled": true,
+                  "fieldKey": "temperatureType",
+                  "operator": "not-equals",
+                  "value": "unmeasurable"
+                }
+              },
+              {
+                "id": "field_consciousness",
+                "key": "consciousness",
+                "type": "select",
+                "label": "意识状态",
+                "placeholder": "请选择意识状态",
+                "optionSource": {"type": "static", "dictionaryCode": ""},
+                "options": [
+                  {"id": "option_consciousness_clear", "label": "清醒", "value": "clear"},
+                  {"id": "option_consciousness_drowsy", "label": "嗜睡", "value": "drowsy"},
+                  {"id": "option_consciousness_stupor", "label": "昏睡", "value": "stupor"},
+                  {"id": "option_consciousness_coma", "label": "昏迷", "value": "coma"},
+                  {"id": "option_consciousness_restless", "label": "烦躁", "value": "restless"},
+                  {"id": "option_consciousness_other", "label": "其他", "value": "other"}
+                ]
+              }
+            ]
+          },
+          {
+            "id": "column_circulation",
+            "title": "循环",
+            "span": 6,
+            "children": [
+              {
+                "id": "field_heart_rate",
+                "key": "heartRate",
+                "type": "number",
+                "label": "心率（次/分）",
+                "validation": {"min": 0, "max": 300}
+              },
+              {
+                "id": "field_blood_pressure_type",
+                "key": "bloodPressureType",
+                "type": "radio",
+                "label": "血压方式",
+                "defaultValue": "noninvasive",
+                "optionSource": {"type": "static", "dictionaryCode": ""},
+                "options": [
+                  {"id": "option_bp_noninvasive", "label": "无创", "value": "noninvasive"},
+                  {"id": "option_bp_invasive", "label": "有创", "value": "invasive"}
+                ]
+              },
+              {
+                "id": "field_blood_pressure_status",
+                "key": "bloodPressureStatus",
+                "type": "radio",
+                "label": "血压状态",
+                "defaultValue": "measured",
+                "required": true,
+                "optionSource": {"type": "static", "dictionaryCode": ""},
+                "options": [
+                  {"id": "option_bp_measured", "label": "已测出", "value": "measured"},
+                  {"id": "option_bp_unmeasurable", "label": "测不出", "value": "unmeasurable"}
+                ]
+              },
+              {
+                "id": "field_systolic_pressure",
+                "key": "systolicPressure",
+                "type": "number",
+                "label": "收缩压（mmHg）",
+                "validation": {"min": 0, "max": 300},
+                "visibility": {
+                  "enabled": true,
+                  "fieldKey": "bloodPressureStatus",
+                  "operator": "equals",
+                  "value": "measured"
+                }
+              },
+              {
+                "id": "field_diastolic_pressure",
+                "key": "diastolicPressure",
+                "type": "number",
+                "label": "舒张压（mmHg）",
+                "validation": {"min": 0, "max": 200},
+                "visibility": {
+                  "enabled": true,
+                  "fieldKey": "bloodPressureStatus",
+                  "operator": "equals",
+                  "value": "measured"
+                }
+              }
+            ]
+          },
+          {
+            "id": "column_respiration",
+            "title": "呼吸",
+            "span": 6,
+            "children": [
+              {
+                "id": "field_respiration_mode",
+                "key": "respirationMode",
+                "type": "radio",
+                "label": "呼吸方式",
+                "defaultValue": "spontaneous",
+                "required": true,
+                "optionSource": {"type": "static", "dictionaryCode": ""},
+                "options": [
+                  {"id": "option_respiration_spontaneous", "label": "自主呼吸", "value": "spontaneous"},
+                  {"id": "option_respiration_assisted", "label": "辅助/机械通气", "value": "assisted"}
+                ]
+              },
+              {
+                "id": "field_respiration_rate",
+                "key": "respirationRate",
+                "type": "number",
+                "label": "呼吸（次/分）",
+                "validation": {"min": 0, "max": 100}
+              },
+              {
+                "id": "field_oxygen_saturation_status",
+                "key": "oxygenSaturationStatus",
+                "type": "radio",
+                "label": "血氧状态",
+                "defaultValue": "measured",
+                "required": true,
+                "optionSource": {"type": "static", "dictionaryCode": ""},
+                "options": [
+                  {"id": "option_spo2_measured", "label": "已测出", "value": "measured"},
+                  {"id": "option_spo2_unmeasurable", "label": "测不出", "value": "unmeasurable"}
+                ]
+              },
+              {
+                "id": "field_oxygen_saturation",
+                "key": "oxygenSaturation",
+                "type": "number",
+                "label": "血氧饱和度（%）",
+                "validation": {"min": 0, "max": 100},
+                "visibility": {
+                  "enabled": true,
+                  "fieldKey": "oxygenSaturationStatus",
+                  "operator": "equals",
+                  "value": "measured"
+                }
+              }
+            ]
+          },
+          {
+            "id": "column_metabolism_pain",
+            "title": "代谢与疼痛",
+            "span": 6,
+            "children": [
+              {
+                "id": "field_blood_glucose",
+                "key": "bloodGlucose",
+                "type": "number",
+                "label": "血糖（mmol/L）",
+                "validation": {"min": 0, "max": 50}
+              },
+              {
+                "id": "field_blood_ketone",
+                "key": "bloodKetone",
+                "type": "number",
+                "label": "血酮（mmol/L）",
+                "validation": {"min": 0, "max": 20}
+              },
+              {
+                "id": "field_weight",
+                "key": "weight",
+                "type": "number",
+                "label": "体重（kg）",
+                "validation": {"min": 0, "max": 500}
+              },
+              {
+                "id": "field_pain_score",
+                "key": "painScore",
+                "type": "number",
+                "label": "疼痛评分（0-10）",
+                "validation": {"min": 0, "max": 10}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "section_neurological",
+      "key": "section_neurological",
+      "type": "section",
+      "label": "意识、瞳孔与复苏",
+      "description": "保留旧版左右瞳孔、对光反应和心肺复苏结果记录"
+    },
+    {
+      "id": "layout_resuscitation",
+      "key": "layout_resuscitation",
+      "type": "layout",
+      "label": "心肺复苏布局",
+      "layout": {
+        "gap": 12,
+        "columns": [
+          {
+            "id": "column_resuscitation_status",
+            "title": "复苏状态",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_cpr_status",
+                "key": "cprStatus",
+                "type": "radio",
+                "label": "本时点是否实施心肺复苏",
+                "defaultValue": "no",
+                "required": true,
+                "optionSource": {"type": "static", "dictionaryCode": ""},
+                "options": [
+                  {"id": "option_cpr_no", "label": "否", "value": "no"},
+                  {"id": "option_cpr_yes", "label": "是", "value": "yes"}
+                ]
+              }
+            ]
+          },
+          {
+            "id": "column_resuscitation_result",
+            "title": "复苏结果",
+            "span": 16,
+            "children": [
+              {
+                "id": "field_cpr_result",
+                "key": "cprResult",
+                "type": "textarea",
+                "label": "心肺复苏经过与结果",
+                "placeholder": "记录开始时间、主要措施、恢复自主循环情况及后续处置",
+                "required": true,
+                "validation": {"maxLength": 1000},
+                "visibility": {
+                  "enabled": true,
+                  "fieldKey": "cprStatus",
+                  "operator": "equals",
+                  "value": "yes"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "layout_pupil_assessment",
+      "key": "layout_pupil_assessment",
+      "type": "layout",
+      "label": "瞳孔评估布局",
+      "layout": {
+        "gap": 12,
+        "columns": [
+          {
+            "id": "column_left_pupil",
+            "title": "左瞳孔",
+            "span": 12,
+            "children": [
+              {
+                "id": "field_left_pupil_diameter",
+                "key": "leftPupilDiameter",
+                "type": "number",
+                "label": "左瞳孔直径（mm）",
+                "validation": {"min": 0, "max": 10}
+              },
+              {
+                "id": "field_left_pupil_reaction",
+                "key": "leftPupilReaction",
+                "type": "radio",
+                "label": "左侧对光反应",
+                "optionSource": {"type": "static", "dictionaryCode": ""},
+                "options": [
+                  {"id": "option_left_reaction_sensitive", "label": "灵敏", "value": "sensitive"},
+                  {"id": "option_left_reaction_slow", "label": "迟钝", "value": "slow"},
+                  {"id": "option_left_reaction_none", "label": "消失", "value": "none"},
+                  {"id": "option_left_reaction_other", "label": "其他", "value": "other"}
+                ]
+              },
+              {
+                "id": "field_left_pupil_other",
+                "key": "leftPupilOther",
+                "type": "text",
+                "label": "左瞳孔其他说明",
+                "placeholder": "请输入其他表现",
+                "validation": {"maxLength": 100},
+                "visibility": {
+                  "enabled": true,
+                  "fieldKey": "leftPupilReaction",
+                  "operator": "equals",
+                  "value": "other"
+                }
+              }
+            ]
+          },
+          {
+            "id": "column_right_pupil",
+            "title": "右瞳孔",
+            "span": 12,
+            "children": [
+              {
+                "id": "field_right_pupil_diameter",
+                "key": "rightPupilDiameter",
+                "type": "number",
+                "label": "右瞳孔直径（mm）",
+                "validation": {"min": 0, "max": 10}
+              },
+              {
+                "id": "field_right_pupil_reaction",
+                "key": "rightPupilReaction",
+                "type": "radio",
+                "label": "右侧对光反应",
+                "optionSource": {"type": "static", "dictionaryCode": ""},
+                "options": [
+                  {"id": "option_right_reaction_sensitive", "label": "灵敏", "value": "sensitive"},
+                  {"id": "option_right_reaction_slow", "label": "迟钝", "value": "slow"},
+                  {"id": "option_right_reaction_none", "label": "消失", "value": "none"},
+                  {"id": "option_right_reaction_other", "label": "其他", "value": "other"}
+                ]
+              },
+              {
+                "id": "field_right_pupil_other",
+                "key": "rightPupilOther",
+                "type": "text",
+                "label": "右瞳孔其他说明",
+                "placeholder": "请输入其他表现",
+                "validation": {"maxLength": 100},
+                "visibility": {
+                  "enabled": true,
+                  "fieldKey": "rightPupilReaction",
+                  "operator": "equals",
+                  "value": "other"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "section_respiratory_support",
+      "key": "section_respiratory_support",
+      "type": "section",
+      "label": "呼吸支持与通路",
+      "description": "记录吸氧方式、氧流量、氧浓度及本时点已实施的支持措施"
+    },
+    {
+      "id": "layout_respiratory_support",
+      "key": "layout_respiratory_support",
+      "type": "layout",
+      "label": "呼吸支持布局",
+      "layout": {
+        "gap": 12,
+        "columns": [
+          {
+            "id": "column_oxygen_method",
+            "title": "给氧方式",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_oxygen_method",
+                "key": "oxygenMethod",
+                "type": "select",
+                "label": "吸氧/通气方式",
+                "defaultValue": "none",
+                "required": true,
+                "optionSource": {"type": "static", "dictionaryCode": ""},
+                "options": [
+                  {"id": "option_oxygen_none", "label": "未吸氧", "value": "none"},
+                  {"id": "option_oxygen_nasal", "label": "鼻导管", "value": "nasal"},
+                  {"id": "option_oxygen_mask", "label": "面罩", "value": "mask"},
+                  {"id": "option_oxygen_high_flow", "label": "高流量氧疗", "value": "high_flow"},
+                  {"id": "option_oxygen_noninvasive", "label": "无创通气", "value": "noninvasive"},
+                  {"id": "option_oxygen_invasive", "label": "有创通气", "value": "invasive"},
+                  {"id": "option_oxygen_tracheostomy", "label": "气管切开给氧", "value": "tracheostomy"}
+                ]
+              },
+              {
+                "id": "field_oxygen_flow",
+                "key": "oxygenFlow",
+                "type": "number",
+                "label": "氧流量（L/min）",
+                "validation": {"min": 0, "max": 100},
+                "visibility": {
+                  "enabled": true,
+                  "fieldKey": "oxygenMethod",
+                  "operator": "not-equals",
+                  "value": "none"
+                }
+              },
+              {
+                "id": "field_oxygen_concentration",
+                "key": "oxygenConcentration",
+                "type": "number",
+                "label": "氧浓度/FiO2（%）",
+                "validation": {"min": 21, "max": 100},
+                "visibility": {
+                  "enabled": true,
+                  "fieldKey": "oxygenMethod",
+                  "operator": "not-equals",
+                  "value": "none"
+                }
+              }
+            ]
+          },
+          {
+            "id": "column_airway_actions",
+            "title": "支持措施",
+            "span": 16,
+            "children": [
+              {
+                "id": "field_support_actions",
+                "key": "supportActions",
+                "type": "checkbox",
+                "label": "已实施措施",
+                "defaultValue": [],
+                "optionSource": {"type": "static", "dictionaryCode": ""},
+                "options": [
+                  {"id": "option_support_monitor", "label": "心电监护", "value": "monitor"},
+                  {"id": "option_support_airway", "label": "开放气道", "value": "airway"},
+                  {"id": "option_support_suction", "label": "吸痰", "value": "suction"},
+                  {"id": "option_support_nebulization", "label": "雾化吸入", "value": "nebulization"},
+                  {"id": "option_support_venous_access", "label": "建立静脉通路", "value": "venous_access"},
+                  {"id": "option_support_blood_sample", "label": "采集血标本", "value": "blood_sample"},
+                  {"id": "option_support_ecg", "label": "心电图检查", "value": "ecg"},
+                  {"id": "option_support_transport", "label": "护送检查", "value": "transport"}
+                ]
+              },
+              {
+                "id": "field_support_remark",
+                "key": "supportRemark",
+                "type": "textarea",
+                "label": "参数与措施补充",
+                "placeholder": "可记录呼吸机模式、管路规格、雾化药物、检查去向等",
+                "validation": {"maxLength": 1000}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "section_intake_output",
+      "key": "section_intake_output",
+      "type": "section",
+      "label": "出入量与微泵余量",
+      "description": "当前动态表单尚无可重复明细组，本模板记录本时段类别、合计与备注"
+    },
+    {
+      "id": "layout_intake_output",
+      "key": "layout_intake_output",
+      "type": "layout",
+      "label": "出入量布局",
+      "layout": {
+        "gap": 12,
+        "columns": [
+          {
+            "id": "column_intake_summary",
+            "title": "入量",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_intake_categories",
+                "key": "intakeCategories",
+                "type": "checkbox",
+                "label": "入量类别",
+                "defaultValue": [],
+                "optionSource": {"type": "static", "dictionaryCode": ""},
+                "options": [
+                  {"id": "option_intake_infusion", "label": "静脉输液", "value": "infusion"},
+                  {"id": "option_intake_oral", "label": "饮水/口服", "value": "oral"},
+                  {"id": "option_intake_blood", "label": "血液制品", "value": "blood"},
+                  {"id": "option_intake_enteral", "label": "肠内营养", "value": "enteral"},
+                  {"id": "option_intake_other", "label": "其他", "value": "other"}
+                ]
+              },
+              {
+                "id": "field_intake_total",
+                "key": "intakeTotal",
+                "type": "number",
+                "label": "本时段入量合计（mL）",
+                "validation": {"min": 0, "max": 100000}
+              }
+            ]
+          },
+          {
+            "id": "column_output_summary",
+            "title": "出量",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_output_categories",
+                "key": "outputCategories",
+                "type": "checkbox",
+                "label": "出量类别",
+                "defaultValue": [],
+                "optionSource": {"type": "static", "dictionaryCode": ""},
+                "options": [
+                  {"id": "option_output_urine", "label": "尿量", "value": "urine"},
+                  {"id": "option_output_vomit", "label": "呕吐物", "value": "vomit"},
+                  {"id": "option_output_drainage", "label": "引流液", "value": "drainage"},
+                  {"id": "option_output_stool", "label": "大便", "value": "stool"},
+                  {"id": "option_output_gastric", "label": "胃液", "value": "gastric"},
+                  {"id": "option_output_other", "label": "其他", "value": "other"}
+                ]
+              },
+              {
+                "id": "field_output_total",
+                "key": "outputTotal",
+                "type": "number",
+                "label": "本时段出量合计（mL）",
+                "validation": {"min": 0, "max": 100000}
+              }
+            ]
+          },
+          {
+            "id": "column_balance_summary",
+            "title": "余量与平衡",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_pump_remaining",
+                "key": "pumpRemaining",
+                "type": "number",
+                "label": "微泵余量（mL）",
+                "validation": {"min": 0, "max": 99999}
+              },
+              {
+                "id": "field_fluid_balance",
+                "key": "fluidBalance",
+                "type": "number",
+                "label": "液体平衡（mL）",
+                "description": "正数表示入量大于出量，负数表示出量大于入量",
+                "validation": {"min": -100000, "max": 100000}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "field_intake_output_remark",
+      "key": "intakeOutputRemark",
+      "type": "textarea",
+      "label": "出入量与微泵备注",
+      "placeholder": "记录液体/药物名称、引流部位、尿色、异常出量及微泵药物等明细",
+      "validation": {"maxLength": 1000},
+      "span": 24
+    },
+    {
+      "id": "section_nursing_actions",
+      "key": "section_nursing_actions",
+      "type": "section",
+      "label": "护理观察、措施与效果",
+      "description": "先选择已实施的护理与宣教，再用连续文本记录病情变化、措施和效果"
+    },
+    {
+      "id": "field_basic_care",
+      "key": "basicCare",
+      "type": "checkbox",
+      "label": "基础护理",
+      "defaultValue": [],
+      "optionSource": {"type": "static", "dictionaryCode": ""},
+      "options": [
+        {"id": "option_care_clean", "label": "清洁护理", "value": "clean"},
+        {"id": "option_care_oral", "label": "口腔护理", "value": "oral"},
+        {"id": "option_care_turn", "label": "翻身/拍背", "value": "turn"},
+        {"id": "option_care_skin", "label": "皮肤护理", "value": "skin"},
+        {"id": "option_care_safety", "label": "安全护理", "value": "safety"},
+        {"id": "option_care_tube", "label": "管路护理", "value": "tube"},
+        {"id": "option_care_warm", "label": "保暖", "value": "warm"},
+        {"id": "option_care_cooling", "label": "降温", "value": "cooling"}
+      ],
+      "span": 24
+    },
+    {
+      "id": "field_health_education",
+      "key": "healthEducation",
+      "type": "checkbox",
+      "label": "健康教育",
+      "defaultValue": [],
+      "optionSource": {"type": "static", "dictionaryCode": ""},
+      "options": [
+        {"id": "option_education_medication", "label": "用药指导", "value": "medication"},
+        {"id": "option_education_diet", "label": "饮食指导", "value": "diet"},
+        {"id": "option_education_activity", "label": "活动/休息", "value": "activity"},
+        {"id": "option_education_fall", "label": "防跌倒/坠床", "value": "fall"},
+        {"id": "option_education_tube", "label": "管路注意事项", "value": "tube"},
+        {"id": "option_education_exam", "label": "检查配合", "value": "exam"},
+        {"id": "option_education_breath", "label": "呼吸训练", "value": "breath"},
+        {"id": "option_education_complication", "label": "并发症预防", "value": "complication"},
+        {"id": "option_education_fever", "label": "高热护理", "value": "fever"}
+      ],
+      "span": 24
+    },
+    {
+      "id": "field_complication_prevention",
+      "key": "complicationPrevention",
+      "type": "checkbox",
+      "label": "并发症预防内容",
+      "defaultValue": [],
+      "optionSource": {"type": "static", "dictionaryCode": ""},
+      "options": [
+        {"id": "option_complication_pressure", "label": "压力性损伤", "value": "pressure"},
+        {"id": "option_complication_aspiration", "label": "误吸", "value": "aspiration"},
+        {"id": "option_complication_thrombosis", "label": "静脉血栓", "value": "thrombosis"},
+        {"id": "option_complication_infection", "label": "感染", "value": "infection"},
+        {"id": "option_complication_fall", "label": "跌倒/坠床", "value": "fall"}
+      ],
+      "visibility": {
+        "enabled": true,
+        "fieldKey": "healthEducation",
+        "operator": "contains",
+        "value": "complication"
+      },
+      "span": 24
+    },
+    {
+      "id": "field_high_fever_care",
+      "key": "highFeverCare",
+      "type": "checkbox",
+      "label": "高热护理内容",
+      "defaultValue": [],
+      "optionSource": {"type": "static", "dictionaryCode": ""},
+      "options": [
+        {"id": "option_fever_monitor", "label": "动态监测体温", "value": "monitor"},
+        {"id": "option_fever_physical", "label": "物理降温", "value": "physical"},
+        {"id": "option_fever_hydration", "label": "补充水分", "value": "hydration"},
+        {"id": "option_fever_skin", "label": "皮肤/衣被护理", "value": "skin"},
+        {"id": "option_fever_observe", "label": "观察寒战与抽搐", "value": "observe"}
+      ],
+      "visibility": {
+        "enabled": true,
+        "fieldKey": "healthEducation",
+        "operator": "contains",
+        "value": "fever"
+      },
+      "span": 24
+    },
+    {
+      "id": "field_education_evaluation",
+      "key": "educationEvaluation",
+      "type": "radio",
+      "label": "宣教效果评价",
+      "optionSource": {"type": "static", "dictionaryCode": ""},
+      "options": [
+        {"id": "option_education_understood", "label": "已理解并能复述", "value": "understood"},
+        {"id": "option_education_partial", "label": "部分理解，需继续指导", "value": "partial"},
+        {"id": "option_education_not_understood", "label": "未理解", "value": "not_understood"},
+        {"id": "option_education_unable", "label": "患者当前无法接受宣教", "value": "unable"}
+      ],
+      "span": 24
+    },
+    {
+      "id": "field_condition_observation",
+      "key": "conditionObservation",
+      "type": "textarea",
+      "label": "病情观察",
+      "placeholder": "按时间顺序记录患者主诉、症状体征变化、意识循环呼吸情况及重要检查结果",
+      "required": true,
+      "validation": {
+        "minLength": 10,
+        "maxLength": 2000,
+        "message": "病情观察需填写 10-2000 个字符"
+      },
+      "span": 24
+    },
+    {
+      "id": "field_nursing_measures",
+      "key": "nursingMeasures",
+      "type": "textarea",
+      "label": "护理措施",
+      "placeholder": "记录已实施的监测、给氧、用药配合、管路、体位、安全、生活护理和沟通措施",
+      "required": true,
+      "validation": {
+        "minLength": 5,
+        "maxLength": 2000,
+        "message": "护理措施需填写 5-2000 个字符"
+      },
+      "span": 24
+    },
+    {
+      "id": "field_effect_evaluation",
+      "key": "effectEvaluation",
+      "type": "textarea",
+      "label": "效果评价",
+      "placeholder": "记录干预后症状、生命体征、疼痛或风险状态的变化，以及下一步观察重点",
+      "required": true,
+      "validation": {
+        "minLength": 5,
+        "maxLength": 1000,
+        "message": "效果评价需填写 5-1000 个字符"
+      },
+      "span": 24
+    },
+    {
+      "id": "field_has_abnormal_change",
+      "key": "hasAbnormalChange",
+      "type": "switch",
+      "label": "存在需重点交接的异常变化",
+      "description": "开启后必须填写异常变化与处置",
+      "defaultValue": false,
+      "span": 12
+    },
+    {
+      "id": "field_abnormal_change",
+      "key": "abnormalChange",
+      "type": "textarea",
+      "label": "异常变化与处置",
+      "placeholder": "记录异常发生时间、表现、通知对象、医嘱执行、处置结果与待跟进事项",
+      "required": true,
+      "validation": {"minLength": 10, "maxLength": 1500},
+      "visibility": {
+        "enabled": true,
+        "fieldKey": "hasAbnormalChange",
+        "operator": "equals",
+        "value": "true"
+      },
+      "span": 24
+    },
+    {
+      "id": "field_record_attachments",
+      "key": "recordAttachments",
+      "type": "image",
+      "label": "护理记录附件",
+      "description": "仅上传与本次护理记录直接相关且符合院内隐私规范的图片",
+      "defaultValue": [],
+      "image": {
+        "maxCount": 4,
+        "maxSizeMb": 5,
+        "accept": "image/jpeg,image/png,image/webp",
+        "fit": "contain"
+      },
+      "span": 24
+    },
+    {
+      "id": "section_record_confirmation",
+      "key": "section_record_confirmation",
+      "type": "section",
+      "label": "记录确认",
+      "description": "提交前确认时间、患者、记录内容和签名均准确完整"
+    },
+    {
+      "id": "field_record_quality",
+      "key": "recordQuality",
+      "type": "radio",
+      "label": "记录完整性",
+      "required": true,
+      "optionSource": {"type": "static", "dictionaryCode": ""},
+      "options": [
+        {"id": "option_quality_complete", "label": "完整，可提交", "value": "complete"},
+        {"id": "option_quality_follow_up", "label": "需补充后提交", "value": "follow_up"}
+      ],
+      "span": 12
+    },
+    {
+      "id": "field_final_confirmation",
+      "key": "finalConfirmation",
+      "type": "checkbox",
+      "label": "提交确认",
+      "defaultValue": [],
+      "required": true,
+      "optionSource": {"type": "static", "dictionaryCode": ""},
+      "options": [
+        {
+          "id": "option_final_confirmation",
+          "label": "我已核对患者、记录时间、生命体征、护理措施、效果评价和护士签名",
+          "value": "confirmed"
+        }
+      ],
+      "span": 24
+    }
+  ],
+  "settings": {
+    "columns": 2,
+    "labelPosition": "top",
+    "labelWidth": 120,
+    "size": "default",
+    "submitText": "保存护理记录",
+    "resetText": "重新填写",
+    "showReset": true,
+    "permissionModule": "NURSING_CONDITION_RECORD"
+  }
+}

@@ -13,6 +13,16 @@ export type DocumentCenterRole = {
   status: string;
 };
 
+export type DocumentCenterDepartment = {
+  departmentId: number;
+  projectId: number;
+  parentId: number;
+  departmentName: string;
+  departmentCode: string;
+  orderNum: number;
+  status: string;
+};
+
 export type PatientVitalSign = Record<string, unknown> & {
   recordedAt?: string;
   temperature?: string;
@@ -76,6 +86,7 @@ export type PaperSize = 'A3' | 'A4' | 'LABEL';
 export type PaperOrientation = 'PORTRAIT' | 'LANDSCAPE';
 export type TemplateStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 export type DocumentStatus = 'DRAFT' | 'FINAL' | 'VOID' | 'RENDERING' | 'READY' | 'ARCHIVED';
+export type DocumentTemplateProtectedField = Record<string, unknown>;
 
 export type DocumentTemplate = {
   id: number;
@@ -83,6 +94,12 @@ export type DocumentTemplate = {
   code: string;
   name: string;
   description: string;
+  templateType: string;
+  departmentId: number;
+  departmentName: string;
+  sortOrder: number;
+  enabled: boolean;
+  protectedFields: DocumentTemplateProtectedField[];
   version: number;
   status: TemplateStatus;
   paperSize: PaperSize;
@@ -97,7 +114,15 @@ export type DocumentTemplate = {
   updatedBy: string;
 };
 
-type DocumentTemplatePayload = Omit<DocumentTemplate, 'margins' | 'permissions'> & {
+type DocumentTemplatePayload = Omit<DocumentTemplate,
+  'departmentId' | 'departmentName' | 'enabled' | 'margins' | 'permissions' | 'protectedFields' | 'sortOrder' | 'templateType'
+> & {
+  templateType?: string | null;
+  departmentId?: number | null;
+  departmentName?: string | null;
+  sortOrder?: number | null;
+  enabled?: boolean | null;
+  protectedFields?: DocumentTemplateProtectedField[] | null;
   margins?: Partial<DocumentTemplate['margins']> | null;
   permissions?: DocumentTemplatePermission[] | null;
 };
@@ -202,6 +227,23 @@ export async function listProjectRoles(context: DocumentCenterContext) {
   })).filter(role => Number.isInteger(role.roleId) && role.roleId > 0);
 }
 
+export async function listProjectDepartments(context: DocumentCenterContext) {
+  const projectId = context.projectId.trim();
+  if (!projectId) throw new DocumentCenterApiError(400, 'PROJECT_REQUIRED', '缺少项目上下文，无法加载科室列表。');
+  const params = new URLSearchParams({project_id: projectId});
+  const base = context.apiBaseUrl.replace(/\/$/, '');
+  const result = await requestUrl<unknown>(context, `${base}/v1/admin/departments?${params}`, {}, '科室列表');
+  return recordsFrom<Record<string, unknown>>(result).map(department => ({
+    departmentId: Number(department.department_id ?? department.departmentId ?? department.dept_id ?? department.deptId ?? department.id ?? 0),
+    projectId: Number(department.project_id ?? department.projectId ?? projectId),
+    parentId: Number(department.parent_id ?? department.parentId ?? 0),
+    departmentName: String(department.department_name ?? department.departmentName ?? department.dept_name ?? department.deptName ?? department.name ?? ''),
+    departmentCode: String(department.department_code ?? department.departmentCode ?? department.dept_code ?? department.deptCode ?? department.code ?? ''),
+    orderNum: Number(department.order_num ?? department.orderNum ?? department.sort_order ?? department.sortOrder ?? 0),
+    status: String(department.status ?? '')
+  })).filter(department => Number.isInteger(department.departmentId) && department.departmentId > 0);
+}
+
 function patientSequence(value: string | number) {
   const sequence = String(value).trim();
   if (!/^\d+$/.test(sequence) || /^0+$/.test(sequence)) {
@@ -268,11 +310,24 @@ export async function getKnowledgeBaseNodes(context: DocumentCenterContext, know
   );
 }
 
-export function listTemplates(context: DocumentCenterContext, query: {keyword?: string; status?: TemplateStatus} = {}) {
+export function listTemplates(context: DocumentCenterContext, query: {
+  keyword?: string;
+  templateType?: string;
+  departmentId?: number;
+  enabled?: boolean;
+  status?: TemplateStatus;
+  pageNum?: number;
+  pageSize?: number;
+} = {}) {
   const params = new URLSearchParams();
   if (query.keyword?.trim()) params.set('keyword', query.keyword.trim());
+  if (query.templateType?.trim()) params.set('templateType', query.templateType.trim());
+  if (query.departmentId && query.departmentId > 0) params.set('departmentId', String(query.departmentId));
+  if (query.enabled !== undefined) params.set('enabled', String(query.enabled));
   if (query.status) params.set('status', query.status);
-  return request<DocumentTemplatePayload[] | DocumentPage<DocumentTemplatePayload>>(context, `/templates${params.size ? `?${params}` : ''}`).then(result => {
+  params.set('pageNum', String(query.pageNum || 1));
+  params.set('pageSize', String(query.pageSize || 20));
+  return request<DocumentTemplatePayload[] | DocumentPage<DocumentTemplatePayload>>(context, `/templates?${params}`).then(result => {
     if (Array.isArray(result)) {
       const rows = result.map(normalizeTemplate);
       return {rows, total: rows.length, pageNum: 1, pageSize: rows.length};
@@ -360,6 +415,12 @@ export function saveTemplate(context: DocumentCenterContext, input: Partial<Docu
     code: input.code,
     name: input.name,
     description: input.description || '',
+    templateType: input.templateType || '',
+    departmentId: input.departmentId || 0,
+    departmentName: input.departmentName || '',
+    sortOrder: Number.isFinite(input.sortOrder) ? Number(input.sortOrder) : 0,
+    enabled: input.enabled ?? true,
+    protectedFields: Array.isArray(input.protectedFields) ? input.protectedFields : [],
     paperSize: input.paperSize,
     orientation: input.orientation,
     margins: input.margins || {},
@@ -382,6 +443,12 @@ export function updateTemplatePermissions(context: DocumentCenterContext, id: nu
 function normalizeTemplate(template: DocumentTemplatePayload): DocumentTemplate {
   return {
     ...template,
+    templateType: template.templateType || '',
+    departmentId: Number(template.departmentId || 0),
+    departmentName: template.departmentName || '',
+    sortOrder: Number(template.sortOrder || 0),
+    enabled: typeof template.enabled === 'boolean' ? template.enabled : true,
+    protectedFields: Array.isArray(template.protectedFields) ? template.protectedFields : [],
     margins: {
       top: template.margins?.top ?? 16,
       right: template.margins?.right ?? 16,

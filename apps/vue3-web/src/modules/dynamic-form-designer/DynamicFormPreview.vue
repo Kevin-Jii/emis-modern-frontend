@@ -18,6 +18,12 @@ const props = defineProps<{
   apiBaseUrl: string;
   accessToken?: string;
   interactive?: boolean;
+  initialValues?: DynamicFormValues;
+}>();
+
+const emit = defineEmits<{
+  submit: [values: DynamicFormValues];
+  reset: [values: DynamicFormValues];
 }>();
 
 const values = reactive<DynamicFormValues>({});
@@ -40,7 +46,7 @@ const dictionaryCodes = computed(() => [...new Set(
 )]);
 
 watch(
-  () => [props.form.id, props.form.fields, props.form.draftVersion],
+  () => [props.form.id, props.form.fields, props.form.draftVersion, props.initialValues],
   reset,
   {deep: true, immediate: true}
 );
@@ -89,12 +95,19 @@ function reset() {
   for (const key of Object.keys(values)) delete values[key];
   for (const key of Object.keys(errors)) delete errors[key];
   for (const field of flattenFormFields(props.form.fields)) {
-    if (!structuralTypes.has(field.type)) values[field.key] = cloneDefault(field.defaultValue);
+    if (structuralTypes.has(field.type)) continue;
+    const hasInitialValue = Object.prototype.hasOwnProperty.call(props.initialValues || {}, field.key);
+    values[field.key] = cloneDefault(hasInitialValue ? props.initialValues![field.key]! : field.defaultValue);
   }
+  emit('reset', cloneValues());
 }
 
 function cloneDefault(value: DynamicFormValue): DynamicFormValue {
   return Array.isArray(value) ? [...value] : value;
+}
+
+function cloneValues(): DynamicFormValues {
+  return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, cloneDefault(value)]));
 }
 
 function isVisible(field: DynamicFormField) {
@@ -166,6 +179,7 @@ function submit() {
     return;
   }
   ElMessage.success('表单校验通过');
+  emit('submit', cloneValues());
 }
 </script>
 

@@ -119,11 +119,13 @@ export type DoctorOrderEntryOptions = {
 
 export type DoctorOrderEntryItem = Record<string, unknown> & {
   itemCode?: string;
+  itemName?: string;
   name?: string;
   kind?: 'MEDICATION' | 'SERVICE' | 'TEXT';
   systemCode?: string;
   systemName?: string;
   spec?: string;
+  specification?: string;
   dosageForm?: string;
   dosageUnit?: string;
   quantityUnit?: string;
@@ -131,12 +133,19 @@ export type DoctorOrderEntryItem = Record<string, unknown> & {
   conversionRatio?: number;
   routeCode?: string;
   routeName?: string;
+  defaultRouteCode?: string;
+  defaultRouteName?: string;
   frequencyCode?: string;
   frequencyName?: string;
+  defaultFrequencyCode?: string;
+  defaultFrequencyName?: string;
   pickupFrequencyCode?: string;
   pickupFrequencyName?: string;
   price?: number;
   stock?: number;
+  inventoryQuantity?: number;
+  skinTestRequired?: boolean;
+  warningFlag?: number;
   warning?: boolean;
 };
 
@@ -241,6 +250,10 @@ export function createDoctorOrder(context: DoctorWorkstationApiContext, input: D
 
 export function getDoctorOrderEntryOptions(context: DoctorWorkstationApiContext) {
   return request<DoctorOrderEntryOptions>(context, `/order-entry/options?${queryString('DOCTOR_ORDER', {})}`);
+}
+
+export function getDoctorOrderEntryPatient(context: DoctorWorkstationApiContext, emgSeq: number) {
+  return request<DoctorPatient>(context, `/order-entry/patient?${queryString('DOCTOR_ORDER', {emgSeq})}`);
 }
 
 export function listDoctorOrderEntryItems(

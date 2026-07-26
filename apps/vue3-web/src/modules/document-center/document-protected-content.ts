@@ -21,7 +21,28 @@ export type ProtectTemplatePresetOptions = {
   templateId?: string | number;
 };
 
+export type DocumentTemplateTokenValues = Readonly<Record<string, null | number | string | undefined>>;
+
+export type ComposeDocumentTemplateBodyOptions = ProtectTemplatePresetOptions;
+
 const PROTECTION_VERSION = '1';
+const COMPOSITION_VERSION = '1';
+const TEMPLATE_TOKEN = /\{\{\s*([\w.]+)\s*\}\}/gi;
+const EDITABLE_SELECTOR = [
+  '[data-document-content-slot="true"]',
+  '[data-document-editable="true"]',
+  '[data-document-protected-note]'
+].join(',');
+const LEGACY_IMPORT_SELECTOR = [
+  'figure[data-periodontal-chart]',
+  'section[data-score-kind]',
+  'section[data-score-record-id]',
+  'section.document-score-record',
+  'p[data-knowledge-base-id]'
+].join(',');
+const TABLE_STRUCTURE_TAGS = new Set(['COLGROUP', 'TBODY', 'TFOOT', 'THEAD', 'TR']);
+const CONTENT_HOST_TAGS = new Set(['DD', 'DT', 'LI', 'TD', 'TH']);
+const BLANK_EDITABLE_TAGS = new Set(['BLOCKQUOTE', 'DD', 'DIV', 'DT', 'LI', 'P', 'SECTION', 'TD', 'TH']);
 let generatedProtectedContentId = 0;
 
 function escapeHtmlAttribute(value: unknown) {
@@ -78,11 +99,46 @@ function protectedNoteHtml(protectedId: string, kind: DocumentProtectedSourceKin
   return `<p data-document-protected-note="true" data-document-note-for="${escapedId}" data-document-source-kind="${escapeHtmlAttribute(kind)}" class="document-protected-note"><span data-document-note-label="true" contenteditable="false" class="document-protected-note-label">备注：</span><span data-document-note-content="true"></span></p>`;
 }
 
+function normalizedTokenValues(values: DocumentTemplateTokenValues) {
+  return new Map(Object.entries(values).map(([key, value]) => [key.toLowerCase(), String(value ?? '')]));
+}
+
+function resolveTemplateTokens(source: string, values: Map<string, string>, contentHtml: string) {
+  return source.replace(TEMPLATE_TOKEN, (placeholder, token: string) => {
+    if (token.toLowerCase() === 'document.content') {
+      return `<div data-document-content-slot="true" data-document-editable="true" contenteditable="true">${contentHtml}</div>`;
+    }
+    return values.has(token.toLowerCase()) ? values.get(token.toLowerCase())! : placeholder;
+  });
+}
+
+function parsedBody(source: string) {
+  if (typeof DOMParser === 'undefined') return undefined;
+  return new DOMParser().parseFromString(source, 'text/html').body;
+}
+
+function composedTemplateRoot(body: HTMLElement, templateId: string) {
+  const existing = body.children.length === 1 && body.firstElementChild?.hasAttribute('data-document-composed-template')
+    ? body.firstElementChild as HTMLElement
+    : undefined;
+  const root = existing || body.ownerDocument.createElement('div');
+  if (!existing) {
+    root.append(...Array.from(body.childNodes));
+    body.append(root);
+  }
+  root.setAttribute('data-document-composed-template', 'true');
+  root.setAttribute('data-document-composition-version', COMPOSITION_VERSION);
+  root.classList.add('document-composed-template');
+  if (templateId) root.setAttribute('data-document-template-id', templateId);
+  return root;
+}
+
 export function createProtectedImportHtml(source: string, options: ProtectedImportHtmlOptions) {
   const content = source.trim();
   if (!content) return '';
   const kind = sourceKind(options.kind);
-  const protectedId = safeIdentifier(options.id, nextProtectedId(kind));
+  const requestedId = String(options.id ?? '').trim();
+  const protectedId = safeIdentifier(requestedId, requestedId ? 'protected-import' : nextProtectedId(kind));
   const block = `<section ${protectedBlockAttributes({...options, kind}, protectedId)}>${content}</section>`;
   return options.includeNote === false ? block : `${block}${protectedNoteHtml(protectedId, kind)}`;
 }
@@ -90,14 +146,24 @@ export function createProtectedImportHtml(source: string, options: ProtectedImpo
 function meaningfulElement(element: Element) {
   if (element.matches('[data-document-editable="true"], [data-document-protected-note]')) return false;
   if (element.textContent?.trim()) return true;
-  return Boolean(element.querySelector('figure, hr, img, ol, svg, table, ul'));
+  return element.matches('figure, hr, img, ol, svg, table, ul')
+    || Boolean(element.querySelector('figure, hr, img, ol, svg, table, ul'));
 }
 
-function protectElement(
-  element: Element,
+function blankEditableElement(element: Element) {
+  return BLANK_EDITABLE_TAGS.has(element.tagName) && !meaningfulElement(element);
+}
+
+function containsEditableRegion(element: Element) {
+  if (element.querySelector(EDITABLE_SELECTOR)) return true;
+  return Array.from(element.querySelectorAll('blockquote, dd, div, dt, li, p, section, td, th'))
+    .some(blankEditableElement);
+}
+
+function protectionWrapper(
+  ownerDocument: Document,
   options: {id: string; kind: DocumentProtectedSourceKind; label?: string; protection: 'import' | 'template'; sourceId?: string}
 ) {
-  const ownerDocument = element.ownerDocument;
   const wrapper = ownerDocument.createElement('section');
   wrapper.setAttribute('data-document-protected', options.protection);
   wrapper.setAttribute('data-document-protected-id', options.id);
@@ -107,9 +173,140 @@ function protectElement(
   wrapper.className = `document-protected-block is-${options.protection}`;
   if (options.sourceId) wrapper.setAttribute('data-document-source-id', options.sourceId);
   if (options.label) wrapper.setAttribute('data-document-protected-label', options.label);
+  return wrapper;
+}
+
+function protectElement(
+  element: Element,
+  options: {id: string; kind: DocumentProtectedSourceKind; label?: string; protection: 'import' | 'template'; sourceId?: string}
+) {
+  const wrapper = protectionWrapper(element.ownerDocument, options);
   element.replaceWith(wrapper);
   wrapper.append(element);
   return wrapper;
+}
+
+function protectElementContents(
+  element: Element,
+  options: {id: string; kind: DocumentProtectedSourceKind; protection: 'import' | 'template'; sourceId?: string}
+) {
+  const wrapper = protectionWrapper(element.ownerDocument, options);
+  wrapper.append(...Array.from(element.childNodes));
+  element.append(wrapper);
+  return wrapper;
+}
+
+function markEditable(element: Element) {
+  element.setAttribute('data-document-editable', 'true');
+  element.setAttribute('contenteditable', 'true');
+}
+
+function protectTemplateTree(container: Element, templateId: string, path = 'root') {
+  Array.from(container.childNodes).forEach((child, index) => {
+    const childPath = `${path}.${index}`;
+    if (child.nodeType === 3) {
+      if (!child.textContent?.trim()) return;
+      const paragraph = container.ownerDocument.createElement('p');
+      child.replaceWith(paragraph);
+      paragraph.append(child);
+      protectElement(paragraph, {
+        id: nextProtectedId('template', `${templateId}:${childPath}:${paragraph.outerHTML}`),
+        kind: 'template',
+        protection: 'template',
+        sourceId: templateId
+      });
+      return;
+    }
+    if (child.nodeType !== 1) return;
+    const element = child as Element;
+    if (element.hasAttribute('data-document-composed-template')) {
+      protectTemplateTree(element, templateId, childPath);
+      return;
+    }
+    if (element.hasAttribute('data-document-protected') || element.hasAttribute('data-document-protected-note')) return;
+    if (element.matches('[data-document-editable="true"], [data-document-content-slot="true"]')) {
+      markEditable(element);
+      return;
+    }
+
+    const hasEditableDescendant = containsEditableRegion(element);
+    if (TABLE_STRUCTURE_TAGS.has(element.tagName) || hasEditableDescendant) {
+      protectTemplateTree(element, templateId, childPath);
+      return;
+    }
+    if (blankEditableElement(element)) {
+      markEditable(element);
+      return;
+    }
+    if (CONTENT_HOST_TAGS.has(element.tagName)) {
+      protectElementContents(element, {
+        id: nextProtectedId('template', `${templateId}:${childPath}:${element.innerHTML}`),
+        kind: 'template',
+        protection: 'template',
+        sourceId: templateId
+      });
+      return;
+    }
+    if (!meaningfulElement(element)) return;
+    protectElement(element, {
+      id: nextProtectedId('template', `${templateId}:${childPath}:${element.outerHTML}`),
+      kind: 'template',
+      protection: 'template',
+      sourceId: templateId
+    });
+  });
+}
+
+function composeResolvedTemplateBodyHtml(source: string, options: ComposeDocumentTemplateBodyOptions = {}) {
+  const templateId = safeIdentifier(options.templateId, 'template');
+  const upgraded = protectLegacyImportedContentHtml(source);
+  const body = parsedBody(upgraded);
+  if (!body) {
+    return `<div data-document-composed-template="true" data-document-composition-version="${COMPOSITION_VERSION}" data-document-template-id="${escapeHtmlAttribute(templateId)}" class="document-composed-template">${upgraded}</div>`;
+  }
+  const root = composedTemplateRoot(body, templateId);
+  protectTemplateTree(root, templateId);
+  return root.outerHTML;
+}
+
+export function isComposedDocumentTemplateHtml(source: string) {
+  return /data-document-composed-template\s*=\s*["']true["']/i.test(source);
+}
+
+export function isLegacyWholePageDocumentHtml(source: string) {
+  if (!source.trim()) return false;
+  if (isComposedDocumentTemplateHtml(source)) return true;
+  const body = parsedBody(source);
+  if (!body) {
+    return /<(?:article|main)\b|data-template-fixed-field|data-document-protected\s*=\s*["']template["']/i.test(source);
+  }
+  if (body.querySelector('article, main, [data-template-fixed-field], [data-document-protected="template"]')) return true;
+  if (body.querySelector(EDITABLE_SELECTOR) && body.querySelector('h1, h2, table')) return true;
+  return body.children.length >= 4 && Boolean(body.querySelector('h1') && body.querySelector('hr') && body.querySelector('h2, h3'));
+}
+
+/** Resolves a template and clinical token values into one editable document body. */
+export function composeDocumentTemplateBodyHtml(
+  bodyHtml: string,
+  tokenValues: DocumentTemplateTokenValues,
+  options: ComposeDocumentTemplateBodyOptions = {}
+) {
+  const values = normalizedTokenValues(tokenValues);
+  const currentContent = values.get('document.content') || '';
+  if (isLegacyWholePageDocumentHtml(currentContent)) {
+    return composeResolvedTemplateBodyHtml(currentContent, options);
+  }
+  const protectedContent = protectLegacyImportedContentHtml(currentContent);
+  const resolved = resolveTemplateTokens(bodyHtml, values, protectedContent);
+  return composeResolvedTemplateBodyHtml(resolved, options);
+}
+
+/** Adds composed-template semantics to a saved full-page document without rebuilding its content. */
+export function upgradeLegacyWholePageDocumentHtml(
+  source: string,
+  options: ComposeDocumentTemplateBodyOptions = {}
+) {
+  return composeResolvedTemplateBodyHtml(source, options);
 }
 
 /** Locks non-empty template blocks while leaving blank or explicitly editable regions available for clinical input. */
@@ -137,9 +334,11 @@ export function protectTemplatePresetHtml(source: string, options: ProtectTempla
       });
       return;
     }
-    if (!(child instanceof Element) || child.hasAttribute('data-document-protected') || !meaningfulElement(child)) return;
-    protectElement(child, {
-      id: nextProtectedId('template', `${templateId}:${index}:${child.outerHTML}`),
+    if (child.nodeType !== 1) return;
+    const element = child as Element;
+    if (element.hasAttribute('data-document-protected') || !meaningfulElement(element)) return;
+    protectElement(element, {
+      id: nextProtectedId('template', `${templateId}:${index}:${element.outerHTML}`),
       kind: 'template',
       protection: 'template',
       sourceId: templateId
@@ -167,13 +366,7 @@ function legacySourceId(element: Element) {
 export function protectLegacyImportedContentHtml(source: string) {
   if (!source.trim() || typeof DOMParser === 'undefined') return source;
   const parsed = new DOMParser().parseFromString(source, 'text/html');
-  const candidates = new Set<Element>(parsed.body.querySelectorAll([
-    'figure[data-periodontal-chart]',
-    'section[data-score-kind]',
-    'section[data-score-record-id]',
-    'section.document-score-record',
-    'p[data-knowledge-base-id]'
-  ].join(',')));
+  const candidates = new Set<Element>(parsed.body.querySelectorAll(LEGACY_IMPORT_SELECTOR));
   parsed.body.querySelectorAll('img[data-image-kind="nrs-face"]').forEach(image => {
     candidates.add(image.closest('p') || image);
   });
@@ -190,7 +383,11 @@ export function protectLegacyImportedContentHtml(source: string) {
       sourceId
     });
     const next = wrapper.nextElementSibling;
-    if (next?.matches(`[data-document-protected-note][data-document-note-for="${CSS.escape(protectedId)}"]`)) return;
+    if (next?.hasAttribute('data-document-protected-note')) {
+      next.setAttribute('data-document-note-for', protectedId);
+      if (!next.hasAttribute('data-document-source-kind')) next.setAttribute('data-document-source-kind', kind);
+      return;
+    }
     wrapper.insertAdjacentHTML('afterend', protectedNoteHtml(protectedId, kind));
   });
   return parsed.body.innerHTML;

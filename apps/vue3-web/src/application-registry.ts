@@ -5,6 +5,7 @@ import {
   Collection,
   DataAnalysis,
   Document,
+  DocumentAdd,
   Files,
   FirstAidKit,
   Grid,
@@ -25,6 +26,7 @@ import {
 import {isPatientNursingSheetMenu} from './modules/menu-manage-nursing/nursing-sheet-navigation';
 
 const DoctorWorkstationPage = defineAsyncComponent(() => import('../../doctor-remote/src/DoctorWorkstationPage.vue'));
+const DoctorOrderEntryPage = defineAsyncComponent(() => import('../../doctor-remote/src/DoctorOrderEntryPage.vue'));
 const DoctorPatientDirectoryPage = defineAsyncComponent(() => import('./modules/workstation-patient-directory/DoctorPatientDirectoryPage.vue'));
 const NursingAssessmentPage = defineAsyncComponent(() => import('./modules/menu-manage-nursing/NursingAssessmentPage.vue'));
 const NursingManagementPage = defineAsyncComponent(() => import('./modules/menu-manage-nursing/NursingManagementPage.vue'));
@@ -92,6 +94,7 @@ const iconRegistry: Record<string, Component> = {
   collection: Collection,
   'data-analysis': DataAnalysis,
   document: Document,
+  'clipboard-plus': DocumentAdd,
   files: Files,
   'first-aid-kit': FirstAidKit,
   grid: Grid,
@@ -110,6 +113,7 @@ const componentRegistry: Record<string, Component> = {
   'basic-device': BasicDeviceManagePage,
   'basic-dictionary': BasicManageDictionaryPage,
   'doctor-patient-directory': DoctorPatientDirectoryPage,
+  'doctor-order-entry': DoctorOrderEntryPage,
   'doctor-workstation': DoctorWorkstationPage,
   'document-platform': DocumentPlatformPage,
   'dynamic-form-designer': DynamicFormDesignerPage,
@@ -130,6 +134,7 @@ export const applicationIconOptions = [
   {key: 'user-filled', label: '人员'},
   {key: 'first-aid-kit', label: '医疗箱'},
   {key: 'document', label: '文书'},
+  {key: 'clipboard-plus', label: '开立'},
   {key: 'setting', label: '设置'},
   {key: 'collection', label: '集合'},
   {key: 'data-analysis', label: '数据'},
@@ -148,6 +153,7 @@ export const applicationComponentOptions = [
   {key: 'basic-device', label: '设备维护', permissionModule: 'BASIC_DEVICE'},
   {key: 'basic-dictionary', label: '业务字典', permissionModule: 'MENU_BASIC_MANAGE'},
   {key: 'doctor-patient-directory', label: '医生患者列表', permissionModule: 'PATIENT'},
+  {key: 'doctor-order-entry', label: '开设医嘱', permissionModule: 'DOCTOR_ORDER'},
   {key: 'doctor-workstation', label: '医生工作站', permissionModule: 'DOCTOR_ORDER'},
   {key: 'document-platform', label: '文书平台', permissionModule: 'DOCUMENT_CENTER'},
   {key: 'dynamic-form-designer', label: '动态表单设计器', permissionModule: 'DYNAMIC_FORM_DESIGNER'},
@@ -215,12 +221,16 @@ function resolveApplicationMenus(application: ApplicationConfiguration): Applica
 }
 
 export function applicationByPath(applications: BusinessApplication[], path: string) {
-  return applications.find(application => application.menus.some(menu => menu.path === path));
+  return applications.find(application => application.menus.some(menu => (
+    menu.path === path || (path === '/doctorAdviceTab' && menu.componentKey === 'doctor-order-entry')
+  )));
 }
 
 export function menuByPath(applications: BusinessApplication[], path: string) {
   for (const application of applications) {
-    const menu = application.menus.find(item => item.path === path);
+    const menu = application.menus.find(item => (
+      item.path === path || (path === '/doctorAdviceTab' && item.componentKey === 'doctor-order-entry')
+    ));
     if (menu) return menu;
   }
   return undefined;

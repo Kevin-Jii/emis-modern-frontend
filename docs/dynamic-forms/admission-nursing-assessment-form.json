@@ -1,0 +1,1075 @@
+{
+  "code": "ADMISSION_NURSING_ASSESSMENT",
+  "name": "入院护理评估单",
+  "description": "基于旧版内科入院护理评估单标准版归并，用于患者入院时的病情、生命体征、初步评估、排泄、既往史和联系信息评估",
+  "fields": [
+    {
+      "id": "section_admission_record",
+      "key": "section_admission_record",
+      "type": "section",
+      "label": "入院与病情信息",
+      "description": "记录患者入院时间、诊断、主要病情和即时血糖"
+    },
+    {
+      "id": "layout_admission_record",
+      "key": "layout_admission_record",
+      "type": "layout",
+      "label": "入院与病情信息布局",
+      "layout": {
+        "gap": 12,
+        "columns": [
+          {
+            "id": "column_admission_time",
+            "title": "入院信息",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_home_date",
+                "key": "homeDate",
+                "type": "datetime",
+                "label": "入院时间",
+                "placeholder": "请选择入院时间",
+                "required": true
+              },
+              {
+                "id": "field_height",
+                "key": "height",
+                "type": "number",
+                "label": "身高（cm）",
+                "validation": {"min": 20, "max": 250}
+              }
+            ]
+          },
+          {
+            "id": "column_admission_glucose",
+            "title": "床旁检测",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_peripheral_glucose",
+                "key": "pbgNbrFlg",
+                "type": "number",
+                "label": "末梢血糖（mmol/L）",
+                "validation": {"min": 0, "max": 50}
+              },
+              {
+                "id": "field_blood_ketone",
+                "key": "xt",
+                "type": "number",
+                "label": "血酮（mmol/L）",
+                "description": "末梢血糖明显升高时补充评估",
+                "validation": {"min": 0, "max": 20}
+              }
+            ]
+          },
+          {
+            "id": "column_admission_diagnosis",
+            "title": "诊断与病情",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_nursing_diagnosis",
+                "key": "hlzdms",
+                "type": "textarea",
+                "label": "诊断",
+                "placeholder": "请输入入院诊断",
+                "required": true,
+                "validation": {"minLength": 2, "maxLength": 500}
+              },
+              {
+                "id": "field_main_condition",
+                "key": "zybq",
+                "type": "textarea",
+                "label": "主要病情",
+                "placeholder": "记录主要症状、入院原因和当前病情",
+                "required": true,
+                "validation": {"minLength": 5, "maxLength": 1500}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "section_quick_assessment",
+      "key": "section_quick_assessment",
+      "type": "section",
+      "label": "快捷评分与生命体征",
+      "description": "保留旧版必填生命体征和常用风险评分"
+    },
+    {
+      "id": "layout_quick_scores",
+      "key": "layout_quick_scores",
+      "type": "layout",
+      "label": "快捷评分布局",
+      "layout": {
+        "gap": 12,
+        "columns": [
+          {
+            "id": "column_arrest_status",
+            "title": "急危重状态",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_arrest_status",
+                "key": "hxxtztFlg",
+                "type": "radio",
+                "label": "心跳呼吸骤停",
+                "required": true,
+                "optionSource": {"type": "dictionary", "dictionaryCode": "XTHXZT"},
+                "options": [
+                  {"id": "option_arrest_no", "label": "否", "value": "0"},
+                  {"id": "option_arrest_yes", "label": "是", "value": "1"}
+                ]
+              }
+            ]
+          },
+          {
+            "id": "column_pressure_score",
+            "title": "压力性损伤风险",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_braden_score",
+                "key": "bradenScore",
+                "type": "number",
+                "label": "Braden 评分",
+                "validation": {"min": 6, "max": 23}
+              }
+            ]
+          },
+          {
+            "id": "column_fall_score",
+            "title": "跌倒风险",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_fall_score",
+                "key": "fallRiskScore",
+                "type": "number",
+                "label": "跌倒/坠床评分",
+                "validation": {"min": 0, "max": 100}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "layout_admission_vitals",
+      "key": "layout_admission_vitals",
+      "type": "layout",
+      "label": "入院生命体征布局",
+      "layout": {
+        "gap": 12,
+        "columns": [
+          {
+            "id": "column_vitals_temperature",
+            "title": "体温与心率",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_temperature",
+                "key": "tmpNbr",
+                "type": "number",
+                "label": "体温 T（℃）",
+                "required": true,
+                "validation": {"min": 25, "max": 45}
+              },
+              {
+                "id": "field_heart_rate",
+                "key": "hrtRte",
+                "type": "number",
+                "label": "心率 P（次/分）",
+                "required": true,
+                "validation": {"min": 0, "max": 300}
+              }
+            ]
+          },
+          {
+            "id": "column_vitals_respiration",
+            "title": "呼吸与血氧",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_respiration_rate",
+                "key": "breNbr",
+                "type": "number",
+                "label": "呼吸 R（次/分）",
+                "required": true,
+                "validation": {"min": 0, "max": 100}
+              },
+              {
+                "id": "field_oxygen_saturation",
+                "key": "xueyangbhd",
+                "type": "number",
+                "label": "血氧饱和度 SPO2（%）",
+                "required": true,
+                "validation": {"min": 0, "max": 100}
+              }
+            ]
+          },
+          {
+            "id": "column_vitals_pressure",
+            "title": "血压与意识",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_systolic_pressure",
+                "key": "sbpUpNbr",
+                "type": "number",
+                "label": "收缩压（mmHg）",
+                "required": true,
+                "validation": {"min": 0, "max": 300}
+              },
+              {
+                "id": "field_diastolic_pressure",
+                "key": "sbpDownNbr",
+                "type": "number",
+                "label": "舒张压（mmHg）",
+                "required": true,
+                "validation": {"min": 0, "max": 200}
+              },
+              {
+                "id": "field_consciousness",
+                "key": "yishi",
+                "type": "select",
+                "label": "意识状态",
+                "placeholder": "请选择意识状态",
+                "required": true,
+                "optionSource": {"type": "dictionary", "dictionaryCode": "YW_YJFZ_YISHI"},
+                "options": [
+                  {"id": "option_consciousness_clear", "label": "清醒", "value": "1"},
+                  {"id": "option_consciousness_drowsy", "label": "嗜睡", "value": "2"},
+                  {"id": "option_consciousness_stupor", "label": "昏睡", "value": "3"},
+                  {"id": "option_consciousness_coma", "label": "昏迷", "value": "4"},
+                  {"id": "option_consciousness_restless", "label": "烦躁", "value": "5"}
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "section_primary_assessment",
+      "key": "section_primary_assessment",
+      "type": "section",
+      "label": "初步评估",
+      "description": "评估疼痛、瞳孔、气道、呼吸、循环、出血、腹部、皮肤和已实施处置"
+    },
+    {
+      "id": "layout_pain_assessment",
+      "key": "layout_pain_assessment",
+      "type": "layout",
+      "label": "疼痛评估布局",
+      "layout": {
+        "gap": 12,
+        "columns": [
+          {
+            "id": "column_pain_status",
+            "title": "疼痛状态",
+            "span": 6,
+            "children": [
+              {
+                "id": "field_pain_status",
+                "key": "tengtongflag",
+                "type": "radio",
+                "label": "疼痛",
+                "required": true,
+                "optionSource": {"type": "static", "dictionaryCode": ""},
+                "options": [
+                  {"id": "option_pain_no", "label": "无", "value": "1"},
+                  {"id": "option_pain_yes", "label": "有", "value": "2"}
+                ]
+              }
+            ]
+          },
+          {
+            "id": "column_pain_score",
+            "title": "疼痛程度",
+            "span": 6,
+            "children": [
+              {
+                "id": "field_pain_score",
+                "key": "painScore",
+                "type": "number",
+                "label": "疼痛评分（0-10）",
+                "required": true,
+                "validation": {"min": 0, "max": 10},
+                "visibility": {"enabled": true, "fieldKey": "tengtongflag", "operator": "equals", "value": "2"}
+              }
+            ]
+          },
+          {
+            "id": "column_pain_location",
+            "title": "疼痛部位",
+            "span": 6,
+            "children": [
+              {
+                "id": "field_pain_location",
+                "key": "tengtongbw",
+                "type": "text",
+                "label": "疼痛部位",
+                "placeholder": "请输入疼痛部位",
+                "required": true,
+                "validation": {"maxLength": 100},
+                "visibility": {"enabled": true, "fieldKey": "tengtongflag", "operator": "equals", "value": "2"}
+              }
+            ]
+          },
+          {
+            "id": "column_pain_features",
+            "title": "性质与时间",
+            "span": 6,
+            "children": [
+              {
+                "id": "field_pain_nature",
+                "key": "tengtongxz",
+                "type": "select",
+                "label": "疼痛性质",
+                "required": true,
+                "optionSource": {"type": "dictionary", "dictionaryCode": "RYPGD_TTYW_PFXZ"},
+                "options": [
+                  {"id": "option_pain_distending", "label": "胀痛", "value": "1"},
+                  {"id": "option_pain_stabbing", "label": "刺痛", "value": "2"},
+                  {"id": "option_pain_dull", "label": "钝痛", "value": "3"},
+                  {"id": "option_pain_colic", "label": "绞痛", "value": "4"},
+                  {"id": "option_pain_other", "label": "其他", "value": "9"}
+                ],
+                "visibility": {"enabled": true, "fieldKey": "tengtongflag", "operator": "equals", "value": "2"}
+              },
+              {
+                "id": "field_pain_duration",
+                "key": "tengtongsj",
+                "type": "select",
+                "label": "疼痛时间",
+                "required": true,
+                "optionSource": {"type": "dictionary", "dictionaryCode": "RYPGD_TTYW__PFSJ"},
+                "options": [
+                  {"id": "option_pain_duration_acute", "label": "突发", "value": "1"},
+                  {"id": "option_pain_duration_hours", "label": "数小时", "value": "2"},
+                  {"id": "option_pain_duration_days", "label": "数日", "value": "3"},
+                  {"id": "option_pain_duration_long", "label": "长期", "value": "4"}
+                ],
+                "visibility": {"enabled": true, "fieldKey": "tengtongflag", "operator": "equals", "value": "2"}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "layout_pupil_assessment",
+      "key": "layout_pupil_assessment",
+      "type": "layout",
+      "label": "瞳孔评估布局",
+      "layout": {
+        "gap": 12,
+        "columns": [
+          {
+            "id": "column_left_pupil",
+            "title": "左瞳孔",
+            "span": 12,
+            "children": [
+              {
+                "id": "field_left_pupil_diameter",
+                "key": "leftTkZtZj",
+                "type": "number",
+                "label": "左瞳孔直径（mm）",
+                "required": true,
+                "validation": {"min": 0, "max": 10}
+              },
+              {
+                "id": "field_left_pupil_reaction",
+                "key": "tkLeftCod",
+                "type": "radio",
+                "label": "左侧对光反应",
+                "required": true,
+                "optionSource": {"type": "dictionary", "dictionaryCode": "HLPG_CBPG_TK_COD"},
+                "options": [
+                  {"id": "option_left_pupil_sensitive", "label": "灵敏", "value": "1"},
+                  {"id": "option_left_pupil_slow", "label": "迟钝", "value": "2"},
+                  {"id": "option_left_pupil_none", "label": "消失", "value": "3"},
+                  {"id": "option_left_pupil_other", "label": "其他", "value": "5"}
+                ]
+              },
+              {
+                "id": "field_left_pupil_other",
+                "key": "tkQtLeft",
+                "type": "text",
+                "label": "左瞳孔其他说明",
+                "validation": {"maxLength": 100},
+                "visibility": {"enabled": true, "fieldKey": "tkLeftCod", "operator": "equals", "value": "5"}
+              }
+            ]
+          },
+          {
+            "id": "column_right_pupil",
+            "title": "右瞳孔",
+            "span": 12,
+            "children": [
+              {
+                "id": "field_right_pupil_diameter",
+                "key": "rightTkZtZj",
+                "type": "number",
+                "label": "右瞳孔直径（mm）",
+                "required": true,
+                "validation": {"min": 0, "max": 10}
+              },
+              {
+                "id": "field_right_pupil_reaction",
+                "key": "tkRightCod",
+                "type": "radio",
+                "label": "右侧对光反应",
+                "required": true,
+                "optionSource": {"type": "dictionary", "dictionaryCode": "HLPG_CBPG_TK_COD"},
+                "options": [
+                  {"id": "option_right_pupil_sensitive", "label": "灵敏", "value": "1"},
+                  {"id": "option_right_pupil_slow", "label": "迟钝", "value": "2"},
+                  {"id": "option_right_pupil_none", "label": "消失", "value": "3"},
+                  {"id": "option_right_pupil_other", "label": "其他", "value": "5"}
+                ]
+              },
+              {
+                "id": "field_right_pupil_other",
+                "key": "tkQtRight",
+                "type": "text",
+                "label": "右瞳孔其他说明",
+                "validation": {"maxLength": 100},
+                "visibility": {"enabled": true, "fieldKey": "tkRightCod", "operator": "equals", "value": "5"}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "field_airway",
+      "key": "qdCod",
+      "type": "checkbox",
+      "label": "气道",
+      "defaultValue": [],
+      "required": true,
+      "optionSource": {"type": "dictionary", "dictionaryCode": "HLPG_CBPG_QD_COD"},
+      "options": [
+        {"id": "option_airway_clear", "label": "通畅", "value": "1"},
+        {"id": "option_airway_partial", "label": "部分梗阻", "value": "2"},
+        {"id": "option_airway_obstructed", "label": "完全梗阻", "value": "3"},
+        {"id": "option_airway_other", "label": "其他", "value": "4"}
+      ],
+      "span": 24
+    },
+    {
+      "id": "field_airway_other",
+      "key": "qdOther",
+      "type": "text",
+      "label": "气道其他说明",
+      "validation": {"maxLength": 200},
+      "visibility": {"enabled": true, "fieldKey": "qdCod", "operator": "contains", "value": "4"},
+      "span": 24
+    },
+    {
+      "id": "field_respiration_assessment",
+      "key": "hxCod",
+      "type": "checkbox",
+      "label": "呼吸",
+      "defaultValue": [],
+      "required": true,
+      "optionSource": {"type": "dictionary", "dictionaryCode": "HLPG_CBPG_HX_COD"},
+      "options": [
+        {"id": "option_respiration_stable", "label": "平稳", "value": "1"},
+        {"id": "option_respiration_rapid", "label": "急促", "value": "2"},
+        {"id": "option_respiration_slow", "label": "缓慢", "value": "3"},
+        {"id": "option_respiration_difficult", "label": "呼吸困难", "value": "4"},
+        {"id": "option_respiration_shallow", "label": "浅表", "value": "5"},
+        {"id": "option_respiration_irregular", "label": "节律不齐", "value": "6"},
+        {"id": "option_respiration_other", "label": "其他", "value": "7"}
+      ],
+      "span": 24
+    },
+    {
+      "id": "field_respiration_other",
+      "key": "hxOther",
+      "type": "text",
+      "label": "呼吸其他说明",
+      "validation": {"maxLength": 200},
+      "visibility": {"enabled": true, "fieldKey": "hxCod", "operator": "contains", "value": "7"},
+      "span": 24
+    },
+    {
+      "id": "field_circulation_assessment",
+      "key": "xhCod",
+      "type": "checkbox",
+      "label": "循环",
+      "defaultValue": [],
+      "required": true,
+      "optionSource": {"type": "dictionary", "dictionaryCode": "HLPG_CBPG_XH_COD"},
+      "options": [
+        {"id": "option_circulation_normal", "label": "正常", "value": "1"},
+        {"id": "option_circulation_fast", "label": "心动过速", "value": "2"},
+        {"id": "option_circulation_slow", "label": "心动过缓", "value": "3"},
+        {"id": "option_circulation_hypotension", "label": "血压下降", "value": "4"},
+        {"id": "option_circulation_peripheral", "label": "肢端循环差", "value": "5"},
+        {"id": "option_circulation_shock", "label": "休克表现", "value": "6"},
+        {"id": "option_circulation_other", "label": "其他", "value": "7"}
+      ],
+      "span": 24
+    },
+    {
+      "id": "field_circulation_other",
+      "key": "xhOther",
+      "type": "text",
+      "label": "循环其他说明",
+      "validation": {"maxLength": 200},
+      "visibility": {"enabled": true, "fieldKey": "xhCod", "operator": "contains", "value": "7"},
+      "span": 24
+    },
+    {
+      "id": "field_bleeding_assessment",
+      "key": "cxCod",
+      "type": "checkbox",
+      "label": "出血",
+      "defaultValue": [],
+      "required": true,
+      "optionSource": {"type": "dictionary", "dictionaryCode": "HLPG_CBPG_CX_COD"},
+      "options": [
+        {"id": "option_bleeding_none", "label": "无", "value": "1"},
+        {"id": "option_bleeding_small", "label": "少量", "value": "2"},
+        {"id": "option_bleeding_medium", "label": "中量", "value": "3"},
+        {"id": "option_bleeding_large", "label": "大量", "value": "4"},
+        {"id": "option_bleeding_other", "label": "其他部位", "value": "7"}
+      ],
+      "span": 24
+    },
+    {
+      "id": "field_bleeding_other",
+      "key": "cxQtbw",
+      "type": "text",
+      "label": "出血部位与其他说明",
+      "validation": {"maxLength": 200},
+      "visibility": {"enabled": true, "fieldKey": "cxCod", "operator": "contains", "value": "7"},
+      "span": 24
+    },
+    {
+      "id": "layout_abdomen_skin",
+      "key": "layout_abdomen_skin",
+      "type": "layout",
+      "label": "腹部皮肤布局",
+      "layout": {
+        "gap": 12,
+        "columns": [
+          {
+            "id": "column_abdomen",
+            "title": "腹部",
+            "span": 12,
+            "children": [
+              {
+                "id": "field_abdominal_signs",
+                "key": "fbTz",
+                "type": "checkbox",
+                "label": "腹部体征",
+                "defaultValue": [],
+                "required": true,
+                "optionSource": {"type": "dictionary", "dictionaryCode": "HLPG_CBPG_FBTZ_COD"},
+                "options": [
+                  {"id": "option_abdomen_soft", "label": "腹软", "value": "1"},
+                  {"id": "option_abdomen_tenderness", "label": "压痛", "value": "2"},
+                  {"id": "option_abdomen_rebound", "label": "反跳痛", "value": "3"},
+                  {"id": "option_abdomen_guarding", "label": "肌紧张", "value": "4"},
+                  {"id": "option_abdomen_mass", "label": "包块", "value": "5"}
+                ]
+              },
+              {
+                "id": "field_abdominal_shape",
+                "key": "fbWx",
+                "type": "checkbox",
+                "label": "腹部外形",
+                "defaultValue": [],
+                "required": true,
+                "optionSource": {"type": "dictionary", "dictionaryCode": "HLPG_CBPG_FBWX_COD"},
+                "options": [
+                  {"id": "option_abdomen_flat", "label": "平坦", "value": "1"},
+                  {"id": "option_abdomen_distended", "label": "膨隆", "value": "2"},
+                  {"id": "option_abdomen_scaphoid", "label": "舟状", "value": "3"},
+                  {"id": "option_abdomen_shape_other", "label": "其他", "value": "4"}
+                ]
+              }
+            ]
+          },
+          {
+            "id": "column_skin",
+            "title": "皮肤",
+            "span": 12,
+            "children": [
+              {
+                "id": "field_skin_condition",
+                "key": "pfCod",
+                "type": "checkbox",
+                "label": "皮肤情况",
+                "defaultValue": [],
+                "required": true,
+                "optionSource": {"type": "dictionary", "dictionaryCode": "HLPG_CBPG_PF_COD"},
+                "options": [
+                  {"id": "option_skin_normal", "label": "正常", "value": "1"},
+                  {"id": "option_skin_damage", "label": "破损", "value": "2"},
+                  {"id": "option_skin_pale", "label": "苍白", "value": "3"},
+                  {"id": "option_skin_flush", "label": "潮红", "value": "4"},
+                  {"id": "option_skin_cyanosis", "label": "紫绀", "value": "5"},
+                  {"id": "option_skin_edema", "label": "水肿", "value": "7"},
+                  {"id": "option_skin_pressure", "label": "压力性损伤", "value": "9"},
+                  {"id": "option_skin_other", "label": "其他", "value": "11"}
+                ]
+              },
+              {
+                "id": "field_skin_other",
+                "key": "pfFwDes",
+                "type": "text",
+                "label": "皮肤部位与其他说明",
+                "validation": {"maxLength": 300},
+                "visibility": {"enabled": true, "fieldKey": "pfCod", "operator": "contains", "value": "11"}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "field_treatment_steps",
+      "key": "clbzCod",
+      "type": "checkbox",
+      "label": "处理步骤",
+      "defaultValue": [],
+      "required": true,
+      "optionSource": {"type": "dictionary", "dictionaryCode": "HLPG_CBPG_CLBZ_COD"},
+      "options": [
+        {"id": "option_treatment_oxygen", "label": "吸氧", "value": "1"},
+        {"id": "option_treatment_monitor", "label": "心电监护", "value": "2"},
+        {"id": "option_treatment_access", "label": "建立静脉通路", "value": "3"},
+        {"id": "option_treatment_sample", "label": "采血", "value": "4"},
+        {"id": "option_treatment_catheter", "label": "留置导尿", "value": "5"},
+        {"id": "option_treatment_decompression", "label": "胃肠减压", "value": "6"},
+        {"id": "option_treatment_wound", "label": "伤口处理", "value": "7"},
+        {"id": "option_treatment_immobilization", "label": "制动", "value": "8"},
+        {"id": "option_treatment_warm", "label": "保暖", "value": "9"},
+        {"id": "option_treatment_cooling", "label": "降温", "value": "10"},
+        {"id": "option_treatment_other", "label": "其他", "value": "12"}
+      ],
+      "span": 24
+    },
+    {
+      "id": "layout_oxygen_treatment",
+      "key": "layout_oxygen_treatment",
+      "type": "layout",
+      "label": "吸氧处理布局",
+      "visibility": {"enabled": true, "fieldKey": "clbzCod", "operator": "contains", "value": "1"},
+      "layout": {
+        "gap": 12,
+        "columns": [
+          {
+            "id": "column_oxygen_type",
+            "title": "吸氧方式",
+            "span": 12,
+            "children": [
+              {
+                "id": "field_oxygen_type",
+                "key": "clbzXylx",
+                "type": "select",
+                "label": "吸氧方式",
+                "optionSource": {"type": "dictionary", "dictionaryCode": "HLJLD_SMTZ_XYFS_COD"},
+                "options": [
+                  {"id": "option_oxygen_nasal", "label": "鼻导管", "value": "1"},
+                  {"id": "option_oxygen_mask", "label": "面罩", "value": "2"},
+                  {"id": "option_oxygen_high_flow", "label": "高流量", "value": "3"}
+                ]
+              }
+            ]
+          },
+          {
+            "id": "column_oxygen_flow",
+            "title": "氧流量",
+            "span": 12,
+            "children": [
+              {
+                "id": "field_oxygen_flow",
+                "key": "clbXyl",
+                "type": "number",
+                "label": "氧流量（L/min）",
+                "validation": {"min": 0, "max": 100}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "field_treatment_other",
+      "key": "clbzOther",
+      "type": "text",
+      "label": "其他处理说明",
+      "validation": {"maxLength": 300},
+      "visibility": {"enabled": true, "fieldKey": "clbzCod", "operator": "contains", "value": "12"},
+      "span": 24
+    },
+    {
+      "id": "section_elimination",
+      "key": "section_elimination",
+      "type": "section",
+      "label": "排泄评估",
+      "description": "记录排尿、尿液外观、排便和便色"
+    },
+    {
+      "id": "layout_elimination",
+      "key": "layout_elimination",
+      "type": "layout",
+      "label": "排泄评估布局",
+      "layout": {
+        "gap": 12,
+        "columns": [
+          {
+            "id": "column_urination",
+            "title": "排尿",
+            "span": 12,
+            "children": [
+              {
+                "id": "field_urination",
+                "key": "painiao",
+                "type": "checkbox",
+                "label": "排尿情况",
+                "defaultValue": [],
+                "optionSource": {"type": "dictionary", "dictionaryCode": "HLJLD_QT_PN_COD"},
+                "options": [
+                  {"id": "option_urination_normal", "label": "正常", "value": "1"},
+                  {"id": "option_urination_oliguria", "label": "少尿", "value": "2"},
+                  {"id": "option_urination_anuria", "label": "无尿", "value": "3"},
+                  {"id": "option_urination_incontinence", "label": "失禁", "value": "4"},
+                  {"id": "option_urination_other", "label": "其他", "value": "13"}
+                ]
+              },
+              {
+                "id": "field_urination_other",
+                "key": "painiaoQt",
+                "type": "text",
+                "label": "排尿其他说明",
+                "visibility": {"enabled": true, "fieldKey": "painiao", "operator": "contains", "value": "13"}
+              },
+              {
+                "id": "field_urine_color",
+                "key": "nsCod",
+                "type": "checkbox",
+                "label": "尿色",
+                "defaultValue": [],
+                "optionSource": {"type": "dictionary", "dictionaryCode": "HLJLD_QT_NS_COD"},
+                "options": [
+                  {"id": "option_urine_light", "label": "淡黄", "value": "1"},
+                  {"id": "option_urine_dark", "label": "深黄", "value": "2"},
+                  {"id": "option_urine_blood", "label": "血尿", "value": "3"},
+                  {"id": "option_urine_other", "label": "其他", "value": "4"}
+                ]
+              },
+              {
+                "id": "field_urine_color_other",
+                "key": "niaoseQt",
+                "type": "text",
+                "label": "尿色其他说明",
+                "visibility": {"enabled": true, "fieldKey": "nsCod", "operator": "contains", "value": "4"}
+              },
+              {
+                "id": "field_urine_clarity",
+                "key": "ntmd",
+                "type": "checkbox",
+                "label": "尿透明度",
+                "defaultValue": [],
+                "optionSource": {"type": "dictionary", "dictionaryCode": "HLJLD_QT_NTMD_COD"},
+                "options": [
+                  {"id": "option_urine_clear", "label": "清", "value": "1"},
+                  {"id": "option_urine_cloudy", "label": "浑浊", "value": "2"},
+                  {"id": "option_urine_clarity_other", "label": "其他", "value": "3"}
+                ]
+              }
+            ]
+          },
+          {
+            "id": "column_defecation",
+            "title": "排便",
+            "span": 12,
+            "children": [
+              {
+                "id": "field_defecation",
+                "key": "paibian",
+                "type": "checkbox",
+                "label": "排便情况",
+                "defaultValue": [],
+                "optionSource": {"type": "dictionary", "dictionaryCode": "HLJLD_QT_PB_COD"},
+                "options": [
+                  {"id": "option_defecation_normal", "label": "正常", "value": "1"},
+                  {"id": "option_defecation_constipation", "label": "便秘", "value": "2"},
+                  {"id": "option_defecation_diarrhea", "label": "腹泻", "value": "3"},
+                  {"id": "option_defecation_incontinence", "label": "失禁", "value": "4"},
+                  {"id": "option_defecation_other", "label": "其他", "value": "8"}
+                ]
+              },
+              {
+                "id": "field_defecation_other",
+                "key": "paibianQt",
+                "type": "text",
+                "label": "排便其他说明",
+                "visibility": {"enabled": true, "fieldKey": "paibian", "operator": "contains", "value": "8"}
+              },
+              {
+                "id": "field_stool_color",
+                "key": "bianse",
+                "type": "checkbox",
+                "label": "便色",
+                "defaultValue": [],
+                "optionSource": {"type": "dictionary", "dictionaryCode": "HLJLD_QT_BS_COD"},
+                "options": [
+                  {"id": "option_stool_brown", "label": "黄褐色", "value": "1"},
+                  {"id": "option_stool_black", "label": "黑便", "value": "2"},
+                  {"id": "option_stool_blood", "label": "血便", "value": "3"},
+                  {"id": "option_stool_clay", "label": "陶土色", "value": "4"},
+                  {"id": "option_stool_other", "label": "其他", "value": "9"}
+                ]
+              },
+              {
+                "id": "field_stool_color_other",
+                "key": "bianseQt",
+                "type": "text",
+                "label": "便色其他说明",
+                "visibility": {"enabled": true, "fieldKey": "bianse", "operator": "contains", "value": "9"}
+              },
+              {
+                "id": "field_urine_clarity_other",
+                "key": "ntmdQt",
+                "type": "text",
+                "label": "尿透明度其他说明",
+                "visibility": {"enabled": true, "fieldKey": "ntmd", "operator": "contains", "value": "3"}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "section_history_contact",
+      "key": "section_history_contact",
+      "type": "section",
+      "label": "既往史与联系信息",
+      "description": "记录过敏史、疾病史、长期用药、绿色通道和紧急联系人"
+    },
+    {
+      "id": "layout_channels",
+      "key": "layout_channels",
+      "type": "layout",
+      "label": "绿色通道布局",
+      "layout": {
+        "gap": 12,
+        "columns": [
+          {
+            "id": "column_convenience_channel",
+            "title": "快速绿色通道",
+            "span": 12,
+            "children": [
+              {
+                "id": "field_convenience_channel",
+                "key": "conveninceChannel",
+                "type": "radio",
+                "label": "快速绿色通道",
+                "optionSource": {"type": "dictionary", "dictionaryCode": "HLPG_QT_LSTD_COD"},
+                "options": [
+                  {"id": "option_convenience_no", "label": "否", "value": "0"},
+                  {"id": "option_convenience_yes", "label": "是", "value": "1"}
+                ]
+              }
+            ]
+          },
+          {
+            "id": "column_green_channel",
+            "title": "常规绿色通道",
+            "span": 12,
+            "children": [
+              {
+                "id": "field_green_channel",
+                "key": "grnChl",
+                "type": "radio",
+                "label": "常规绿色通道",
+                "optionSource": {"type": "dictionary", "dictionaryCode": "HLPG_QT_LSTD_COD"},
+                "options": [
+                  {"id": "option_green_no", "label": "否", "value": "0"},
+                  {"id": "option_green_yes", "label": "是", "value": "1"}
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "field_allergy_history",
+      "key": "caseHis",
+      "type": "radio",
+      "label": "过敏史",
+      "required": true,
+      "optionSource": {"type": "dictionary", "dictionaryCode": "HLPG_QT_GMS_COD"},
+      "options": [
+        {"id": "option_allergy_none", "label": "无", "value": "1"},
+        {"id": "option_allergy_unknown", "label": "不详", "value": "2"},
+        {"id": "option_allergy_yes", "label": "有", "value": "3"}
+      ],
+      "span": 12
+    },
+    {
+      "id": "field_allergy_detail",
+      "key": "caseHisType",
+      "type": "text",
+      "label": "过敏原与表现",
+      "required": true,
+      "validation": {"maxLength": 300},
+      "visibility": {"enabled": true, "fieldKey": "caseHis", "operator": "equals", "value": "3"},
+      "span": 12
+    },
+    {
+      "id": "field_disease_history",
+      "key": "disHis",
+      "type": "radio",
+      "label": "疾病史",
+      "required": true,
+      "optionSource": {"type": "dictionary", "dictionaryCode": "HLPG_QT_JBS_COD"},
+      "options": [
+        {"id": "option_disease_none", "label": "无", "value": "1"},
+        {"id": "option_disease_yes", "label": "有", "value": "2"}
+      ],
+      "span": 12
+    },
+    {
+      "id": "field_disease_detail",
+      "key": "disHisDes",
+      "type": "text",
+      "label": "疾病史说明",
+      "required": true,
+      "validation": {"maxLength": 500},
+      "visibility": {"enabled": true, "fieldKey": "disHis", "operator": "equals", "value": "2"},
+      "span": 12
+    },
+    {
+      "id": "field_medication_history",
+      "key": "fyywCode",
+      "type": "radio",
+      "label": "长期/近期服用药物",
+      "required": true,
+      "optionSource": {"type": "dictionary", "dictionaryCode": "HLPG_QT_FYYW_COD"},
+      "options": [
+        {"id": "option_medication_none", "label": "无", "value": "1"},
+        {"id": "option_medication_yes", "label": "有", "value": "2"}
+      ],
+      "span": 12
+    },
+    {
+      "id": "field_medication_detail",
+      "key": "fyywCodeDes",
+      "type": "text",
+      "label": "药物名称、剂量与频次",
+      "required": true,
+      "validation": {"maxLength": 500},
+      "visibility": {"enabled": true, "fieldKey": "fyywCode", "operator": "equals", "value": "2"},
+      "span": 12
+    },
+    {
+      "id": "layout_emergency_contact",
+      "key": "layout_emergency_contact",
+      "type": "layout",
+      "label": "紧急联系人布局",
+      "layout": {
+        "gap": 12,
+        "columns": [
+          {
+            "id": "column_contact_name",
+            "title": "联系人",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_contact_name",
+                "key": "jjlxNam",
+                "type": "text",
+                "label": "联系人姓名",
+                "validation": {"maxLength": 40}
+              }
+            ]
+          },
+          {
+            "id": "column_contact_phone_one",
+            "title": "联系方式 1",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_contact_phone_one",
+                "key": "jjlxTel",
+                "type": "text",
+                "label": "联系方式 1",
+                "validation": {"maxLength": 30}
+              }
+            ]
+          },
+          {
+            "id": "column_contact_phone_two",
+            "title": "联系方式 2",
+            "span": 8,
+            "children": [
+              {
+                "id": "field_contact_phone_two",
+                "key": "jjlxTel2",
+                "type": "text",
+                "label": "联系方式 2",
+                "validation": {"maxLength": 30}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "section_assessment_confirmation",
+      "key": "section_assessment_confirmation",
+      "type": "section",
+      "label": "评估确认",
+      "description": "完成评估后由责任护士核对并签名"
+    },
+    {
+      "id": "field_assessor_name",
+      "key": "createName",
+      "type": "text",
+      "label": "责任护士签名",
+      "placeholder": "请输入或由当前登录人带入",
+      "required": true,
+      "validation": {"maxLength": 40},
+      "span": 12
+    },
+    {
+      "id": "field_final_confirmation",
+      "key": "finalConfirmation",
+      "type": "checkbox",
+      "label": "评估确认",
+      "defaultValue": [],
+      "required": true,
+      "optionSource": {"type": "static", "dictionaryCode": ""},
+      "options": [
+        {
+          "id": "option_assessment_confirmation",
+          "label": "已核对入院时间、诊断、生命体征、初步评估、既往史和责任护士签名",
+          "value": "confirmed"
+        }
+      ],
+      "span": 24
+    }
+  ],
+  "settings": {
+    "columns": 2,
+    "labelPosition": "top",
+    "labelWidth": 120,
+    "size": "default",
+    "submitText": "校验评估单",
+    "resetText": "恢复已加载数据",
+    "showReset": true,
+    "permissionModule": "NURSING_SHEET_ASSESSMENT"
+  }
+}

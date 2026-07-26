@@ -61,7 +61,8 @@ function checkedValues() {
 function availableOptions() {
   const source = props.field.optionSource;
   if (source.type !== 'dictionary' || !dictionaryCode()) return props.field.options;
-  return props.dictionaryOptions[dictionaryCode()] || [];
+  const dictionaryItems = props.dictionaryOptions[dictionaryCode()] || [];
+  return dictionaryItems.length ? dictionaryItems : props.field.options;
 }
 
 function dictionaryCode() {
