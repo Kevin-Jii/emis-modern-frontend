@@ -57,6 +57,8 @@ applicationPluginRegistry.registerAdapter(createGradeformsComponentAdapter<Compo
 export type ApplicationMenu = {
   id: string;
   menuId: number;
+  parentMenuId: number | null;
+  nodeType: 'DIRECTORY' | 'PAGE';
   title: string;
   path: string;
   componentKey: string;
@@ -64,6 +66,8 @@ export type ApplicationMenu = {
   icon: Component;
   component: Component;
   group?: string;
+  permissionModule: string;
+  permissionMask: number;
   navigationVisible: boolean;
   patientContextRequired: boolean;
   external: boolean;
@@ -191,6 +195,8 @@ function resolveApplicationMenus(application: ApplicationConfiguration): Applica
     return {
       id: menu.menuKey,
       menuId: menu.menuId,
+      parentMenuId: menu.parentMenuId ?? null,
+      nodeType: menu.nodeType || 'PAGE',
       title: menu.title,
       path: menu.path,
       componentKey: menu.componentKey,
@@ -198,6 +204,8 @@ function resolveApplicationMenus(application: ApplicationConfiguration): Applica
       icon: applicationIcon(menu.iconKey),
       component: componentRegistry[menu.componentKey] || ApplicationUnavailablePage,
       group: menu.groupName || undefined,
+      permissionModule: menu.permissionModule,
+      permissionMask: menu.permissionMask ?? 0,
       navigationVisible: menu.navigationVisible ?? !nursingPatientRoute,
       patientContextRequired: menu.patientContextRequired ?? nursingPatientRoute,
       external,

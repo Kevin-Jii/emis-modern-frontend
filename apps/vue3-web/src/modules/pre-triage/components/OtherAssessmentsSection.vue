@@ -102,12 +102,10 @@ function confirmFallRisk(patch: Record<string, unknown>) {
   Object.assign(form.value, patch);
 }
 
-// 回写发热及传染病预检字段，并确保发热快速分诊同步保存。
+// 回写发热及传染病预检字段，并把单选快速分诊同步切换为“发热”。
 function confirmFeverScreening(patch: Partial<PreTriageRegistrationInput>) {
   Object.assign(form.value, patch);
-  const selected = new Set(form.value.quickTriage);
-  selected.add('10');
-  applyQuickTriageSelection(form.value, [...selected]);
+  applyQuickTriageSelection(form.value, ['10']);
 }
 
 // 患者回填和清空时同步过敏源、异常项及既往史多选状态。
@@ -165,10 +163,10 @@ watch(() => form.value.grnChl, enabled => {
 </template>
 
 <style scoped>
-.form-section { margin-top: 7px; padding-top: 8px; border-top: 1px dashed #dfe5ec; }
+.form-section { margin-top: 4px; padding-top: 5px; border-top: 1px dashed #dfe5ec; }
 h3 { margin: 0; padding-left: 7px; border-left: 3px solid #0c68d6; color: #405167; font-size: 12px; line-height: 16px; }
-.form-grid { display: grid; grid-template-columns: repeat(4, minmax(150px, 1fr)); gap: 0 8px; }
-.assessment-grid { margin-top: 8px; }
+.form-grid { display: grid; grid-template-columns: repeat(4, minmax(150px, 220px)); justify-content: start; gap: 0 8px; }
+.assessment-grid { margin-top: 5px; }
 .wide-field { grid-column: 1 / -1; }
 .inline-action { display: flex; min-width: 0; align-items: center; gap: 6px; }
 .inline-action :deep(.el-button) { margin-left: 0; }
@@ -177,5 +175,5 @@ h3 { margin: 0; padding-left: 7px; border-left: 3px solid #0c68d6; color: #40516
 .assessment-grid :deep(.el-checkbox__label), .assessment-grid :deep(.el-radio__label) { padding-left: 5px; font-size: 11px; }
 .assessment-grid :deep(.el-select-dropdown__item small) { float: right; margin-left: 12px; color: #909399; }
 :deep(.el-select) { width: 100%; }
-@media (max-width: 1250px) { .form-grid { grid-template-columns: repeat(2, minmax(160px, 1fr)); } }
+@media (max-width: 1050px) { .form-grid { grid-template-columns: repeat(2, minmax(160px, 220px)); } }
 </style>

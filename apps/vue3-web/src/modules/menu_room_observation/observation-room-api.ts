@@ -34,6 +34,17 @@ export type ObservationBed = ObservationPatient & {
   version?: number;
 };
 
+export type ObservationVitalSign = Record<string, unknown> & {
+  fields?: Record<string, unknown>;
+  recordedAt?: string;
+  temperature?: string | number;
+  pulse?: string | number;
+  heartRate?: string | number;
+  systolicPressure?: string | number;
+  diastolicPressure?: string | number;
+  oxygenSaturation?: string | number;
+};
+
 export type ObservationBedInput = {
   bedNum: string;
   bedPlace: string;
@@ -84,12 +95,16 @@ type ApiEnvelope<T> = {
   total?: number;
 };
 
-function projectUrl(context: ObservationRoomApiContext, path: string) {
+function projectApiUrl(context: ObservationRoomApiContext, path: string) {
   if (!context.projectId.trim()) {
-    throw new ObservationRoomApiError('当前菜单未提供项目 ID，无法访问留观病区数据', 400, 'PROJECT_REQUIRED');
+    throw new ObservationRoomApiError('当前菜单未提供项目 ID，无法访问项目数据', 400, 'PROJECT_REQUIRED');
   }
   const base = context.apiBaseUrl.replace(/\/$/, '');
-  return `${base}/v1/projects/${encodeURIComponent(context.projectId)}/room-observation${path}`;
+  return `${base}/v1/projects/${encodeURIComponent(context.projectId)}${path}`;
+}
+
+function projectUrl(context: ObservationRoomApiContext, path: string) {
+  return projectApiUrl(context, `/room-observation${path}`);
 }
 
 async function requestJson<T>(
@@ -99,9 +114,13 @@ async function requestJson<T>(
     method?: string;
     query?: Record<string, string | number | boolean | undefined>;
     body?: unknown;
-  } = {}
+  } = {},
+  scope: 'room-observation' | 'project' = 'room-observation'
 ): Promise<ApiEnvelope<T>> {
-  const target = new URL(projectUrl(context, path), window.location.origin);
+  const target = new URL(
+    scope === 'project' ? projectApiUrl(context, path) : projectUrl(context, path),
+    window.location.origin
+  );
   Object.entries(options.query || {}).forEach(([key, value]) => {
     if (value !== undefined && value !== '') target.searchParams.set(key, String(value));
   });
@@ -136,12 +155,77 @@ async function requestJson<T>(
   return payload;
 }
 
-function recordsFrom(value: unknown): ObservationPatient[] {
-  if (Array.isArray(value)) return value as ObservationPatient[];
+function recordsFrom<T = ObservationPatient>(value: unknown): T[] {
+  if (Array.isArray(value)) return value as T[];
   if (!value || typeof value !== 'object') return [];
   const source = value as {rows?: unknown; list?: unknown; records?: unknown; beds?: unknown};
   const records = source.rows ?? source.list ?? source.records ?? source.beds;
-  return Array.isArray(records) ? records as ObservationPatient[] : [];
+  return Array.isArray(records) ? records as T[] : [];
+}
+
+function recordValue(record: ObservationVitalSign, ...keys: string[]) {
+  const sources = [record, record.fields]
+    .filter((value): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value)));
+  for (const source of sources) {
+    for (const key of keys) {
+      const matchedKey = Object.keys(source).find(candidate => candidate.toLocaleLowerCase() === key.toLocaleLowerCase());
+      const value = matchedKey ? source[matchedKey] : undefined;
+      if (value !== undefined && value !== null && String(value).trim()) return String(value).trim();
+    }
+  }
+  return '';
+}
+
+function vitalRecordedAt(record: ObservationVitalSign) {
+  return recordValue(
+    record,
+    'recordedAt', 'occurredAt', 'recordTime', 'recorded_at', 'measurementTime', 'measureTime',
+    'hlDate', 'recordDate', 'createTime', 'createdAt'
+  );
+}
+
+function vitalTimestamp(record: ObservationVitalSign) {
+  const value = vitalRecordedAt(record);
+  if (!value) return Number.NEGATIVE_INFINITY;
+  if (/^\d{10,13}$/.test(value)) {
+    const timestamp = Number(value);
+    return value.length === 10 ? timestamp * 1000 : timestamp;
+  }
+  const timestamp = Date.parse(value.replace(/^(\d{4}-\d{2}-\d{2})\s+/, '$1T'));
+  return Number.isFinite(timestamp) ? timestamp : Number.NEGATIVE_INFINITY;
+}
+
+export function latestObservationVitalSign(records: ObservationVitalSign[]) {
+  return records.reduce<ObservationVitalSign | undefined>((latest, record) => {
+    if (!latest) return record;
+    return vitalTimestamp(record) > vitalTimestamp(latest) ? record : latest;
+  }, undefined);
+}
+
+export function observationBedWithLatestVitalSign(
+  bed: ObservationBed,
+  vitalSign: ObservationVitalSign | undefined
+): ObservationBed {
+  return {
+    ...bed,
+    latestVitalLoaded: true,
+    latestVitalRecordedAt: vitalSign ? vitalRecordedAt(vitalSign) : '',
+    latestHeartRate: vitalSign
+      ? recordValue(vitalSign, 'heartRate', 'heart_rate', 'hrtRte', 'pulse', 'maibo', 'cstMaibo')
+      : '',
+    latestOxygenSaturation: vitalSign
+      ? recordValue(vitalSign, 'oxygenSaturation', 'oxygen', 'oxyNbr', 'spo2', 'xy', 'cstXy')
+      : '',
+    latestSystolicPressure: vitalSign
+      ? recordValue(vitalSign, 'systolicPressure', 'systolic', 'sbpupNbr', 'cstSsy')
+      : '',
+    latestDiastolicPressure: vitalSign
+      ? recordValue(vitalSign, 'diastolicPressure', 'diastolic', 'sbpdownNbr', 'cstSzy')
+      : '',
+    latestTemperature: vitalSign
+      ? recordValue(vitalSign, 'temperature', 'tmpNbr', 'tiwen', 'cstTemp')
+      : ''
+  };
 }
 
 function pageFrom(result: ApiEnvelope<unknown>): ObservationPatientPage {
@@ -153,6 +237,7 @@ function pageFrom(result: ApiEnvelope<unknown>): ObservationPatientPage {
   return {rows, total: Number.isFinite(total) ? total : rows.length};
 }
 
+// 患者列表和待分配列表共用同一组服务端筛选参数，避免页面显示了条件却没有真正提交。
 function queryValues(query: ObservationPatientQuery) {
   return {
     pageNum: query.pageNum,
@@ -177,6 +262,23 @@ export async function listObservationPatients(context: ObservationRoomApiContext
 export async function listObservationBeds(context: ObservationRoomApiContext, inBed = '2') {
   const result = await requestJson<unknown>(context, '/beds', {query: {inBed}});
   return recordsFrom(result.data) as ObservationBed[];
+}
+
+export async function listLatestObservationVitalSign(
+  context: ObservationRoomApiContext,
+  emgSeq: string | number
+) {
+  const sequence = String(emgSeq).trim();
+  if (!/^\d+$/.test(sequence) || /^0+$/.test(sequence)) {
+    throw new ObservationRoomApiError('当前患者缺少有效 emgSeq，无法加载最近体温单', 400, 'EMG_SEQ_REQUIRED');
+  }
+  const result = await requestJson<unknown>(
+    context,
+    `/patients/${encodeURIComponent(sequence)}/temperature`,
+    {},
+    'project'
+  );
+  return latestObservationVitalSign(recordsFrom<ObservationVitalSign>(result.data));
 }
 
 export async function createObservationBed(context: ObservationRoomApiContext, input: ObservationBedInput) {
@@ -210,8 +312,8 @@ export async function deleteObservationBed(
   });
 }
 
-export async function listWaitingPatients(context: ObservationRoomApiContext, pageNum = 1, pageSize = 50) {
-  return pageFrom(await requestJson<unknown>(context, '/waiting-patients', {query: {pageNum, pageSize}}));
+export async function listWaitingPatients(context: ObservationRoomApiContext, query: ObservationPatientQuery) {
+  return pageFrom(await requestJson<unknown>(context, '/waiting-patients', {query: queryValues(query)}));
 }
 
 export async function moveObservationPatient(

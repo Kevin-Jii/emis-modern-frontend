@@ -33,6 +33,11 @@ const lookupNumberFields = [
 
 const quickImpressions: Record<string, string> = {'3': '犬伤', '10': '发热'};
 
+function normalizeQuickTriageCodes(codes: string[]) {
+  const selectedCode = [...new Set(codes.map(String).filter(Boolean))].at(-1) || '';
+  return selectedCode ? [selectedCode] : [];
+}
+
 // 生成后端旧契约使用的本地时间字符串，避免 UTC 转换导致预检时间偏移。
 export function localDateTime() {
   const date = new Date();
@@ -50,7 +55,8 @@ export function createEmptyPreTriageForm(): PreTriageRegistrationInput {
     hxknFlg: '0', hxknCod: '', hxknSubCod: '', xtFlg: '0', xtCod: '', xtSubCod: '',
     xtStzk: '', xtCxzt: '', xtXtlx: '', xtKfhj: '', xtHxqk: '',
     czFlag: '0', mtCod: '', szthCod: '', wlCod: '', fbsjFlag: '',
-    chiefComplaint: '', preDgnId: '', preDgnCod: '', cstDspCod: '5', emgFkCod: '', algHon: '1',
+    // 病人去向必须由本次预检明确选择，不能用默认值让必填校验静默通过。
+    chiefComplaint: '', preDgnId: '', preDgnCod: '', cstDspCod: '', emgFkCod: '', algHon: '1',
     grnChlRsn: '', grnChl: false, swChl: false, chkLvlCod: '', emgAreCod: '2',
     tmpNbr: null, hrtRte: null, breNbr: null, sbpupNbr: null, sbpdownNbr: null, oxyNbr: null,
     xt: null, xtFlag: '', qsid: '',
@@ -128,12 +134,12 @@ export function isParameterVisible(
   return parameter ? parameter.isShow : fallback;
 }
 
-// 回写快速分诊，并保持犬伤、发热与初步印象的旧版自动联动规则。
+// 快速分诊后端仍接收数组，但页面业务为单选；最后一个有效编码代表本次最新选择。
+// 所有手工选择、体温联动、发热筛查和历史回填都必须经过这里，避免再次产生多值状态。
 export function applyQuickTriageSelection(form: PreTriageRegistrationInput, codes: string[]) {
-  const selected = [...new Set(codes.filter(Boolean))];
-  form.quickTriage = selected;
-  const linkedImpressions = selected.flatMap(code => quickImpressions[code] ? [quickImpressions[code]] : []);
-  form.preDgnCod = linkedImpressions.join(',');
+  form.quickTriage = normalizeQuickTriageCodes(codes);
+  const selectedCode = form.quickTriage[0] || '';
+  form.preDgnCod = quickImpressions[selectedCode] || '';
 }
 
 // 将后端旧登记字段完整映射为 Vue3 表单，供就诊卡查询回填使用。
@@ -150,7 +156,8 @@ export function hydratePreTriageRegistration(source: Record<string, unknown>) {
     target[key] = Number.isFinite(number) ? number : null;
   }
   next.emgDat = localDateTime();
-  next.quickTriage = String(source.ksfz ?? '').split(',').filter(Boolean);
+  // 历史数据可能保存过多个编码，回填时仅保留最后一项，但不覆盖原登记的初步印象。
+  next.quickTriage = normalizeQuickTriageCodes(String(source.ksfz ?? '').split(',').filter(Boolean));
   next.grnChl = String(source.grnChl ?? '') === '1';
   next.swChl = String(source.swChl ?? '') === '1';
   next.infectiousRemark = String(source.infectiousRemark ?? source.remark ?? '');

@@ -21,9 +21,9 @@ export class EmisBedCardList extends LitElement {
 
     .card-list {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
       align-content: flex-start;
-      gap: 14px;
+      gap: 10px;
     }
 
     .empty-state {

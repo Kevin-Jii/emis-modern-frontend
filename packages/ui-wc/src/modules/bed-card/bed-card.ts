@@ -39,7 +39,7 @@ export class EmisBedCard extends LitElement {
       --priority-color: #1677e8;
       --priority-soft: #edf5ff;
       display: flex;
-      min-height: 260px;
+      min-height: 220px;
       width: 100%;
       flex-direction: column;
       overflow: hidden;
@@ -73,30 +73,30 @@ export class EmisBedCard extends LitElement {
 
     .card-header {
       display: flex;
-      min-height: 48px;
+      min-height: 40px;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding: 12px 16px 8px;
+      gap: 8px;
+      padding: 8px 12px 6px;
       background: #fff;
       font-size: 12px;
     }
 
     .bed-number {
       display: inline-flex;
-      min-width: 58px;
-      min-height: 28px;
+      min-width: 52px;
+      min-height: 26px;
       align-items: center;
       justify-content: center;
       overflow: hidden;
       border: 0;
       border-radius: 5px;
-      padding: 4px 10px;
+      padding: 3px 8px;
       color: #fff;
       background: var(--priority-color);
       cursor: copy;
       font: inherit;
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 750;
       line-height: 1;
       text-overflow: ellipsis;
@@ -105,16 +105,16 @@ export class EmisBedCard extends LitElement {
     .bed-number:hover { filter: brightness(.96); }
     .bed-number:focus-visible { outline: 2px solid color-mix(in srgb, var(--priority-color) 34%, transparent); outline-offset: 2px; }
 
-    .header-context { display: flex; min-width: 0; flex: 0 1 auto; align-items: center; justify-content: flex-end; gap: 10px; }
+    .header-context { display: flex; min-width: 0; flex: 0 1 auto; align-items: center; justify-content: flex-end; gap: 7px; }
 
     .grade-label,
     .availability {
       display: inline-flex;
-      min-height: 24px;
+      min-height: 22px;
       align-items: center;
       justify-content: center;
       border-radius: 4px;
-      padding: 3px 7px;
+      padding: 2px 6px;
       color: var(--priority-color);
       background: var(--priority-soft);
       font-size: 11px;
@@ -128,8 +128,8 @@ export class EmisBedCard extends LitElement {
 
     .timeout {
       display: inline-flex;
-      width: 24px;
-      height: 24px;
+      width: 22px;
+      height: 22px;
       align-items: center;
       justify-content: center;
       border-radius: 4px;
@@ -137,14 +137,14 @@ export class EmisBedCard extends LitElement {
       background: #dc3434;
     }
 
-    .timeout img { width: 16px; height: 16px; filter: brightness(0) invert(1); }
+    .timeout img { width: 14px; height: 14px; filter: brightness(0) invert(1); }
 
     .card-body {
       display: flex;
       min-height: 0;
       flex: 1 1 auto;
       flex-direction: column;
-      padding: 4px 16px 0;
+      padding: 2px 12px 0;
       background: #fff;
       font-size: 12px;
       line-height: 1.45;
@@ -152,51 +152,51 @@ export class EmisBedCard extends LitElement {
 
     .free-bed {
       display: flex;
-      min-height: 200px;
+      min-height: 172px;
       flex: 1 1 auto;
       align-items: center;
       justify-content: center;
       flex-direction: column;
-      gap: 7px;
+      gap: 5px;
       color: #718197;
       text-align: center;
     }
 
     .free-bed-visual {
       display: grid;
-      width: 70px;
-      height: 70px;
+      width: 58px;
+      height: 58px;
       place-items: center;
       border-radius: 50%;
       background: #f0f4f9;
     }
-    .free-bed img { width: 43px; height: 43px; object-fit: contain; opacity: .62; }
-    .free-bed strong { color: #34445b; font-size: 17px; }
+    .free-bed img { width: 36px; height: 36px; object-fit: contain; opacity: .62; }
+    .free-bed strong { color: #34445b; font-size: 15px; }
     .free-bed span:last-child { font-size: 11px; }
 
     .patient-summary {
       display: grid;
-      min-height: 74px;
-      grid-template-columns: 62px minmax(0, 1fr);
+      min-height: 60px;
+      grid-template-columns: 50px minmax(0, 1fr);
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       border-radius: 5px;
       outline: none;
     }
     .patient-summary:focus-visible { box-shadow: 0 0 0 2px rgb(22 119 232 / 18%); }
 
     .patient-summary img {
-      width: 62px;
-      height: 62px;
+      width: 50px;
+      height: 50px;
       border-radius: 50%;
-      padding: 7px;
+      padding: 5px;
       background: #f1f5f9;
       object-fit: contain;
     }
 
     .patient-copy { min-width: 0; }
     .patient-heading { display: flex; min-width: 0; align-items: center; gap: 8px; }
-    .patient-name { min-width: 0; color: #1e2d42; font-size: 16px; font-weight: 750; }
+    .patient-name { min-width: 0; color: #1e2d42; font-size: 15px; font-weight: 750; }
     .patient-status {
       display: inline-flex;
       max-width: 92px;
@@ -214,7 +214,7 @@ export class EmisBedCard extends LitElement {
     }
     .patient-demographics { display: flex; align-items: center; gap: 8px; margin-top: 3px; color: #5f6f84; font-size: 11px; }
     .patient-demographics span + span::before { margin-right: 8px; color: #c2cad4; content: "·"; }
-    .patient-identifiers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; margin-top: 7px; color: #617087; }
+    .patient-identifiers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin-top: 5px; color: #617087; }
 
     .patient-name,
     .single-line {
@@ -225,17 +225,17 @@ export class EmisBedCard extends LitElement {
 
     .clinical-details {
       display: grid;
-      gap: 4px;
-      margin: 9px 0 11px 74px;
+      gap: 2px;
+      margin: 6px 0 7px 60px;
       color: #526177;
     }
     .clinical-details b { color: #7a8798; font-weight: 500; }
 
     .vital-signs {
       display: grid;
-      min-height: 58px;
+      min-height: 50px;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      margin: auto -16px 0;
+      margin: auto -12px 0;
       border-top: 1px solid #e8edf3;
       background: #fbfcfe;
     }
@@ -243,15 +243,15 @@ export class EmisBedCard extends LitElement {
       display: grid;
       min-width: 0;
       place-content: center;
-      grid-template-columns: 16px minmax(0, auto);
-      column-gap: 5px;
-      padding: 8px 6px 6px;
+      grid-template-columns: 14px minmax(0, auto);
+      column-gap: 4px;
+      padding: 6px 3px 5px;
       text-align: center;
     }
     .vital-item + .vital-item { border-left: 1px solid #edf1f5; }
     .vital-icon {
-      width: 15px;
-      height: 15px;
+      width: 13px;
+      height: 13px;
       align-self: center;
       background: currentColor;
       mask: var(--vital-icon) center / contain no-repeat;
@@ -261,8 +261,8 @@ export class EmisBedCard extends LitElement {
     .vital-oxygen { color: #168bd2; }
     .vital-pressure { color: #6f78e8; }
     .vital-temperature { color: #7869df; }
-    .vital-value { min-width: 0; overflow: hidden; color: #26354a; font-size: 12px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
-    .vital-label { grid-column: 1 / -1; margin-top: 2px; color: #8390a1; font-size: 9px; white-space: nowrap; }
+    .vital-value { min-width: 0; overflow: hidden; color: #26354a; font-size: 11px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+    .vital-label { grid-column: 1 / -1; margin-top: 1px; color: #8390a1; font-size: 8px; white-space: nowrap; }
 
     .triage-popover {
       width: min(260px, calc(100vw - 16px));
@@ -302,12 +302,12 @@ export class EmisBedCard extends LitElement {
       article { transition: none; }
     }
 
-    @container (max-width: 310px) {
-      .card-header { padding-right: 12px; padding-left: 12px; }
-      .card-body { padding-right: 12px; padding-left: 12px; }
+    @container (max-width: 285px) {
+      .card-header { padding-right: 10px; padding-left: 10px; }
+      .card-body { padding-right: 10px; padding-left: 10px; }
       .clinical-details { margin-left: 0; }
-      .vital-signs { margin-right: -12px; margin-left: -12px; }
-      .header-context { gap: 6px; }
+      .vital-signs { margin-right: -10px; margin-left: -10px; }
+      .header-context { gap: 5px; }
     }
   `;
 
@@ -454,6 +454,17 @@ export class EmisBedCard extends LitElement {
     return this.getValueFrom(...fields) || fallback;
   }
 
+  private usesLatestVitalSign(): boolean {
+    const value = String(this.bed.latestVitalLoaded ?? '').toLocaleLowerCase();
+    return value === 'true' || value === '1';
+  }
+
+  private getDisplayedVitalValue(latestField: string, fallbackFields: string[]): string {
+    return this.usesLatestVitalSign()
+      ? this.getVitalValue([latestField])
+      : this.getVitalValue(fallbackFields);
+  }
+
   private getSelectedDetail(): BedCardSelectedDetail {
     return {bed: this.bed, index: this.index, key: this.getBedKey()};
   }
@@ -573,19 +584,25 @@ export class EmisBedCard extends LitElement {
   }
 
   private renderVitalSigns() {
-    const pressureUp = this.getVitalValue(['sbpupNbr', 'systolicPressure', 'cstSsy']);
-    const pressureDown = this.getVitalValue(['sbpdownNbr', 'diastolicPressure', 'cstSzy']);
+    const pressureUp = this.getDisplayedVitalValue(
+      'latestSystolicPressure',
+      ['sbpupNbr', 'systolicPressure', 'cstSsy']
+    );
+    const pressureDown = this.getDisplayedVitalValue(
+      'latestDiastolicPressure',
+      ['sbpdownNbr', 'diastolicPressure', 'cstSzy']
+    );
     const vitals = [
       {
         className: 'vital-heart',
         icon: HEART_IMAGE,
-        value: this.getVitalValue(['hrtRte', 'heartRate', 'pulse', 'cstMaibo']),
+        value: this.getDisplayedVitalValue('latestHeartRate', ['hrtRte', 'heartRate', 'pulse', 'cstMaibo']),
         label: '次/分'
       },
       {
         className: 'vital-oxygen',
         icon: OXYGEN_IMAGE,
-        value: this.getVitalValue(['oxyNbr', 'oxygenSaturation', 'spo2']),
+        value: this.getDisplayedVitalValue('latestOxygenSaturation', ['oxyNbr', 'oxygenSaturation', 'spo2']),
         label: 'SpO₂ %'
       },
       {
@@ -597,12 +614,17 @@ export class EmisBedCard extends LitElement {
       {
         className: 'vital-temperature',
         icon: TEMPERATURE_IMAGE,
-        value: this.getVitalValue(['tmpNbr', 'temperature', 'cstTemp']),
+        value: this.getDisplayedVitalValue('latestTemperature', ['tmpNbr', 'temperature', 'cstTemp']),
         label: '℃'
       }
     ];
+    const recordedAt = this.getValue('latestVitalRecordedAt');
     return html`
-      <div class="vital-signs" aria-label="最近生命体征">
+      <div
+        class="vital-signs"
+        aria-label=${recordedAt ? `最近生命体征，记录时间 ${recordedAt}` : '最近生命体征'}
+        title=${recordedAt ? `最近记录：${recordedAt}` : ''}
+      >
         ${vitals.map(vital => html`
           <div class="vital-item">
             <span

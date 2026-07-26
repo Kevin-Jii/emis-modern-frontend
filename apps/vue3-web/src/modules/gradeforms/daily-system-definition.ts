@@ -305,7 +305,7 @@ export const dailySystemAssessmentDefinition: AssessmentDefinition = {
       fields: [
         multi('xlshpgJsztCod', '精神状态', [opt('1', '配合治疗'), opt('2', '否认疾病'), opt('3', '平静'), opt('4', '自杀自残倾向')]),
         {key: 'xlshpgJsztQt', label: '其他状态', type: 'boolean'},
-        area('zcddexpfMemo', '心理社会补充')
+        area('xlshpgMemo', '心理社会补充')
       ]
     },
     {

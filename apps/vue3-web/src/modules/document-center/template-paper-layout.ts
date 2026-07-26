@@ -26,6 +26,8 @@ const PAPER_DIMENSIONS: Record<PaperSize, {widthMm: number; heightMm: number}> =
 const CONTROLLED_PAGE_RULE_START = '/* EMIS_TEMPLATE_PAGE_RULE_START */';
 const CONTROLLED_PAGE_RULE_END = '/* EMIS_TEMPLATE_PAGE_RULE_END */';
 export const MAX_TEMPLATE_PAGE_COUNT = 100;
+export const DOCUMENT_HEADER_HEIGHT_MM = 14;
+export const DOCUMENT_FOOTER_HEIGHT_MM = 10;
 const ROOT_LAYOUT_PROPERTIES = new Set([
   'color', 'direction', 'font', 'font-family', 'font-feature-settings', 'font-kerning', 'font-optical-sizing',
   'font-size', 'font-stretch', 'font-style', 'font-variant', 'font-variation-settings', 'font-weight', 'hyphens',
@@ -208,11 +210,14 @@ export function synchronizeTemplatePageCss(
   css: string,
   paperSize: PaperSize,
   orientation: PaperOrientation,
-  layout: TemplatePaperLayout
+  layout: TemplatePaperLayout,
+  reserved: {headerMm?: number; footerMm?: number} = {}
 ) {
   const size = pageSizeValue(paperSize, orientation, layout);
   const {top, right, bottom, left} = layout.margins;
-  const margin = `${top}mm ${right}mm ${bottom}mm ${left}mm`;
+  const effectiveTop = top + Math.max(0, reserved.headerMm || 0);
+  const effectiveBottom = bottom + Math.max(0, reserved.footerMm || 0);
+  const margin = `${effectiveTop}mm ${right}mm ${effectiveBottom}mm ${left}mm`;
   const userCss = removeControlledPageRules(css);
   const controlledRule = `${CONTROLLED_PAGE_RULE_START}\n@page {\n  size: ${size} !important;\n  margin: ${margin} !important;\n}\n${CONTROLLED_PAGE_RULE_END}`;
   return userCss ? `${userCss}\n\n${controlledRule}` : controlledRule;

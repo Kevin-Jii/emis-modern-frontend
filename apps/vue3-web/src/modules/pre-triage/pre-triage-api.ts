@@ -303,6 +303,18 @@ export function lookupPreTriagePatient(context: PreTriageApiContext, visitCard: 
   return request<PreTriageLookupResult>(context, `/pre-triage/patients/lookup?vstCad=${encodeURIComponent(visitCard.trim())}`);
 }
 
+// 根据急诊就诊序号精确读取预检登记，避免同一就诊卡存在多次就诊时串用最近记录。
+export function getPreTriagePatientByEmgSeq(context: PreTriageApiContext, emgSeq: string | number) {
+  const sequence = String(emgSeq).trim();
+  if (!/^[1-9]\d*$/.test(sequence)) {
+    throw new PreTriageApiError('emgSeq 必须是有效的患者就诊序号', 400, 'EMG_SEQ_REQUIRED');
+  }
+  return request<PreTriageLookupResult>(
+    context,
+    `/pre-triage/empbyempseq?emgSeq=${encodeURIComponent(sequence)}`
+  );
+}
+
 // 保存一条预检登记，并返回后端生成的急诊就诊序号。
 export function createPreTriageRegistration(context: PreTriageApiContext, input: PreTriageRegistrationInput) {
   return request<{patientId: number; projectId: number; emgSeq: number; version: number}>(

@@ -61,15 +61,13 @@ function parameterVisible(paramCode: string) {
   return isParameterVisible(props.formParameters, paramCode, true);
 }
 
-// 体温达到 37.3℃ 时联动发热快速分诊和筛查；降温后只移除发热编码。
+// 体温达到 37.3℃ 时将快速分诊切换为“发热”；降温后仅在当前仍为发热时取消。
 function handleTemperatureChange(value: number | undefined) {
-  const selected = new Set(form.value.quickTriage);
   if (value === undefined || value < 37.3) {
-    if (selected.delete('10')) applyQuickTriageSelection(form.value, [...selected]);
+    if (form.value.quickTriage[0] === '10') applyQuickTriageSelection(form.value, []);
     return;
   }
-  selected.add('10');
-  applyQuickTriageSelection(form.value, [...selected]);
+  applyQuickTriageSelection(form.value, ['10']);
   const temperatureRule = props.formParameters.find(rule => rule.paramCode === 'tmpNbr');
   if (!temperatureRule || temperatureRule.isAlert) emit('requestFeverScreening');
 }
@@ -196,13 +194,13 @@ onBeforeUnmount(() => stopVitalCollection());
 </template>
 
 <style scoped>
-.section-tools { display: flex; align-items: center; justify-content: space-between; margin-bottom: 7px; }
+.section-tools { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
 .section-tools h3 { margin: 0; padding-left: 7px; border-left: 3px solid #0c68d6; color: #405167; font-size: 12px; line-height: 16px; }
-.vital-warning { display: flex; justify-content: flex-end; min-height: 24px; margin: 2px 0 3px; padding-right: 8px; }
+.vital-warning { display: flex; justify-content: flex-end; min-height: 22px; margin: 1px 0 2px; padding-right: 6px; }
 .vital-warning :deep(.el-checkbox__label) { color: #d33b30; font-weight: 650; }
-.supplementary-row { display: grid; grid-template-columns: repeat(2, minmax(240px, 1fr)); gap: 0 8px; }
+.supplementary-row { display: grid; grid-template-columns: repeat(2, minmax(240px, 360px)); justify-content: start; gap: 0 8px; }
 :deep(emis-vital-signs) { width: 100%; --emis-primary: #0c68d6; }
-@media (max-width: 1250px) {
-  .supplementary-row { grid-template-columns: 1fr; }
+@media (max-width: 1050px) {
+  .supplementary-row { grid-template-columns: minmax(240px, 360px); }
 }
 </style>

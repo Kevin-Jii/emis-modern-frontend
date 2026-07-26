@@ -108,12 +108,12 @@ async function lookupPatient() {
 
 <style scoped>
 .card-section, .patient-section { min-width: 0; border: 1px solid #e1e6ec; border-radius: 5px; }
-.card-section { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 8px; padding: 8px; }
-.patient-avatar { display: grid; width: 50px; height: 68px; place-items: center; border-radius: 4px; color: #0c68d6; background: #edf5fd; font-size: 15px; font-weight: 700; }
+.card-section { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 6px; padding: 6px; }
+.patient-avatar { display: grid; width: 42px; height: 58px; place-items: center; border-radius: 3px; color: #0c68d6; background: #edf5fd; font-size: 14px; font-weight: 700; }
 .card-content { min-width: 0; }
-.card-buttons { display: flex; gap: 4px; margin-bottom: 7px; }
+.card-buttons { display: flex; gap: 3px; margin-bottom: 4px; }
 .card-buttons :deep(.el-button) { min-width: 0; flex: 1; padding: 5px 6px; margin-left: 0; font-size: 10px; }
-.patient-section { display: grid; align-content: center; padding: 7px 9px 0; }
+.patient-section { display: grid; align-content: center; padding: 5px 7px 0; }
 .patient-row { display: grid; grid-template-columns: 0.8fr 0.7fr 1.2fr; gap: 4px; }
 .age-row { grid-template-columns: 0.65fr 0.35fr 1fr; }
 .identity-row { grid-template-columns: 1fr 1.3fr; }

@@ -18,17 +18,32 @@ const emit = defineEmits<{
 }>();
 
 const groupedMenus = computed(() => {
-  const groups = new Map<string, ApplicationMenu[]>();
-  for (const menu of props.application.menus.filter(item => item.navigationVisible)) {
-    const key = menu.group || '功能菜单';
-    groups.set(key, [...(groups.get(key) || []), menu]);
+  const allDirectories = new Map(props.application.menus
+    .filter(item => item.nodeType === 'DIRECTORY')
+    .map(item => [item.menuId, item]));
+  const pageMenus = props.application.menus.filter(item => item.nodeType !== 'DIRECTORY' && item.navigationVisible);
+  const result: Array<{
+    name: string;
+    key: string;
+    menus: ApplicationMenu[];
+    singleMenu?: ApplicationMenu;
+    directoryMenu?: ApplicationMenu;
+  }> = [];
+  for (const item of props.application.menus) {
+    if (item.nodeType === 'DIRECTORY') {
+      if (!item.navigationVisible) continue;
+      const menus = pageMenus.filter(menu => menu.parentMenuId === item.menuId);
+      if (menus.length) result.push({name: item.title, key: `directory:${item.menuId}`, menus, directoryMenu: item});
+      continue;
+    }
+    if (!item.navigationVisible || (item.parentMenuId && allDirectories.has(item.parentMenuId))) continue;
+    result.push({name: item.title, key: `menu:${item.menuId}`, menus: [item], singleMenu: item});
   }
-  return [...groups.entries()].map(([name, menus]) => ({
-    name,
-    menus,
-    singleMenu: menus.length === 1 ? menus[0] : undefined
-  }));
+  return result;
 });
+const defaultOpeneds = computed(() => groupedMenus.value
+  .filter(group => !group.singleMenu && group.menus.some(menu => menu.path === props.activePath))
+  .map(group => group.key));
 
 function handleMenuSelect(path: string) {
   const menu = props.application.menus.find(item => item.path === path);
@@ -58,62 +73,66 @@ function handleMenuSelect(path: string) {
         </div>
       </header>
 
-      <nav class="business-top-navigation" :aria-label="`${application.name}菜单`">
-        <ElMenu
-          class="business-horizontal-menu"
-          mode="horizontal"
-          :default-active="activePath"
-          :ellipsis="true"
-          @select="handleMenuSelect"
-        >
-          <template v-for="group in groupedMenus" :key="group.name">
-            <ElMenuItem
-              v-if="group.singleMenu"
-              :index="group.singleMenu.path"
-              :disabled="group.singleMenu.external && !group.singleMenu.externalConfigured"
-            >
-              <ElTooltip
-                :disabled="!group.singleMenu.external"
-                :content="group.singleMenu.externalConfigured ? '在新页面打开' : '未配置跳转参数，暂不可用'"
-                placement="bottom"
+      <div class="business-workspace">
+        <nav class="business-side-navigation" :aria-label="`${application.name}菜单`">
+          <ElMenu
+            class="business-vertical-menu"
+            :default-active="activePath"
+            :default-openeds="defaultOpeneds"
+            @select="handleMenuSelect"
+          >
+            <template v-for="group in groupedMenus" :key="group.key">
+              <ElMenuItem
+                v-if="group.singleMenu"
+                :index="group.singleMenu.path"
+                :disabled="group.singleMenu.external && !group.singleMenu.externalConfigured"
               >
-                <span class="business-menu-label">
-                  <span class="business-menu-icon" aria-hidden="true"><component :is="group.singleMenu.icon" /></span>
-                  <span>{{ group.singleMenu.title }}</span>
-                  <TopRight v-if="group.singleMenu.external" class="external-launch-icon" aria-hidden="true" />
-                </span>
-              </ElTooltip>
-            </ElMenuItem>
-            <ElSubMenu v-else :index="`group:${group.name}`">
-              <template #title>{{ group.name }}</template>
-              <ElMenuItem v-for="menu in group.menus" :key="menu.id" :index="menu.path" :disabled="menu.external && !menu.externalConfigured">
                 <ElTooltip
-                  :disabled="!menu.external"
-                  :content="menu.externalConfigured ? '在新页面打开' : '未配置跳转参数，暂不可用'"
+                  :disabled="!group.singleMenu.external"
+                  :content="group.singleMenu.externalConfigured ? '在新页面打开' : '未配置跳转参数，暂不可用'"
                   placement="right"
                 >
                   <span class="business-menu-label">
-                    <span class="business-menu-icon" aria-hidden="true"><component :is="menu.icon" /></span>
-                    <span>{{ menu.title }}</span>
-                    <TopRight v-if="menu.external" class="external-launch-icon" aria-hidden="true" />
+                    <span class="business-menu-icon" aria-hidden="true"><component :is="group.singleMenu.icon" /></span>
+                    <span>{{ group.singleMenu.title }}</span>
+                    <TopRight v-if="group.singleMenu.external" class="external-launch-icon" aria-hidden="true" />
                   </span>
                 </ElTooltip>
               </ElMenuItem>
-            </ElSubMenu>
-          </template>
-        </ElMenu>
-      </nav>
+              <ElSubMenu v-else :index="group.key">
+                <template #title>
+                  <span class="business-menu-icon" aria-hidden="true"><component :is="group.directoryMenu?.icon" /></span>
+                  <span>{{ group.name }}</span>
+                </template>
+                <ElMenuItem v-for="menu in group.menus" :key="menu.id" :index="menu.path" :disabled="menu.external && !menu.externalConfigured">
+                  <ElTooltip
+                    :disabled="!menu.external"
+                    :content="menu.externalConfigured ? '在新页面打开' : '未配置跳转参数，暂不可用'"
+                    placement="right"
+                  >
+                    <span class="business-menu-label">
+                      <span class="business-menu-icon" aria-hidden="true"><component :is="menu.icon" /></span>
+                      <span>{{ menu.title }}</span>
+                      <TopRight v-if="menu.external" class="external-launch-icon" aria-hidden="true" />
+                    </span>
+                  </ElTooltip>
+                </ElMenuItem>
+              </ElSubMenu>
+            </template>
+          </ElMenu>
+        </nav>
 
-      <main class="business-content">
-        <slot />
-      </main>
+        <main class="business-content">
+          <slot />
+        </main>
+      </div>
     </section>
   </div>
 </template>
 
 <style scoped>
 .business-shell { width: 100%; height: 100dvh; overflow: hidden; color: #25313d; background: #f5f7fa; }
-.business-main { display: grid; min-width: 0; min-height: 0; height: 100%; grid-template-rows: 56px auto minmax(0, 1fr); overflow: hidden; }
+.business-main { display: grid; min-width: 0; min-height: 0; height: 100%; grid-template-rows: 56px minmax(0, 1fr); overflow: hidden; }
 .business-topbar {
   display: flex;
   min-width: 0;
@@ -184,23 +203,27 @@ function handleMenuSelect(path: string) {
   font-weight: 700;
 }
 
-.business-top-navigation { min-width: 0; min-height: 52px; border-bottom: 1px solid #dfe5eb; background: #fff; }
-.business-horizontal-menu {
-  width: 100%;
-  border-bottom: 0;
+.business-workspace { display: grid; min-width: 0; min-height: 0; grid-template-columns: 192px minmax(0, 1fr); overflow: hidden; }
+.business-side-navigation { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; border-right: 1px solid #dfe5eb; background: #fff; scrollbar-gutter: stable; }
+.business-vertical-menu {
+  min-height: 100%;
+  border-right: 0;
   --el-menu-bg-color: #fff;
   --el-menu-text-color: #526171;
-  --el-menu-hover-bg-color: #f6f8fa;
-  --el-menu-active-color: #0b56ad;
-  --el-menu-horizontal-height: 52px;
+  --el-menu-hover-bg-color: #f2f6fa;
+  --el-menu-active-color: var(--app-color, #0b56ad);
+  --el-menu-item-height: 42px;
+  --el-menu-sub-item-height: 38px;
 }
-.business-horizontal-menu :deep(.el-sub-menu__title) { gap: 6px; padding: 0 18px; border-bottom-width: 2px; font-size: 12px; }
-.business-horizontal-menu :deep(.el-sub-menu__title:hover) { color: #0b56ad; background: #f6f8fa; }
-.business-horizontal-menu :deep(.el-sub-menu.is-active > .el-sub-menu__title) { color: #0b56ad; border-bottom-color: #0b56ad; }
-.business-horizontal-menu :deep(.el-menu--popup) { background: #fff; }
+.business-vertical-menu :deep(.el-menu-item),
+.business-vertical-menu :deep(.el-sub-menu__title) { min-width: 0; gap: 6px; padding-right: 12px; font-size: 12px; }
+.business-vertical-menu :deep(.el-menu-item.is-active) { background: var(--app-soft, #eaf3fd); font-weight: 650; }
+.business-vertical-menu :deep(.el-sub-menu.is-active > .el-sub-menu__title) { color: var(--app-color, #0b56ad); }
+.business-vertical-menu :deep(.el-sub-menu .el-menu-item) { min-width: 0; padding-left: 34px; }
 :global(.business-menu-icon) { display: inline-flex; width: 18px; height: 18px; flex: 0 0 18px; align-items: center; justify-content: center; margin-right: 6px; vertical-align: middle; }
 :global(.business-menu-icon svg) { display: block; width: 18px !important; height: 18px !important; }
-.business-menu-label { display: inline-flex; min-width: 0; align-items: center; }
+.business-menu-label { display: inline-flex; min-width: 0; max-width: 100%; align-items: center; overflow: hidden; }
+.business-menu-label > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .external-launch-icon { width: 13px; height: 13px; flex: 0 0 13px; margin-left: 5px; color: #7f8c99; }
 
 .business-content {
@@ -213,10 +236,12 @@ function handleMenuSelect(path: string) {
 @media (max-width: 760px) {
   .business-topbar { padding: 0 12px; }
   .business-breadcrumb > span { display: none; }
-  .business-horizontal-menu :deep(.el-sub-menu__title) { padding: 0 12px; }
+  .business-workspace { grid-template-columns: 164px minmax(0, 1fr); }
+  .business-vertical-menu :deep(.el-menu-item),
+  .business-vertical-menu :deep(.el-sub-menu__title) { padding-right: 8px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .business-top-navigation { scroll-behavior: auto; }
+  .business-side-navigation { scroll-behavior: auto; }
 }
 </style>

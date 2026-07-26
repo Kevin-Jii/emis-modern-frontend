@@ -67,15 +67,15 @@ function updateNrsScore(value: Record<string, unknown>) {
 </template>
 
 <style scoped>
-.form-section { margin-top: 7px; padding-top: 8px; border-top: 1px dashed #dfe5ec; }
-h3 { margin: 0 0 7px; color: #405167; font-size: 12px; line-height: 18px; }
+.form-section { margin-top: 4px; padding-top: 5px; border-top: 1px dashed #dfe5ec; }
+h3 { margin: 0 0 4px; color: #405167; font-size: 12px; line-height: 18px; }
 .type-field { margin-bottom: 4px; }
 .type-field :deep(.el-radio-group) { display: flex; min-height: 28px; align-items: center; flex-wrap: wrap; gap: 2px 16px; }
 .type-field :deep(.el-radio) { height: 26px; margin-right: 0; }
 .type-field :deep(.el-radio__label) { padding-left: 5px; font-size: 11px; }
-.score-field { min-height: 76px; margin-bottom: 3px; }
+.score-field { min-height: 66px; margin-bottom: 2px; }
 .score-field :deep(.el-form-item__content) { display: block; min-width: 0; }
-.score-control { width: 100%; min-width: 0; padding: 3px 0 5px; }
+.score-control { width: 100%; min-width: 0; padding: 2px 0 3px; }
 .pain-level-field { margin-bottom: 2px; }
 .pain-level-field strong { min-width: 72px; font-size: 12px; }
 .pain-score { margin-left: 12px; color: #687386; }

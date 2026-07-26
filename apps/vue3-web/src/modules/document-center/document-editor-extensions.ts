@@ -1,0 +1,451 @@
+import {Mark, Node as TiptapNode, mergeAttributes, type NodeViewRenderer} from '@tiptap/core';
+import Highlight from '@tiptap/extension-highlight';
+import {TableKit} from '@tiptap/extension-table';
+import TextAlign from '@tiptap/extension-text-align';
+import {Color, FontSize, LineHeight, TextStyle} from '@tiptap/extension-text-style';
+import {decodePeriodontalChartPayload, renderPeriodontalChartHtml} from './periodontal-chart';
+
+type DocumentChoiceAttributes = {
+  checked?: boolean;
+};
+
+export type DocumentImageAttributes = {
+  src: string;
+  alt?: string;
+  width?: number;
+  height?: number;
+  kind?: string;
+  content?: string;
+  format?: string;
+};
+
+declare module '@tiptap/core' {
+  interface Commands<ReturnType> {
+    documentCheckbox: {
+      insertDocumentCheckbox: (attributes?: DocumentChoiceAttributes) => ReturnType;
+      toggleDocumentCheckboxAt: (position: number) => ReturnType;
+    };
+    documentRadio: {
+      insertDocumentRadio: () => ReturnType;
+      selectDocumentRadioAt: (position: number) => ReturnType;
+    };
+    documentImage: {
+      insertDocumentImage: (attributes: DocumentImageAttributes) => ReturnType;
+    };
+  }
+}
+
+type DocumentChoiceKind = 'checkbox' | 'radio';
+
+const DOCUMENT_CHOICE_STYLE = [
+  'display: inline-block',
+  'width: 1em',
+  'height: 1em',
+  'margin: 0 0.18em',
+  'color: #1f2937',
+  'font-size: 1.05em',
+  'line-height: 1',
+  'text-align: center',
+  'vertical-align: -0.08em'
+].join('; ');
+
+function choiceSymbol(kind: DocumentChoiceKind, checked: boolean) {
+  if (kind === 'checkbox') return checked ? '☑' : '☐';
+  return checked ? '◉' : '○';
+}
+
+function choiceHtmlAttributes(kind: DocumentChoiceKind, checked: boolean) {
+  const name = kind === 'checkbox' ? '复选框' : '单选框';
+  return {
+    [`data-document-${kind}`]: 'true',
+    'data-checked': checked ? 'true' : 'false',
+    'aria-checked': checked ? 'true' : 'false',
+    'aria-label': `${checked ? '已选中' : '未选中'}${name}`,
+    role: kind,
+    class: `document-inline-${kind}`,
+    contenteditable: 'false',
+    style: DOCUMENT_CHOICE_STYLE
+  };
+}
+
+function updateChoiceDom(dom: HTMLSpanElement, kind: DocumentChoiceKind, checked: boolean) {
+  for (const [name, value] of Object.entries(choiceHtmlAttributes(kind, checked))) dom.setAttribute(name, value);
+  dom.tabIndex = 0;
+  dom.textContent = choiceSymbol(kind, checked);
+}
+
+function documentChoiceNodeView(kind: DocumentChoiceKind): NodeViewRenderer {
+  return ({node, editor, getPos}) => {
+    let currentNode = node;
+    const dom = document.createElement('span');
+    updateChoiceDom(dom, kind, Boolean(currentNode.attrs.checked));
+
+    const activate = () => {
+      if (!editor.isEditable || typeof getPos !== 'function') return;
+      const position = getPos();
+      if (typeof position !== 'number') return;
+      if (kind === 'checkbox') editor.commands.toggleDocumentCheckboxAt(position);
+      else editor.commands.selectDocumentRadioAt(position);
+      editor.commands.focus(undefined, {scrollIntoView: false});
+    };
+    const onClick = (event: MouseEvent) => {
+      event.preventDefault();
+      activate();
+    };
+    const onKeydown = (event: KeyboardEvent) => {
+      if (event.key !== ' ' && event.key !== 'Enter') return;
+      event.preventDefault();
+      activate();
+    };
+    dom.addEventListener('click', onClick);
+    dom.addEventListener('keydown', onKeydown);
+
+    return {
+      dom,
+      update(updatedNode) {
+        if (updatedNode.type !== currentNode.type) return false;
+        currentNode = updatedNode;
+        updateChoiceDom(dom, kind, Boolean(currentNode.attrs.checked));
+        return true;
+      },
+      stopEvent: event => event.target === dom,
+      ignoreMutation: () => true,
+      destroy() {
+        dom.removeEventListener('click', onClick);
+        dom.removeEventListener('keydown', onKeydown);
+      }
+    };
+  };
+}
+
+function parseChoiceChecked(element: HTMLElement) {
+  return element.getAttribute('data-checked') === 'true' || element.getAttribute('aria-checked') === 'true';
+}
+
+function positiveImageDimension(value: unknown) {
+  const dimension = Number(value);
+  return Number.isFinite(dimension) && dimension > 0 ? Math.round(dimension) : undefined;
+}
+
+export const documentFontSizes = [
+  {label: '初号', value: '42pt'},
+  {label: '小初', value: '36pt'},
+  {label: '一号', value: '26pt'},
+  {label: '小一', value: '24pt'},
+  {label: '二号', value: '22pt'},
+  {label: '小二', value: '18pt'},
+  {label: '三号', value: '16pt'},
+  {label: '小三', value: '15pt'},
+  {label: '四号', value: '14pt'},
+  {label: '小四', value: '12pt'},
+  {label: '五号', value: '10.5pt'},
+  {label: '小五', value: '9pt'},
+  {label: '六号', value: '7.5pt'},
+  {label: '小六', value: '6.5pt'},
+  {label: '七号', value: '5.5pt'},
+  {label: '八号', value: '5pt'}
+] as const;
+
+export const documentLineHeights = [
+  {label: '单倍', value: '1'},
+  {label: '1.25 倍', value: '1.25'},
+  {label: '1.5 倍', value: '1.5'},
+  {label: '1.75 倍', value: '1.75'},
+  {label: '2 倍', value: '2'}
+] as const;
+
+export const FillableUnderline = Mark.create({
+  name: 'fillableUnderline',
+  inclusive: true,
+  spanning: true,
+
+  parseHTML() {
+    return [{tag: 'span[data-fillable-underline]'}];
+  },
+
+  renderHTML({HTMLAttributes}) {
+    return [
+      'span',
+      mergeAttributes(HTMLAttributes, {
+        'data-fillable-underline': 'true',
+        class: 'document-fillable-underline'
+      }),
+      0
+    ];
+  }
+});
+
+export const DocumentTextBoxMark = Mark.create({
+  name: 'documentTextBox',
+  inclusive: true,
+  spanning: true,
+
+  parseHTML() {
+    return [{tag: 'span[data-document-textbox]'}];
+  },
+
+  renderHTML({HTMLAttributes}) {
+    return [
+      'span',
+      mergeAttributes(HTMLAttributes, {
+        'data-document-textbox': 'true',
+        class: 'document-inline-textbox',
+        style: 'border:0;outline:0;background:transparent'
+      }),
+      0
+    ];
+  }
+});
+
+export const DocumentCheckboxNode = TiptapNode.create({
+  name: 'documentCheckbox',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  selectable: false,
+
+  addAttributes() {
+    return {
+      checked: {
+        default: false,
+        parseHTML: parseChoiceChecked,
+        renderHTML: attributes => ({'data-checked': attributes.checked ? 'true' : 'false'})
+      }
+    };
+  },
+
+  parseHTML() {
+    return [{tag: 'span[data-document-checkbox]'}];
+  },
+
+  renderHTML({node, HTMLAttributes}) {
+    const checked = Boolean(node.attrs.checked);
+    return ['span', mergeAttributes(HTMLAttributes, choiceHtmlAttributes('checkbox', checked)), choiceSymbol('checkbox', checked)];
+  },
+
+  renderText({node}) {
+    return choiceSymbol('checkbox', Boolean(node.attrs.checked));
+  },
+
+  addCommands() {
+    return {
+      insertDocumentCheckbox: (attributes = {}) => ({commands}) => commands.insertContent({
+        type: this.name,
+        attrs: {checked: Boolean(attributes.checked)}
+      }),
+      toggleDocumentCheckboxAt: position => ({state, dispatch}) => {
+        const node = state.doc.nodeAt(position);
+        if (node?.type.name !== this.name) return false;
+        if (dispatch) {
+          dispatch(state.tr.setNodeMarkup(position, undefined, {
+            ...node.attrs,
+            checked: !Boolean(node.attrs.checked)
+          }));
+        }
+        return true;
+      }
+    };
+  },
+
+  addNodeView() {
+    return documentChoiceNodeView('checkbox');
+  }
+});
+
+export const DocumentRadioNode = TiptapNode.create({
+  name: 'documentRadio',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  selectable: false,
+
+  addAttributes() {
+    return {
+      checked: {
+        default: false,
+        parseHTML: parseChoiceChecked,
+        renderHTML: attributes => ({'data-checked': attributes.checked ? 'true' : 'false'})
+      }
+    };
+  },
+
+  parseHTML() {
+    return [{tag: 'span[data-document-radio]'}];
+  },
+
+  renderHTML({node, HTMLAttributes}) {
+    const checked = Boolean(node.attrs.checked);
+    return ['span', mergeAttributes(HTMLAttributes, choiceHtmlAttributes('radio', checked)), choiceSymbol('radio', checked)];
+  },
+
+  renderText({node}) {
+    return choiceSymbol('radio', Boolean(node.attrs.checked));
+  },
+
+  addCommands() {
+    return {
+      insertDocumentRadio: () => ({commands}) => commands.insertContent({type: this.name}),
+      selectDocumentRadioAt: position => ({state, dispatch}) => {
+        const selectedNode = state.doc.nodeAt(position);
+        if (selectedNode?.type.name !== this.name) return false;
+
+        const resolvedPosition = state.doc.resolve(position);
+        const parent = resolvedPosition.parent;
+        const parentStart = resolvedPosition.start();
+        const transaction = state.tr;
+        let changed = !Boolean(selectedNode.attrs.checked);
+
+        if (parent.type.name === 'paragraph') {
+          parent.forEach((node, offset) => {
+            const nodePosition = parentStart + offset;
+            if (nodePosition === position || node.type.name !== this.name || !node.attrs.checked) return;
+            transaction.setNodeMarkup(nodePosition, undefined, {...node.attrs, checked: false});
+            changed = true;
+          });
+        }
+        if (!selectedNode.attrs.checked) {
+          transaction.setNodeMarkup(position, undefined, {...selectedNode.attrs, checked: true});
+        }
+        if (dispatch && changed) dispatch(transaction);
+        return true;
+      }
+    };
+  },
+
+  addNodeView() {
+    return documentChoiceNodeView('radio');
+  }
+});
+
+export const DocumentImageNode = TiptapNode.create({
+  name: 'documentImage',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  draggable: true,
+  selectable: true,
+
+  addAttributes() {
+    return {
+      src: {
+        default: '',
+        parseHTML: element => element.getAttribute('src') || ''
+      },
+      alt: {
+        default: '',
+        parseHTML: element => element.getAttribute('alt') || ''
+      },
+      width: {
+        default: undefined,
+        parseHTML: element => positiveImageDimension(element.getAttribute('width')),
+        renderHTML: attributes => positiveImageDimension(attributes.width) ? {width: positiveImageDimension(attributes.width)} : {}
+      },
+      height: {
+        default: undefined,
+        parseHTML: element => positiveImageDimension(element.getAttribute('height')),
+        renderHTML: attributes => positiveImageDimension(attributes.height) ? {height: positiveImageDimension(attributes.height)} : {}
+      },
+      kind: {
+        default: 'image',
+        parseHTML: element => element.getAttribute('data-image-kind') || 'image',
+        rendered: false
+      },
+      content: {
+        default: '',
+        parseHTML: element => element.getAttribute('data-image-content') || '',
+        rendered: false
+      },
+      format: {
+        default: '',
+        parseHTML: element => element.getAttribute('data-barcode-format') || '',
+        rendered: false
+      }
+    };
+  },
+
+  parseHTML() {
+    return [{tag: 'img'}];
+  },
+
+  renderHTML({node, HTMLAttributes}) {
+    const kind = String(node.attrs.kind || 'image').replace(/[^a-z0-9-]/gi, '').toLowerCase() || 'image';
+    const content = String(node.attrs.content || '');
+    const format = String(node.attrs.format || '');
+    return ['img', mergeAttributes(HTMLAttributes, {
+      'data-document-image': 'true',
+      'data-image-kind': kind,
+      ...(content ? {'data-image-content': content} : {}),
+      ...(format ? {'data-barcode-format': format} : {}),
+      class: `document-inline-image is-${kind}`,
+      style: 'display:inline-block;max-width:100%;height:auto;object-fit:contain;vertical-align:middle'
+    })];
+  },
+
+  addCommands() {
+    return {
+      insertDocumentImage: attributes => ({commands}) => {
+        if (!attributes.src?.trim()) return false;
+        return commands.insertContent({
+          type: this.name,
+          attrs: {
+            ...attributes,
+            width: positiveImageDimension(attributes.width),
+            height: positiveImageDimension(attributes.height)
+          }
+        });
+      }
+    };
+  }
+});
+
+export const PeriodontalChartNode = TiptapNode.create({
+  name: 'periodontalChart',
+  group: 'block',
+  atom: true,
+  selectable: true,
+
+  addAttributes() {
+    return {
+      payload: {
+        default: '',
+        parseHTML: element => element.getAttribute('data-periodontal-chart') || '',
+        renderHTML: attributes => attributes.payload ? {
+          'data-periodontal-chart': attributes.payload,
+          'data-schema-version': '1'
+        } : {}
+      }
+    };
+  },
+
+  parseHTML() {
+    return [{tag: 'figure[data-periodontal-chart]'}];
+  },
+
+  renderHTML({node}) {
+    const payload = decodePeriodontalChartPayload(String(node.attrs.payload || ''));
+    const parsed = new DOMParser().parseFromString(renderPeriodontalChartHtml(payload), 'text/html');
+    return parsed.body.firstElementChild as HTMLElement;
+  },
+
+  renderText() {
+    return '牙周图';
+  }
+});
+
+export function createDocumentFormattingExtensions() {
+  return [
+    TextStyle,
+    Color.configure({types: ['textStyle']}),
+    FontSize.configure({types: ['textStyle']}),
+    LineHeight.configure({types: ['textStyle']}),
+    TextAlign.configure({types: ['heading', 'paragraph'], alignments: ['left', 'center', 'right']}),
+    Highlight.configure({multicolor: true}),
+    TableKit.configure({table: {resizable: true}}),
+    FillableUnderline,
+    DocumentTextBoxMark,
+    DocumentCheckboxNode,
+    DocumentRadioNode,
+    DocumentImageNode,
+    PeriodontalChartNode
+  ];
+}

@@ -7,6 +7,7 @@
     "dev": "vite --host 127.0.0.1 --port 8706",
     "build": "vite build",
     "typecheck": "vue-tsc --noEmit",
+    "test": "node tests/run-document-center-tests.mjs",
     "lint": "vue-tsc --noEmit",
     "clean": "rimraf dist"
   },
@@ -19,10 +20,15 @@
     "@emis/shared-store": "workspace:*",
     "@emis/ui-vue": "workspace:*",
     "@tiptap/core": "^3.28.0",
+    "@tiptap/extension-highlight": "^3.28.0",
     "@tiptap/extension-placeholder": "^3.28.0",
+    "@tiptap/extension-table": "^3.28.0",
+    "@tiptap/extension-text-align": "^3.28.0",
+    "@tiptap/extension-text-style": "^3.28.0",
     "@tiptap/starter-kit": "^3.28.0",
     "@tiptap/vue-3": "^3.28.0",
     "element-plus": "^2.14.3",
+    "jsbarcode": "^3.12.3",
     "qrcode": "^1.5.4",
     "vue": "^3.5.13",
     "vue-router": "^4.5.0"

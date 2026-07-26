@@ -61,12 +61,12 @@ function confirmAssessment(patch: Record<string, unknown>) {
 </template>
 
 <style scoped>
-.form-section { margin-top: 7px; padding-top: 8px; border-top: 1px dashed #dfe5ec; }
+.form-section { margin-top: 4px; padding-top: 5px; border-top: 1px dashed #dfe5ec; }
 h3 { margin: 0; padding-left: 7px; border-left: 3px solid #0c68d6; color: #405167; font-size: 12px; line-height: 16px; }
-.clinical-flags { display: grid; grid-template-columns: repeat(5, minmax(138px, 1fr)); gap: 6px; margin-top: 7px; }
-.clinical-flag { display: grid; min-height: 34px; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px; padding: 2px 5px; border: 1px solid #e1e6ec; border-radius: 3px; background: #fafbfd; }
+.clinical-flags { display: grid; grid-template-columns: repeat(5, minmax(132px, 176px)); justify-content: start; gap: 5px; margin-top: 5px; }
+.clinical-flag { display: grid; min-height: 32px; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 3px; padding: 1px 4px; border: 1px solid #e1e6ec; border-radius: 3px; background: #fafbfd; }
 .clinical-flag :deep(.el-checkbox) { min-width: 0; margin-right: 0; }
 .clinical-flag :deep(.el-checkbox__label) { padding-left: 4px; overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .clinical-flag :deep(.el-button) { padding: 5px 7px; }
-@media (max-width: 1250px) { .clinical-flags { grid-template-columns: repeat(3, minmax(150px, 1fr)); } }
+@media (max-width: 1050px) { .clinical-flags { grid-template-columns: repeat(3, minmax(150px, 176px)); } }
 </style>

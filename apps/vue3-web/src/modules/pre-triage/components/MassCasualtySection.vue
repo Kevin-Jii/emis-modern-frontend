@@ -28,8 +28,8 @@ function confirmMassCasualty(value: string) {
 </template>
 
 <style scoped>
-.form-section { margin-top: 7px; padding-top: 8px; border-top: 1px dashed #dfe5ec; }
-h3 { margin: 0 0 7px; color: #405167; font-size: 12px; line-height: 18px; }
+.form-section { margin-top: 4px; padding-top: 5px; border-top: 1px dashed #dfe5ec; }
+h3 { margin: 0 0 4px; color: #405167; font-size: 12px; line-height: 18px; }
 .inline-action { display: flex; min-width: 0; align-items: center; gap: 8px; }
 .inline-action :deep(.el-button) { width: 150px; margin-left: 0; }
 </style>

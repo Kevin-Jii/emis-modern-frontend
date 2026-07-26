@@ -89,11 +89,11 @@ function confirmCrams(value: {cirLvlCod: string; breLvlCod: string; bdyLvlCod: s
 </template>
 
 <style scoped>
-.score-section { display: grid; min-width: 0; grid-template-columns: repeat(5, 1fr); align-items: center; padding: 8px; border: 1px solid #e1e6ec; border-radius: 5px; }
-.grade-display, .score-section button { display: grid; min-width: 0; min-height: 74px; place-items: center; align-content: center; gap: 7px; border: 0; border-right: 1px solid #edf0f3; background: transparent; }
+.score-section { display: grid; min-width: 0; grid-template-columns: repeat(5, 1fr); align-items: center; padding: 6px; border: 1px solid #e1e6ec; border-radius: 5px; }
+.grade-display, .score-section button { display: grid; min-width: 0; min-height: 60px; place-items: center; align-content: center; gap: 4px; border: 0; border-right: 1px solid #edf0f3; background: transparent; }
 .score-section button:last-child { border-right: 0; }
 .score-section button { color: #606266; cursor: pointer; font: inherit; }
 .score-section button:hover, .score-section button:focus-visible { color: #0c68d6; background: #f6f9fd; outline: 0; }
-.grade-display strong, .score-section button strong { min-height: 24px; color: #ff8f1f; font-size: 20px; }
-.score-section button span { padding: 3px 7px; border: 1px solid #e6a23c; border-radius: 3px; color: #b66b00; background: #fff8e9; font-weight: 650; }
+.grade-display strong, .score-section button strong { min-height: 20px; color: #ff8f1f; font-size: 17px; }
+.score-section button span { padding: 2px 6px; border: 1px solid #e6a23c; border-radius: 3px; color: #b66b00; background: #fff8e9; font-weight: 650; }
 </style>

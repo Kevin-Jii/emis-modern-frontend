@@ -8,6 +8,8 @@ export type ApplicationMenuConfiguration = {
   menuId: number;
   projectId: number;
   applicationId: number;
+  parentMenuId: number | null;
+  nodeType: 'DIRECTORY' | 'PAGE';
   menuKey: string;
   title: string;
   path: string;
@@ -15,6 +17,8 @@ export type ApplicationMenuConfiguration = {
   iconKey: string;
   groupName: string;
   permissionModule: string;
+  permissionMask: number;
+  buttonPermissions: ApplicationMenuButtonPermission[];
   orderNum: number;
   enabled: boolean;
   navigationVisible: boolean;
@@ -22,6 +26,13 @@ export type ApplicationMenuConfiguration = {
   version: number;
   createdAt: string;
   updatedAt: string;
+};
+
+export type ApplicationMenuButtonPermission = {
+  buttonId: number;
+  code: string;
+  name: string;
+  createdAt?: string;
 };
 
 export type ApplicationConfiguration = {
@@ -53,9 +64,13 @@ export type ApplicationInput = Pick<ApplicationConfiguration,
   'softColor' | 'orderNum' | 'enabled' | 'defaultPath'> & {version?: number};
 
 export type ApplicationMenuInput = Pick<ApplicationMenuConfiguration,
-  'menuKey' | 'title' | 'path' | 'componentKey' | 'iconKey' | 'groupName' |
-  'permissionModule' | 'orderNum' | 'enabled' | 'navigationVisible' |
+  'parentMenuId' | 'nodeType' | 'menuKey' | 'title' | 'path' | 'componentKey' |
+  'iconKey' | 'groupName' | 'permissionModule' | 'permissionMask' |
+  'buttonPermissions' | 'orderNum' | 'enabled' | 'navigationVisible' |
   'patientContextRequired'> & {version?: number};
+
+export type ApplicationMenuReorderItem = Pick<ApplicationMenuConfiguration,
+  'menuId' | 'parentMenuId' | 'orderNum' | 'version'>;
 
 type ApiEnvelope<T> = {code?: number; message?: string; errorCode?: string; data?: T};
 
@@ -91,6 +106,10 @@ export function createApplicationMenu(context: ApplicationCenterContext, applica
 
 export function updateApplicationMenu(context: ApplicationCenterContext, applicationId: number, menuId: number, input: ApplicationMenuInput) {
   return request<ApplicationMenuConfiguration>(context, `/application-center/applications/${applicationId}/menus/${menuId}`, {method: 'PUT', body: JSON.stringify(input)});
+}
+
+export function reorderApplicationMenus(context: ApplicationCenterContext, applicationId: number, menus: ApplicationMenuReorderItem[]) {
+  return request<void>(context, `/application-center/applications/${applicationId}/menus/reorder`, {method: 'PUT', body: JSON.stringify({menus})});
 }
 
 export function deleteApplicationMenu(context: ApplicationCenterContext, applicationId: number, menuId: number) {

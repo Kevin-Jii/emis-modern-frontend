@@ -180,7 +180,7 @@ onMounted(() => { void loadPageConfiguration(); });
     <ElAlert v-if="errorMessage" class="page-alert" type="error" show-icon :title="errorMessage" @close="errorMessage = ''" />
     <ElAlert v-else-if="dictionaryIncomplete && !loadingDictionaries" class="page-alert" type="warning" :closable="false" show-icon title="当前项目的到院方式、病人去向、分科或预检分诊等级字典未完整配置" />
 
-    <ElForm ref="formRef" :model="form" :rules="rules" size="small" label-position="right" label-suffix="：">
+    <ElForm ref="formRef" class="register-form" :model="form" :rules="rules" size="small" label-position="right" label-suffix="：">
       <header class="register-header">
         <PatientInformationSection v-model="form" :context="apiContext" @error="setErrorMessage" />
         <TriageScoreSection v-model="form" :dictionaries="dictionaries" />
@@ -200,27 +200,32 @@ onMounted(() => { void loadPageConfiguration(); });
             <OtherAssessmentsSection v-model="form" v-model:fever-open="feverScreeningOpen" :context="apiContext" :dictionaries="dictionaries" :user="user" @error="setErrorMessage" />
           </section>
         </main>
-        <TriageSidebar v-model="form" :dictionaries="dictionaries" />
+        <aside class="register-tools" aria-label="预检分诊操作区">
+          <TriageSidebar v-model="form" :dictionaries="dictionaries" />
+          <RegistrationActions :saving="saving" @save="saveRegistration" @print="printClinicalDocument" @reset="resetForm" />
+        </aside>
       </div>
-
-      <RegistrationActions :saving="saving" @save="saveRegistration" @print="printClinicalDocument" @reset="resetForm" />
     </ElForm>
   </section>
 </template>
 
 <style scoped>
-.pre-triage-register { min-width: 980px; min-height: 100%; color: #303133; background: #f5f7fa; font-size: 12px; }
-.page-alert { margin: 8px 10px 0; }
-.register-header { display: grid; min-height: 132px; grid-template-columns: minmax(340px, 8fr) minmax(500px, 10fr) minmax(310px, 6fr); gap: 8px; padding: 8px 10px; border-bottom: 1px solid #dce2e9; background: #fff; }
-.register-content { display: grid; grid-template-columns: minmax(0, 1fr) 238px; align-items: start; gap: 8px; padding: 8px 10px 56px; }
-.register-main { min-width: 0; border: 1px solid #dde3ea; border-radius: 5px; background: #fff; }
-.clinical-form { padding: 10px 12px 2px; }
-.pre-triage-register :deep(.el-form-item) { margin-bottom: 7px; }
+.pre-triage-register { display: flex; min-width: 900px; height: 100%; min-height: 0; flex-direction: column; overflow: hidden; color: #303133; background: #f5f7fa; font-size: 12px; }
+.page-alert { flex: 0 0 auto; margin: 6px 8px 0; }
+.register-form { display: flex; min-height: 0; flex: 1; flex-direction: column; overflow: hidden; }
+.register-header { display: grid; min-height: 108px; flex: 0 0 auto; grid-template-columns: minmax(290px, 7fr) minmax(390px, 9fr) minmax(250px, 6fr); gap: 6px; padding: 6px 8px; border-bottom: 1px solid #dce2e9; background: #fff; }
+.register-content { display: grid; min-height: 0; flex: 1; grid-template-columns: minmax(0, 1fr) 246px; align-items: stretch; gap: 6px; padding: 6px 8px 8px; overflow: hidden; }
+.register-main { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; border: 1px solid #dde3ea; border-radius: 4px; background: #fff; scrollbar-gutter: stable; }
+.register-tools { display: flex; min-width: 0; min-height: 0; flex-direction: column; gap: 6px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.clinical-form { padding: 6px 9px 1px; }
+.clinical-form :deep(.form-section) { margin-top: 4px; padding-top: 5px; }
+.clinical-form :deep(h3) { margin-bottom: 4px; }
+.pre-triage-register :deep(.el-form-item) { margin-bottom: 4px; }
 .pre-triage-register :deep(.el-form-item__label) { height: auto; padding: 0 5px 0 0; color: #5e6b7b; font-size: 11px; line-height: 28px; }
 .pre-triage-register :deep(.el-form-item__content) { min-width: 0; }
 .pre-triage-register :deep(.el-input-number), .pre-triage-register :deep(.el-date-editor.el-input), .pre-triage-register :deep(.el-select) { width: 100%; }
 .pre-triage-register :deep(.el-input__wrapper), .pre-triage-register :deep(.el-select__wrapper), .pre-triage-register :deep(.el-textarea__inner) { border-radius: 3px; }
-@media (max-width: 1250px) {
+@media (max-width: 1100px) {
   .register-header { grid-template-columns: 1fr 1.35fr; }
   .register-header :deep(.score-section) { grid-column: 1 / -1; }
 }
@@ -228,6 +233,6 @@ onMounted(() => { void loadPageConfiguration(); });
   .pre-triage-register { min-width: 720px; }
   .register-header { grid-template-columns: 1fr; }
   .register-header :deep(.score-section) { grid-column: auto; }
-  .register-content { grid-template-columns: 1fr; }
+  .register-content { grid-template-columns: minmax(0, 1fr) 220px; }
 }
 </style>

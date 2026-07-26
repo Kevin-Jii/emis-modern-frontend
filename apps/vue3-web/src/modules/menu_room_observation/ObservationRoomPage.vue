@@ -40,8 +40,7 @@ import {
   ElSelect,
   ElSkeleton,
   ElTable,
-  ElTableColumn,
-  ElTag
+  ElTableColumn
 } from 'element-plus';
 import type {AuthUser} from '@emis/shared-store';
 import {
@@ -57,10 +56,12 @@ import {
   clearObservationBed,
   createObservationBed,
   deleteObservationBed,
+  listLatestObservationVitalSign,
   listObservationBeds,
   listObservationPatients,
   listWaitingPatients,
   moveObservationPatient,
+  observationBedWithLatestVitalSign,
   ObservationRoomApiError,
   updateObservationBed,
   type ObservationBed,
@@ -121,6 +122,7 @@ const patientTotal = ref(0);
 const patientError = ref('');
 const isLoadingPatients = ref(false);
 const requestSequence = ref(0);
+let bedRequestSequence = 0;
 const patientQuery = reactive<ObservationPatientQuery>(createDefaultPatientQuery());
 
 const roomMeta: Record<RoomKey, {label: string; type: BedRoomType; bedType: string}> = {
@@ -248,13 +250,6 @@ function bedNeedsCleaning(bed: ObservationBed) {
   return /待清|未清|dirty|pending clean/.test(status);
 }
 
-function bedIsCritical(bed: ObservationBed) {
-  if (!bedIsOccupied(bed)) return false;
-  if (String(bed.emgDepCod ?? '') === '0') return true;
-  const label = String(bed.emgDepCodName ?? '').replace(/\s/g, '').toLocaleLowerCase();
-  return label === 'i级' || label === '一级' || label.includes('危急') || label.includes('危重');
-}
-
 function bedGradeLabel(bed: ObservationBed) {
   if (!bedIsOccupied(bed)) return '空床';
   if (bed.emgDepCodName) return String(bed.emgDepCodName);
@@ -273,14 +268,9 @@ function bedOccupancyLabel(bed: ObservationBed) {
   return bedIsOccupied(bed) ? '已占用' : '空床';
 }
 
-function bedNumberLabel(bed: ObservationBed) {
-  const value = String(bed.bedNum ?? '未命名床位');
-  return /床\s*$/.test(value) ? value : `${value} 床`;
-}
-
-function patientInitial(bed: ObservationBed) {
-  const name = String(bed.cstNam ?? '').trim();
-  return name ? name.slice(-1) : '患';
+function bedDisplayLabel(bed: BedCardRecord) {
+  const value = String(bed.bedNum ?? '').trim() || '未命名床位';
+  return /床\s*$/.test(value) ? value : `${value}床`;
 }
 
 function patientGenderLabel(patient: ObservationPatient) {
@@ -289,15 +279,6 @@ function patientGenderLabel(patient: ObservationPatient) {
   const value = String(patient.sexNam ?? patient.cstSexCod ?? '').toLocaleLowerCase();
   if (value === '1' || value === 'f' || value === 'female') return '女';
   return value ? '男' : '未记录';
-}
-
-function patientStatusLabel(patient: ObservationPatient) {
-  return String(patient.cstDspCodNameNew ?? patient.cstDspCodName ?? '').trim() || '在床患者';
-}
-
-function valueOf(record: Record<string, unknown>, key: string) {
-  const value = record[key];
-  return value === undefined || value === null || value === '' ? '未填写' : String(value);
 }
 
 function patientAge(patient: ObservationPatient) {
@@ -318,18 +299,53 @@ function errorText(error: unknown, fallback: string) {
 }
 
 async function loadBeds() {
+  const requestId = ++bedRequestSequence;
   isLoadingBeds.value = true;
   bedError.value = '';
   try {
-    beds.value = await listObservationBeds(apiContext.value, inBed.value);
+    const loadedBeds = await listObservationBeds(apiContext.value, inBed.value);
+    if (requestId !== bedRequestSequence) return;
+    beds.value = loadedBeds;
     if (selectedBed.value) selectedBed.value = beds.value.find(bed => bedKey(bed) === selectedBedId.value) || null;
+    void loadLatestBedVitals(loadedBeds, requestId);
   } catch (error) {
+    if (requestId !== bedRequestSequence) return;
     beds.value = [];
     selectedBed.value = null;
     bedError.value = errorText(error, '床位接口请求失败');
   } finally {
-    isLoadingBeds.value = false;
+    if (requestId === bedRequestSequence) isLoadingBeds.value = false;
   }
+}
+
+async function loadLatestBedVitals(loadedBeds: ObservationBed[], requestId: number) {
+  const patientSequences = Array.from(new Set(loadedBeds
+    .map(bed => String(bed.emgSeq ?? '').trim())
+    .filter(sequence => /^\d+$/.test(sequence) && !/^0+$/.test(sequence))));
+  if (!patientSequences.length) return;
+
+  const latestByPatient = new Map<string, Awaited<ReturnType<typeof listLatestObservationVitalSign>>>();
+  const batchSize = 8;
+  for (let start = 0; start < patientSequences.length; start += batchSize) {
+    const batch = patientSequences.slice(start, start + batchSize);
+    const results = await Promise.allSettled(batch.map(sequence => (
+      listLatestObservationVitalSign(apiContext.value, sequence)
+    )));
+    if (requestId !== bedRequestSequence) return;
+    results.forEach((result, index) => {
+      if (result.status === 'fulfilled') latestByPatient.set(batch[index], result.value);
+    });
+  }
+
+  if (requestId !== bedRequestSequence) return;
+  const selectedKey = selectedBedId.value;
+  beds.value = beds.value.map(bed => {
+    const sequence = String(bed.emgSeq ?? '').trim();
+    return latestByPatient.has(sequence)
+      ? observationBedWithLatestVitalSign(bed, latestByPatient.get(sequence))
+      : bed;
+  });
+  if (selectedKey) selectedBed.value = beds.value.find(bed => bedKey(bed) === selectedKey) || null;
 }
 
 function queryPatients() {
@@ -338,7 +354,8 @@ function queryPatients() {
 }
 
 function resetPatientQuery() {
-  Object.assign(patientQuery, createDefaultPatientQuery(), {cstDspCod: section.value === 'patients' ? '11' : ''});
+  // 留观患者和待分配患者均默认查询留观类型；用户仍可切换为留抢或全部。
+  Object.assign(patientQuery, createDefaultPatientQuery());
   void loadPatients();
 }
 
@@ -354,7 +371,7 @@ async function loadPatients() {
   patientError.value = '';
   try {
     const result = section.value === 'waiting'
-      ? await listWaitingPatients(apiContext.value, patientQuery.pageNum, 50)
+      ? await listWaitingPatients(apiContext.value, patientQuery)
       : await listObservationPatients(apiContext.value, patientQuery);
     if (sequence !== requestSequence.value) return;
     patientRows.value = result.rows;
@@ -375,7 +392,7 @@ function switchSection(nextSection: Section) {
     void loadBeds();
     return;
   }
-  if (nextSection === 'waiting') patientQuery.cstDspCod = '';
+  // 不再在进入待分配页时清空患者类型，否则会覆盖该页约定的默认留观筛选。
   if (nextSection === 'patients') patientQuery.cstDspCod = '11';
   patientQuery.pageNum = 1;
   void loadPatients();
@@ -549,12 +566,37 @@ async function removeSelectedBed() {
 }
 
 async function handleBedDrop(detail: BedCardDropDetail) {
+  if (isUpdatingBed.value) return;
+  const sourceBed = detail.sourceBed as ObservationBed;
+  const targetBed = detail.targetBed as ObservationBed;
   const sourceSequence = detail.sourceBed.emgSeq;
   const oldBedId = detail.sourceBed.bedid;
   const newBedId = detail.targetBed.bedid;
-  const oldBedVersion = Number((detail.sourceBed as ObservationBed).version);
-  const newBedVersion = Number((detail.targetBed as ObservationBed).version);
+  const oldBedVersion = Number(sourceBed.version);
+  const newBedVersion = Number(targetBed.version);
   if (sourceSequence === null || sourceSequence === undefined || oldBedId === null || oldBedId === undefined || newBedId === null || newBedId === undefined || oldBedId === newBedId) return;
+  if (bedIsOccupied(targetBed)) {
+    ElMessage.warning(`${bedDisplayLabel(targetBed)}已有患者，不允许更换床位`);
+    return;
+  }
+
+  const patientName = String(sourceBed.cstNam ?? '').trim() || '当前患者';
+  const sourceBedLabel = bedDisplayLabel(sourceBed);
+  const targetBedLabel = bedDisplayLabel(targetBed);
+  try {
+    await ElMessageBox.confirm(
+      `确认将患者“${patientName}”从“${sourceBedLabel}”更换到“${targetBedLabel}”吗？`,
+      '确认更换床位',
+      {
+        type: 'warning',
+        confirmButtonText: '确认换床',
+        cancelButtonText: '取消'
+      }
+    );
+  } catch {
+    return;
+  }
+
   isUpdatingBed.value = true;
   bedError.value = '';
   try {
@@ -566,10 +608,13 @@ async function handleBedDrop(detail: BedCardDropDetail) {
       oldBedVersion,
       newBedVersion
     );
-    ElMessage.success('床位调配成功');
+    selectedBed.value = targetBed;
     await loadBeds();
+    ElMessage.success(`${patientName}已更换至${targetBedLabel}`);
   } catch (error) {
-    bedError.value = errorText(error, '床位调配失败');
+    const message = errorText(error, '床位更换失败');
+    bedError.value = message;
+    ElMessage.error(message);
   } finally {
     isUpdatingBed.value = false;
   }
@@ -633,7 +678,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="observation-room-page">
+  <section class="observation-room-page" :class="{'is-bed-section': section === 'beds'}">
     <header class="page-header">
       <div class="page-title-block">
         <span class="page-title-icon" aria-hidden="true"><Grid /></span>
@@ -642,15 +687,6 @@ onMounted(() => {
           <p v-if="section === 'beds'" aria-live="polite">{{ roomMeta[roomKey].label }} · {{ occupiedBeds }} 人在床</p>
           <p v-else aria-live="polite">当前查询共 {{ patientTotal }} 人</p>
         </div>
-      </div>
-      <div v-if="section === 'beds'" class="page-actions">
-        <ElInput v-model="bedSearch" class="bed-search" clearable placeholder="搜索患者姓名 / 就诊号 / 床位号" aria-label="搜索床位">
-          <template #prefix><Search /></template>
-        </ElInput>
-        <ElButton :icon="Refresh" :loading="isLoadingBeds" @click="loadBeds">刷新</ElButton>
-        <ElButton :icon="Edit" :disabled="!selectedBed || isUpdatingBed" @click="openEditBed">编辑</ElButton>
-        <ElButton :icon="Delete" type="danger" plain :disabled="!selectedBed || selectedBedOccupied || isUpdatingBed" @click="removeSelectedBed">删除</ElButton>
-        <ElButton type="primary" :icon="Plus" @click="openCreateBed">新增床位</ElButton>
       </div>
     </header>
 
@@ -667,15 +703,24 @@ onMounted(() => {
             {{ meta.label }}
           </button>
         </div>
+        <ElInput v-model="bedSearch" class="bed-search" clearable placeholder="搜索姓名 / 就诊号 / 床位号" aria-label="搜索床位">
+          <template #prefix><Search /></template>
+        </ElInput>
         <div class="bed-view-actions">
           <ElCheckbox v-model="inBed" true-value="1" false-value="2" @change="loadBeds">仅显示在床患者</ElCheckbox>
           <div class="view-switch" role="group" aria-label="床位显示方式">
             <button type="button" :class="{active: bedViewMode === 'cards'}" :aria-pressed="bedViewMode === 'cards'" title="卡片视图" @click="bedViewMode = 'cards'">
-              <Grid aria-hidden="true" /><span>卡片</span>
+              <Grid aria-hidden="true" />
             </button>
             <button type="button" :class="{active: bedViewMode === 'list'}" :aria-pressed="bedViewMode === 'list'" title="列表视图" @click="bedViewMode = 'list'">
-              <Menu aria-hidden="true" /><span>列表</span>
+              <Menu aria-hidden="true" />
             </button>
+          </div>
+          <div class="bed-admin-actions" aria-label="床位管理">
+            <ElButton :icon="Refresh" :loading="isLoadingBeds" title="刷新床位" aria-label="刷新床位" @click="loadBeds" />
+            <ElButton :icon="Edit" :disabled="!selectedBed || isUpdatingBed" title="编辑床位" aria-label="编辑床位" @click="openEditBed" />
+            <ElButton :icon="Delete" type="danger" plain :disabled="!selectedBed || selectedBedOccupied || isUpdatingBed" title="删除床位" aria-label="删除床位" @click="removeSelectedBed" />
+            <ElButton type="primary" :icon="Plus" @click="openCreateBed">新增床位</ElButton>
           </div>
         </div>
       </div>
@@ -725,78 +770,31 @@ onMounted(() => {
             </ElTable>
           </div>
         </div>
-        <aside class="bed-detail" aria-label="床位患者操作">
+        <aside class="bed-detail" aria-label="床位操作">
           <div class="panel-heading">
-            <div>
-              <h2>当前选中患者</h2>
-              <span>{{ selectedBed ? `${roomMeta[roomKey].label} · ${valueOf(selectedBed, 'bedNum')}` : '等待选择床位' }}</span>
-            </div>
-            <ElTag v-if="selectedBed" :type="selectedBedOccupied ? 'success' : 'info'" effect="plain">
-              {{ bedOccupancyLabel(selectedBed) }}
-            </ElTag>
+            <h2>床位操作</h2>
           </div>
-
-          <template v-if="selectedBed && selectedBedOccupied">
-            <div class="selected-patient-hero">
-              <span class="selected-avatar" aria-hidden="true">{{ patientInitial(selectedBed) }}</span>
-              <div class="selected-patient-copy">
-                <div class="selected-patient-name">
-                  <strong>{{ valueOf(selectedBed, 'cstNam') }}</strong>
-                  <span>{{ patientGenderLabel(selectedBed) }} · {{ patientAge(selectedBed) }}</span>
-                </div>
-                <ElTag size="small" type="warning" effect="light">{{ patientStatusLabel(selectedBed) }}</ElTag>
-                <p>就诊号：{{ valueOf(selectedBed, 'vstCad') }}</p>
-                <p>床位：{{ valueOf(selectedBed, 'bedNum') }}　留观 {{ bedStayLabel(selectedBed) }}</p>
+          <div class="operation-groups">
+            <section v-for="(group, groupIndex) in bedOperationGroups" :key="group.label" class="operation-group" :class="`operation-group--${groupIndex}`">
+              <h3>{{ group.label }}</h3>
+              <div class="operation-grid">
+                <ElButton
+                  v-for="action in group.actions"
+                  :key="action.key"
+                  class="operation-action"
+                  :class="{'is-danger-action': action.danger}"
+                  :type="action.danger ? 'danger' : undefined"
+                  :plain="Boolean(action.danger)"
+                  :icon="action.icon"
+                  :disabled="!selectedBedOccupied || isUpdatingBed"
+                  :loading="action.key === 'clear-bed' && isUpdatingBed"
+                  :title="operationButtonTitle(action)"
+                  @click="openBedOperation(action)"
+                >
+                  {{ action.label }}
+                </ElButton>
               </div>
-            </div>
-
-            <section class="selected-info-section">
-              <h3>基本信息</h3>
-              <dl class="detail-list">
-                <div><dt>急诊分级</dt><dd><span class="grade-dot" :class="{'is-critical': bedIsCritical(selectedBed)}" />{{ bedGradeLabel(selectedBed) }}</dd></div>
-                <div><dt>入观时间</dt><dd>{{ valueOf(selectedBed, 'rgDate') }}</dd></div>
-                <div><dt>主诊医生</dt><dd>{{ valueOf(selectedBed, 'doctorName') }}</dd></div>
-                <div><dt>初步诊断</dt><dd>{{ valueOf(selectedBed, 'preDgnCod') }}</dd></div>
-              </dl>
             </section>
-
-            <div class="operation-groups">
-              <section v-for="(group, groupIndex) in bedOperationGroups" :key="group.label" class="operation-group" :class="`operation-group--${groupIndex}`">
-                <h3>{{ group.label }}</h3>
-                <div class="operation-grid">
-                  <ElButton
-                    v-for="action in group.actions"
-                    :key="action.key"
-                    class="operation-action"
-                    :class="{'is-danger-action': action.danger}"
-                    :type="action.danger ? 'danger' : undefined"
-                    :plain="Boolean(action.danger)"
-                    :icon="action.icon"
-                    :disabled="isUpdatingBed"
-                    :loading="action.key === 'clear-bed' && isUpdatingBed"
-                    :title="operationButtonTitle(action)"
-                    @click="openBedOperation(action)"
-                  >
-                    {{ action.label }}
-                  </ElButton>
-                </div>
-              </section>
-            </div>
-          </template>
-          <div v-else-if="selectedBed" class="selected-empty-bed">
-            <span class="empty-bed-icon" aria-hidden="true"><Grid /></span>
-            <strong>{{ bedNumberLabel(selectedBed) }}</strong>
-            <p>{{ valueOf(selectedBed, 'bedPlace') }}</p>
-            <span>当前为空床，可接收患者</span>
-            <div>
-              <ElButton :icon="Edit" @click="openEditBed">编辑床位</ElButton>
-              <ElButton type="danger" plain :icon="Delete" @click="removeSelectedBed">删除床位</ElButton>
-            </div>
-          </div>
-          <div v-else class="bed-selection-empty">
-            <span aria-hidden="true"><Grid /></span>
-            <strong>未选择床位</strong>
-            <p>暂无患者信息</p>
           </div>
         </aside>
       </div>
@@ -875,57 +873,64 @@ onMounted(() => {
   background: #f5f7fb;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
 }
+.observation-room-page.is-bed-section {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
 
 .page-header {
   display: flex;
-  min-height: 76px;
+  min-height: 62px;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 15px 22px;
+  padding: 10px 18px;
   border-bottom: 1px solid #e3e8ef;
   background: #fff;
 }
 .page-title-block { display: flex; min-width: 0; align-items: center; gap: 11px; }
 .page-title-icon {
   display: grid;
-  width: 34px;
-  height: 34px;
-  flex: 0 0 34px;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
   place-items: center;
   border-radius: 7px;
   color: #0c68d6;
   background: #edf5ff;
 }
 .page-title-icon svg { width: 19px; height: 19px; }
-.page-title-block h1 { margin: 0; color: #1f2e43; font-size: 20px; font-weight: 750; line-height: 1.2; }
+.page-title-block h1 { margin: 0; color: #1f2e43; font-size: 18px; font-weight: 750; line-height: 1.2; }
 .page-title-block p { margin: 4px 0 0; color: #728095; font-size: 11px; }
-.page-actions { display: flex; min-width: 0; align-items: center; justify-content: flex-end; gap: 8px; }
-.bed-search { width: 300px; }
-.bed-search :deep(.el-input__wrapper) { min-height: 34px; border-radius: 6px; }
-.page-actions :deep(.el-button) { min-height: 34px; margin-left: 0; border-radius: 6px; }
+.bed-search { width: 238px; flex: 0 1 238px; }
+.bed-search :deep(.el-input__wrapper) { min-height: 30px; border-radius: 5px; }
 
 .section-tabs {
   display: flex;
-  min-height: 46px;
+  min-height: 40px;
+  flex: 0 0 auto;
   align-items: flex-end;
   gap: 4px;
-  padding: 0 22px;
+  padding: 0 18px;
   border-bottom: 1px solid #dfe5ed;
   background: #fff;
 }
 .section-tabs button {
   position: relative;
-  min-height: 45px;
+  min-height: 39px;
   border: 0;
-  padding: 0 18px;
+  padding: 0 16px;
   color: #596a7f;
   background: transparent;
   cursor: pointer;
   font: inherit;
   font-size: 12px;
 }
-.section-tabs button::after { position: absolute; right: 16px; bottom: -1px; left: 16px; height: 2px; background: transparent; content: ''; }
+.section-tabs button::after { position: absolute; right: 14px; bottom: -1px; left: 14px; height: 2px; background: transparent; content: ''; }
 .section-tabs button:hover { color: #0c68d6; }
 .section-tabs button:focus-visible { outline: 2px solid rgb(12 104 214 / 28%); outline-offset: -3px; }
 .section-tabs button.active { color: #0c68d6; font-weight: 700; }
@@ -934,14 +939,15 @@ onMounted(() => {
 .workspace-toolbar,
 .filter-bar {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  padding: 12px 22px;
+  gap: 10px;
+  padding: 8px 18px;
   border-bottom: 1px solid #e1e6ed;
   background: #fff;
 }
-.room-tabs { display: flex; min-width: 0; flex: 1 1 auto; align-items: center; gap: 6px; }
+.workspace-toolbar { flex: 0 0 auto; }
+.room-tabs { display: flex; min-width: 0; flex: 1 1 auto; align-items: center; gap: 5px; }
 .room-tabs button {
   min-height: 30px;
   border: 1px solid #dce3ec;
@@ -958,17 +964,16 @@ onMounted(() => {
 .room-tabs button:focus-visible,
 .view-switch button:focus-visible { outline: 2px solid rgb(12 104 214 / 24%); outline-offset: 2px; }
 .room-tabs button.active { border-color: #0c68d6; color: #fff; background: #0c68d6; }
-.bed-view-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 10px; }
+.bed-view-actions { display: flex; min-width: 0; flex: 0 0 auto; align-items: center; gap: 8px; }
 .view-switch { display: inline-flex; overflow: hidden; border: 1px solid #d7e0ea; border-radius: 5px; background: #f8fafc; }
 .view-switch button {
   display: inline-flex;
-  min-width: 64px;
+  width: 32px;
   min-height: 30px;
   align-items: center;
   justify-content: center;
-  gap: 5px;
   border: 0;
-  padding: 0 8px;
+  padding: 0;
   color: #6a788a;
   background: transparent;
   cursor: pointer;
@@ -978,17 +983,32 @@ onMounted(() => {
 .view-switch button + button { border-left: 1px solid #d7e0ea; }
 .view-switch button svg { width: 14px; height: 14px; }
 .view-switch button.active { color: #0c68d6; background: #eaf4ff; font-weight: 650; }
+.bed-admin-actions { display: flex; align-items: center; gap: 6px; }
+.bed-admin-actions :deep(.el-button) { min-height: 30px; margin-left: 0; border-radius: 5px; }
+.bed-admin-actions :deep(.el-button:not(:last-child)) { width: 30px; padding: 0; }
 
-.page-alert { margin: 12px 22px 0; border-radius: 5px; }
+.page-alert { flex: 0 0 auto; margin: 8px 18px 0; border-radius: 5px; }
 .bed-workspace {
   display: grid;
   min-width: 0;
-  grid-template-columns: minmax(0, 1fr) 350px;
-  align-items: start;
-  gap: 16px;
-  padding: 14px 22px 22px;
+  min-height: 0;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  align-items: stretch;
+  gap: 12px;
+  overflow: hidden;
+  padding: 12px 18px 16px;
 }
-.bed-board { min-width: 0; }
+.bed-board {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid #dce4ed;
+  border-radius: 6px;
+  background: #eef3f8;
+  scrollbar-gutter: stable;
+}
 .bed-results-meta { display: flex; min-height: 30px; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .bed-results-meta strong { color: #33445a; font-size: 12px; }
 .bed-results-meta span { color: #7c8999; font-size: 10px; }
@@ -999,71 +1019,40 @@ onMounted(() => {
 .bed-list-view :deep(.el-table .is-selected-bed td.el-table__cell) { background: #edf5ff; }
 
 .bed-detail {
-  position: sticky;
-  top: 14px;
-  width: 350px;
-  max-height: calc(100dvh - 136px);
+  min-width: 0;
+  min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
   border: 1px solid #dce3eb;
-  border-radius: 7px;
+  border-radius: 6px;
   background: #fff;
-  box-shadow: 0 2px 7px rgb(24 57 94 / 7%);
+  scrollbar-gutter: stable;
 }
 .panel-heading {
   position: sticky;
   z-index: 2;
   top: 0;
   display: flex;
-  min-height: 55px;
+  min-height: 46px;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 9px 14px;
+  padding: 8px 12px;
   border-bottom: 1px solid #e8edf2;
   background: #fff;
 }
 .panel-heading h2 { margin: 0; color: #27374d; font-size: 13px; font-weight: 750; }
 .panel-heading span { display: block; margin-top: 3px; color: #7b8898; font-size: 10px; }
 .panel-heading .loading-label { flex: 0 0 auto; margin: 0; color: #0c68d6; }
-
-.selected-patient-hero { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 11px; padding: 14px; border-bottom: 1px solid #edf1f5; }
-.selected-avatar {
-  display: grid;
-  width: 54px;
-  height: 54px;
-  place-items: center;
-  border-radius: 50%;
-  color: #176fcf;
-  background: #e7f2ff;
-  box-shadow: inset 0 0 0 1px #cfe3fa;
-  font-size: 18px;
-  font-weight: 750;
-}
-.selected-patient-copy { min-width: 0; }
-.selected-patient-name { display: flex; min-width: 0; align-items: baseline; gap: 8px; }
-.selected-patient-name strong { overflow: hidden; color: #203047; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
-.selected-patient-name span { flex: 0 0 auto; color: #647389; font-size: 10px; }
-.selected-patient-copy :deep(.el-tag) { margin-top: 5px; border-radius: 9px; }
-.selected-patient-copy p { margin: 6px 0 0; overflow: hidden; color: #66758a; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-
-.selected-info-section { padding: 11px 14px 12px; border-bottom: 1px solid #edf1f5; }
-.selected-info-section h3,
 .operation-group h3 { margin: 0 0 8px; color: #47576c; font-size: 10px; font-weight: 750; }
-.detail-list { display: grid; gap: 7px; margin: 0; }
-.detail-list div { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 8px; font-size: 11px; }
-.detail-list dt { color: #8490a0; }
-.detail-list dd { min-width: 0; margin: 0; overflow: hidden; color: #3d4c61; text-overflow: ellipsis; white-space: nowrap; }
-.grade-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #efb41f; vertical-align: 1px; }
-.grade-dot.is-critical { background: #dc3434; }
 
-.operation-groups { padding: 11px 12px 14px; }
-.operation-group + .operation-group { margin-top: 12px; padding-top: 11px; border-top: 1px solid #edf1f5; }
+.operation-groups { padding: 10px 10px 12px; }
+.operation-group + .operation-group { margin-top: 10px; padding-top: 10px; border-top: 1px solid #edf1f5; }
 .operation-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
 .operation-grid :deep(.el-button) {
   display: flex;
   min-width: 0;
-  min-height: 62px;
+  min-height: 58px;
   flex-direction: column;
   justify-content: center;
   gap: 6px;
@@ -1082,35 +1071,6 @@ onMounted(() => {
 .operation-group--2 .operation-grid :deep(.el-button) { color: #7658bb; }
 .operation-group--3 .operation-grid :deep(.el-button) { color: #567292; }
 .operation-grid :deep(.is-danger-action) { border-color: #f2d6d6; color: #d83b3b; background: #fffafa; }
-
-.selected-empty-bed,
-.bed-selection-empty {
-  display: grid;
-  min-height: 290px;
-  place-content: center;
-  justify-items: center;
-  padding: 24px;
-  color: #7c8999;
-  text-align: center;
-}
-.selected-empty-bed > span:first-child,
-.bed-selection-empty > span {
-  display: grid;
-  width: 58px;
-  height: 58px;
-  place-items: center;
-  border-radius: 50%;
-  color: #7994b7;
-  background: #edf2f8;
-}
-.selected-empty-bed svg,
-.bed-selection-empty svg { width: 25px; height: 25px; }
-.selected-empty-bed strong,
-.bed-selection-empty strong { margin-top: 10px; color: #34445a; font-size: 15px; }
-.selected-empty-bed p,
-.bed-selection-empty p { margin: 5px 0 0; font-size: 10px; }
-.selected-empty-bed > span:not(:first-child) { margin-top: 4px; font-size: 10px; }
-.selected-empty-bed > div { display: flex; gap: 7px; margin-top: 15px; }
 
 .filter-bar { flex-wrap: wrap; }
 .filter-actions,
@@ -1135,14 +1095,19 @@ onMounted(() => {
 .pagination-footer { display: flex; min-height: 48px; align-items: center; justify-content: flex-end; padding: 2px 22px; border-top: 1px solid #dce3eb; background: #fff; }
 
 @media (max-width: 1180px) {
-  .page-header { align-items: flex-start; }
-  .page-actions { flex-wrap: wrap; }
-  .bed-search { width: 260px; }
+  .bed-search { width: 200px; flex-basis: 200px; }
+  .workspace-toolbar { gap: 8px; }
 }
 
 @media (max-width: 980px) {
-  .bed-workspace { grid-template-columns: 1fr; }
-  .bed-detail { position: static; width: 100%; max-height: none; }
+  .observation-room-page.is-bed-section { height: auto; min-height: 100%; overflow: visible; }
+  .workspace-toolbar { flex-wrap: wrap; }
+  .room-tabs { flex-basis: calc(100% - 220px); }
+  .bed-search { flex: 1 1 200px; }
+  .bed-view-actions { width: 100%; justify-content: flex-end; }
+  .bed-workspace { grid-template-columns: 1fr; overflow: visible; }
+  .bed-board,
+  .bed-detail { width: 100%; overflow: visible; }
   .operation-grid { grid-template-columns: repeat(auto-fit, minmax(74px, 1fr)); }
 }
 
@@ -1150,13 +1115,11 @@ onMounted(() => {
   .page-header,
   .workspace-toolbar,
   .filter-bar { padding-right: 12px; padding-left: 12px; }
-  .page-header { flex-direction: column; }
-  .page-actions { width: 100%; justify-content: flex-start; }
-  .bed-search { width: 100%; }
+  .bed-search { width: 100%; flex-basis: auto; }
   .section-tabs { overflow-x: auto; padding-right: 12px; padding-left: 12px; }
   .workspace-toolbar { align-items: stretch; flex-direction: column; }
-  .room-tabs { width: 100%; overflow-x: auto; }
-  .bed-view-actions { width: 100%; justify-content: space-between; }
+  .room-tabs { width: 100%; flex-basis: auto; overflow-x: auto; }
+  .bed-view-actions { width: 100%; flex-wrap: wrap; justify-content: space-between; }
   .page-alert { margin-right: 12px; margin-left: 12px; }
   .bed-workspace { padding-right: 12px; padding-left: 12px; }
   .filter-actions,
@@ -1169,7 +1132,8 @@ onMounted(() => {
 }
 
 @media (max-width: 420px) {
-  .page-actions :deep(.el-button) { flex: 1 1 auto; }
+  .bed-admin-actions { width: 100%; }
+  .bed-admin-actions :deep(.el-button:last-child) { flex: 1 1 auto; }
   .operation-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 </style>

@@ -59,13 +59,12 @@ function applyRecommendation() {
 </template>
 
 <style scoped>
-.register-aside { position: sticky; top: 8px; min-width: 0; padding: 8px; border: 1px solid #dde3ea; border-radius: 5px; background: #fff; }
-.channel-options { display: flex; justify-content: space-between; gap: 5px; padding: 2px 2px 9px; }
+.register-aside { min-width: 0; flex: 0 0 auto; padding: 7px; border: 1px solid #dde3ea; border-radius: 4px; background: #fff; }
+.channel-options { display: flex; justify-content: space-between; gap: 5px; padding: 1px 1px 6px; }
 .channel-options :deep(.el-checkbox) { margin-right: 0; }
-.register-aside :deep(.el-form-item) { margin-bottom: 8px; }
+.register-aside :deep(.el-form-item) { margin-bottom: 5px; }
 .register-aside :deep(.el-form-item__content), .register-aside :deep(emis-aside-card) { width: 100%; }
-.level-recommendation { display: flex; min-height: 34px; align-items: center; justify-content: space-between; margin: 0 0 8px; padding: 0 9px; border: 1px solid #f0d5b5; border-radius: 4px; background: #fff8ee; }
+.level-recommendation { display: flex; min-height: 30px; align-items: center; justify-content: space-between; margin: 0 0 5px; padding: 0 7px; border: 1px solid #f0d5b5; border-radius: 3px; background: #fff8ee; }
 .level-recommendation strong { color: #ff8f1f; font-size: 15px; }
 :deep(emis-aside-card) { --emis-primary: #0c68d6; }
-@media (max-width: 900px) { .register-aside { position: static; } }
 </style>

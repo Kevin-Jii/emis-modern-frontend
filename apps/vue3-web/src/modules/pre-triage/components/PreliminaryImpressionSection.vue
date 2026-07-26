@@ -148,6 +148,7 @@ watch(() => props.dictionaries, () => { impressionOptions.value = baseImpression
 </template>
 
 <style scoped>
-.impression-row { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 8px; padding-top: 9px; }
+.impression-row { display: grid; grid-template-columns: 220px minmax(360px, 680px); justify-content: start; gap: 8px; padding-top: 5px; }
 .impression-row :deep(.el-form-item:last-child .el-form-item__content) { display: grid; grid-template-columns: minmax(0, 1fr) 32px 32px; gap: 5px; }
+@media (max-width: 1050px) { .impression-row { grid-template-columns: minmax(180px, 220px) minmax(320px, 1fr); } }
 </style>

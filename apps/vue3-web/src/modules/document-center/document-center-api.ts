@@ -36,6 +36,42 @@ export type PatientExamResult = Record<string, unknown> & {
   fields?: Record<string, unknown>;
 };
 
+export type KnowledgeBaseLibrary = {
+  knowledgeBaseId: number;
+  projectId: number;
+  code: string;
+  name: string;
+  description: string;
+  orderNum: number;
+  status: string;
+  version: number;
+};
+
+export type KnowledgeBaseNodeOption = {
+  optionId: number;
+  text: string;
+  value: string;
+  pinyinCode?: string;
+  wubiCode?: string;
+  comment?: string;
+  orderNum: number;
+  status: string;
+};
+
+export type KnowledgeBaseNode = {
+  nodeId: number;
+  knowledgeBaseId: number;
+  parentId: number;
+  identifier?: string;
+  code: string;
+  name: string;
+  businessDomain?: string;
+  valueType: string;
+  dictionaryType?: string;
+  options?: KnowledgeBaseNodeOption[];
+  status?: string;
+};
+
 export type PaperSize = 'A3' | 'A4' | 'LABEL';
 export type PaperOrientation = 'PORTRAIT' | 'LANDSCAPE';
 export type TemplateStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
@@ -52,6 +88,8 @@ export type DocumentTemplate = {
   paperSize: PaperSize;
   orientation: PaperOrientation;
   margins: {top: number; right: number; bottom: number; left: number};
+  headerHtml: string;
+  footerHtml: string;
   bodyHtml: string;
   printCss: string;
   permissions: DocumentTemplatePermission[];
@@ -195,6 +233,41 @@ export async function listPatientExamResults(context: DocumentCenterContext, emg
   return recordsFrom<PatientExamResult>(result);
 }
 
+export async function listKnowledgeBaseLibraries(context: DocumentCenterContext, options: {signal?: AbortSignal} = {}) {
+  const result = await requestUrl<unknown>(
+    context,
+    projectApiUrl(context, '/knowledge-base/libraries'),
+    {signal: options.signal},
+    '知识库列表'
+  );
+  return recordsFrom<KnowledgeBaseLibrary>(result);
+}
+
+export async function getKnowledgeBaseNodes(context: DocumentCenterContext, knowledgeBaseId: number, options: {
+  keyword?: string;
+  optionLimit?: number;
+  signal?: AbortSignal;
+} = {}) {
+  if (!Number.isInteger(knowledgeBaseId) || knowledgeBaseId <= 0) {
+    throw new DocumentCenterApiError(400, 'KNOWLEDGE_BASE_REQUIRED', '知识库 ID 无效。');
+  }
+  const params = new URLSearchParams();
+  if (options.keyword?.trim()) params.set('keyword', options.keyword.trim());
+  if (options.optionLimit !== undefined) {
+    const limit = Math.round(Number(options.optionLimit));
+    if (!Number.isInteger(limit) || limit <= 0 || limit > 200) {
+      throw new DocumentCenterApiError(400, 'KNOWLEDGE_BASE_LIMIT_INVALID', '知识库检索条数必须在 1 至 200 之间。');
+    }
+    params.set('optionLimit', String(limit));
+  }
+  return requestUrl<{knowledgeBase: KnowledgeBaseLibrary; nodes: KnowledgeBaseNode[]}>(
+    context,
+    projectApiUrl(context, `/knowledge-base/libraries/${knowledgeBaseId}/nodes${params.size ? `?${params}` : ''}`),
+    {signal: options.signal},
+    '知识库内容'
+  );
+}
+
 export function listTemplates(context: DocumentCenterContext, query: {keyword?: string; status?: TemplateStatus} = {}) {
   const params = new URLSearchParams();
   if (query.keyword?.trim()) params.set('keyword', query.keyword.trim());
@@ -290,6 +363,8 @@ export function saveTemplate(context: DocumentCenterContext, input: Partial<Docu
     paperSize: input.paperSize,
     orientation: input.orientation,
     margins: input.margins || {},
+    headerHtml: input.headerHtml || '',
+    footerHtml: input.footerHtml || '',
     bodyHtml: input.bodyHtml,
     printCss: input.printCss
   };
@@ -313,6 +388,8 @@ function normalizeTemplate(template: DocumentTemplatePayload): DocumentTemplate 
       bottom: template.margins?.bottom ?? 16,
       left: template.margins?.left ?? 16
     },
+    headerHtml: template.headerHtml || '',
+    footerHtml: template.footerHtml || '',
     permissions: Array.isArray(template.permissions) ? template.permissions : []
   };
 }

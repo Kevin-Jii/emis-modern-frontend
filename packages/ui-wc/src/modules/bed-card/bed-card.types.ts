@@ -33,6 +33,13 @@ export type BedCardRecord = {
   emgDat?: BedCardValue;
   preUsrNam?: BedCardValue;
   emgFkCodName?: BedCardValue;
+  latestVitalLoaded?: BedCardValue;
+  latestVitalRecordedAt?: BedCardValue;
+  latestHeartRate?: BedCardValue;
+  latestOxygenSaturation?: BedCardValue;
+  latestSystolicPressure?: BedCardValue;
+  latestDiastolicPressure?: BedCardValue;
+  latestTemperature?: BedCardValue;
   [key: string]: BedCardValue;
 };
 
@@ -57,4 +64,3 @@ export type BedCardCopyDetail = {
   bed: BedCardRecord;
   visitCard: string;
 };
-
