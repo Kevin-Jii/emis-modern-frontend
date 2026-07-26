@@ -23,7 +23,7 @@ import {
   ElTree
 } from 'element-plus';
 import type { CheckedInfo, FilterNodeMethodFunction, TreeInstance, TreeNodeData } from 'element-plus';
-import { Delete, Download, Printer, Search } from '@element-plus/icons-vue';
+import { Download, Printer, Search } from '@element-plus/icons-vue';
 import EmisDrawer from './EmisDrawer.vue';
 import {
   WorkstationPatientController,
@@ -572,36 +572,6 @@ async function saveOutcome() {
   }
 }
 
-async function saveOutcomeTime(row: WorkstationPatientOutcome) {
-  if (!row.sqlDat) return;
-  try {
-    const updated = await controller.value.updateOutcomeTime(row, row.sqlDat);
-    const index = outcomes.value.findIndex(item => String(item.sqlSeq) === String(row.sqlSeq));
-    if (index >= 0) outcomes.value[index] = updated;
-    ElMessage.success('转归时间已更新');
-    emit('changed');
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '转归时间更新失败');
-    await loadOperation();
-  }
-}
-
-async function removeOutcome(row: WorkstationPatientOutcome) {
-  try {
-    await ElMessageBox.confirm('删除后无法恢复，确认删除这条转归记录吗？', '删除转归记录', { type: 'warning' });
-  } catch {
-    return;
-  }
-  try {
-    await controller.value.deleteOutcome(row);
-    ElMessage.success('转归记录已删除');
-    await loadOperation();
-    emit('changed');
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '转归记录删除失败');
-  }
-}
-
 function selectConsultationDepartment(value: string) {
   consultationForm.cstDepCod = value;
   consultationForm.cstDepName = departments.value.find(item => String(item.comno || item.id) === value)?.comcname || '';
@@ -1064,11 +1034,7 @@ defineExpose({ open, openStatistics });
       <section v-else-if="activeOperation === 'outcome-record'" class="record-section">
         <ElTable :data="outcomes" border stripe height="520" empty-text="暂无转归记录">
           <ElTableColumn type="index" label="#" width="48" />
-          <ElTableColumn label="转归日期" min-width="190"><template #default="{ row }">
-              <ElDatePicker v-model="row.sqlDat" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" :clearable="false"
-                @change="saveOutcomeTime(row)" />
-            </template>
-          </ElTableColumn>
+          <ElTableColumn prop="sqlDat" label="转归日期" min-width="190" show-overflow-tooltip />
           <ElTableColumn prop="sqlStaCod" label="转归状态" min-width="90" />
           <ElTableColumn prop="sqlDepCod" label="转归科室" min-width="100" />
           <ElTableColumn prop="sqlBed" label="床位" width="80" />
@@ -1077,10 +1043,6 @@ defineExpose({ open, openStatistics });
           <ElTableColumn prop="sqlNurNam" label="护士" width="90" />
           <ElTableColumn prop="sqlRemark" label="备注" min-width="130" />
           <ElTableColumn v-if="features.outcome.showRemark" prop="remark" label="转归备注" min-width="130" />
-          <ElTableColumn fixed="right" label="操作" width="70"><template #default="{ row }">
-              <ElButton link type="danger" :icon="Delete" @click="removeOutcome(row)">删除</ElButton>
-            </template>
-          </ElTableColumn>
         </ElTable>
       </section>
 

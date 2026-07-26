@@ -18,6 +18,10 @@ import {
   UserFilled
 } from '@element-plus/icons-vue';
 import type {ApplicationConfiguration} from './modules/application-center/application-center-api';
+import {
+  externalMenuConfigured,
+  isExternalMenuComponent
+} from './modules/application-center/external-menu';
 import {isPatientNursingSheetMenu} from './modules/menu-manage-nursing/nursing-sheet-navigation';
 
 const DoctorWorkstationPage = defineAsyncComponent(() => import('../../doctor-remote/src/DoctorWorkstationPage.vue'));
@@ -62,6 +66,8 @@ export type ApplicationMenu = {
   group?: string;
   navigationVisible: boolean;
   patientContextRequired: boolean;
+  external: boolean;
+  externalConfigured: boolean;
 };
 
 export type BusinessApplication = {
@@ -181,6 +187,7 @@ export function resolveBusinessApplications(configurations: ApplicationConfigura
 function resolveApplicationMenus(application: ApplicationConfiguration): ApplicationMenu[] {
   return application.menus.map(menu => {
     const nursingPatientRoute = isPatientNursingSheetMenu(menu.menuKey);
+    const external = isExternalMenuComponent(menu.componentKey);
     return {
       id: menu.menuKey,
       menuId: menu.menuId,
@@ -192,7 +199,9 @@ function resolveApplicationMenus(application: ApplicationConfiguration): Applica
       component: componentRegistry[menu.componentKey] || ApplicationUnavailablePage,
       group: menu.groupName || undefined,
       navigationVisible: menu.navigationVisible ?? !nursingPatientRoute,
-      patientContextRequired: menu.patientContextRequired ?? nursingPatientRoute
+      patientContextRequired: menu.patientContextRequired ?? nursingPatientRoute,
+      external,
+      externalConfigured: external && externalMenuConfigured(menu.path)
     } satisfies ApplicationMenu;
   });
 }

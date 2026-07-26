@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed, onMounted, reactive, ref, watch} from 'vue';
+import {computed, defineAsyncComponent, onMounted, reactive, ref, watch} from 'vue';
 import {useRoute, useRouter} from 'vue-router';
 import type {AuthUser} from '@emis/shared-store';
 import {
@@ -30,6 +30,7 @@ type DisplayRow = Record<string, unknown> & {recordId?: number; version?: number
 const props = defineProps<Props>();
 const route = useRoute();
 const router = useRouter();
+const DocumentPlatformPage = defineAsyncComponent(() => import('../document-center/DocumentPlatformPage.vue'));
 const vLoading = ElLoading.directive;
 const context = computed<NurseWorkstationApiContext>(() => ({
   apiBaseUrl: props.apiBaseUrl, projectId: props.projectId, accessToken: props.accessToken
@@ -39,6 +40,7 @@ const currentPage = computed<NurseWorkstationPageContract>(() => nurseWorkstatio
   page.routePath === currentPath.value || `/${page.componentPath}` === currentPath.value
   || `/src/${page.componentPath}` === currentPath.value || `/${page.legacyRouteName}` === currentPath.value
 )) || nurseWorkstationPageContracts[0]);
+const isDocumentPrintingPage = computed(() => currentPage.value.key === 'document-printing');
 
 const localDateText = (date: Date) => {
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -165,6 +167,10 @@ async function loadRows() {
 }
 
 async function loadPage() {
+  if (isDocumentPrintingPage.value) {
+    initialLoading.value = false;
+    return;
+  }
   initialLoading.value = true;
   await loadPatients();
   await loadRows();
@@ -408,7 +414,15 @@ onMounted(() => void loadPage());
 </script>
 
 <template>
-  <section class="nurse-page" :aria-busy="initialLoading || loadingRows">
+  <DocumentPlatformPage
+    v-if="isDocumentPrintingPage"
+    :project-id="props.projectId"
+    :api-base-url="props.apiBaseUrl"
+    :access-token="props.accessToken"
+    :user="props.user"
+    embedded
+  />
+  <section v-else class="nurse-page" :aria-busy="initialLoading || loadingRows">
     <header class="nurse-header">
       <div class="nurse-heading">
         <h1>{{ currentPage.title }}</h1>

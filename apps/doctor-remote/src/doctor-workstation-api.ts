@@ -92,6 +92,17 @@ export type DoctorPage<T> = {
   permissions: DoctorPermissionSet;
 };
 
+export type DoctorDictionaryItem = {
+  infocode?: string | number;
+  info?: string;
+  value?: string | number;
+  label?: string;
+};
+
+type DoctorDictionaryPayload = {
+  itemsByType?: Record<string, DoctorDictionaryItem[]>;
+};
+
 export class DoctorWorkstationApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
     super(message);
@@ -102,6 +113,12 @@ function endpoint(context: DoctorWorkstationApiContext, path: string) {
   if (!context.projectId) throw new DoctorWorkstationApiError(400, 'PROJECT_REQUIRED', '缺少项目上下文');
   const base = context.apiBaseUrl.replace(/\/$/, '');
   return `${base}/v1/projects/${encodeURIComponent(context.projectId)}/doctor-workstation${path}`;
+}
+
+function projectEndpoint(context: DoctorWorkstationApiContext, path: string) {
+  if (!context.projectId) throw new DoctorWorkstationApiError(400, 'PROJECT_REQUIRED', '缺少项目上下文');
+  const base = context.apiBaseUrl.replace(/\/$/, '');
+  return `${base}/v1/projects/${encodeURIComponent(context.projectId)}${path}`;
 }
 
 function headers(context: DoctorWorkstationApiContext, json = false) {
@@ -128,6 +145,22 @@ async function request<T>(context: DoctorWorkstationApiContext, path: string, in
   return payload.data as T;
 }
 
+async function projectRequest<T>(context: DoctorWorkstationApiContext, path: string) {
+  const response = await fetch(projectEndpoint(context, path), {
+    credentials: 'include', headers: headers(context)
+  });
+  let payload: Record<string, unknown> = {};
+  try { payload = await response.json(); } catch { payload = {}; }
+  if (!response.ok) {
+    throw new DoctorWorkstationApiError(
+      response.status,
+      String(payload.errorCode || payload.code || 'PROJECT_RESOURCE_ERROR'),
+      String(payload.message || `请求失败（HTTP ${response.status}）`)
+    );
+  }
+  return payload.data as T;
+}
+
 function queryString(moduleCode: string, values: Record<string, unknown>) {
   const query = new URLSearchParams({moduleCode});
   Object.entries(values).forEach(([key, value]) => {
@@ -142,6 +175,14 @@ export function listDoctorPatients(context: DoctorWorkstationApiContext, moduleC
 
 export function listDoctorRecords(context: DoctorWorkstationApiContext, moduleCode: string, resource: string, query: DoctorListQuery) {
   return request<DoctorPage<DoctorRecord>>(context, `/${encodeURIComponent(resource)}?${queryString(moduleCode, query)}`);
+}
+
+export async function getDoctorDictionaries(context: DoctorWorkstationApiContext, typeCodes: readonly string[]) {
+  const codes = [...new Set(typeCodes.map(code => code.trim()).filter(Boolean))];
+  if (!codes.length) return {};
+  const query = new URLSearchParams({typeCodes: codes.join(',')});
+  const data = await projectRequest<DoctorDictionaryPayload>(context, `/dictionaries/items?${query}`);
+  return data?.itemsByType || {};
 }
 
 export function createDoctorOrder(context: DoctorWorkstationApiContext, input: DoctorRecordInput) {

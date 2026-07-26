@@ -1,5 +1,6 @@
 import {LitElement, css, html, nothing} from 'lit';
 import {customElement, property, state} from 'lit/decorators.js';
+import '@shoelace-style/shoelace/dist/components/popup/popup.js';
 import type {
   BedCardCopyDetail,
   BedCardDragDetail,
@@ -13,6 +14,10 @@ const MALE_IMAGE = new URL('../../assets/bed-card/img-card-man.png', import.meta
 const FEMALE_IMAGE = new URL('../../assets/bed-card/img-card-women.png', import.meta.url).href;
 const FREE_BED_IMAGE = new URL('../../assets/bed-card/img-free-beds.png', import.meta.url).href;
 const TIMEOUT_IMAGE = new URL('../../assets/bed-card/24.svg', import.meta.url).href;
+const HEART_IMAGE = new URL('../../assets/vital-signs/heart-fill.svg', import.meta.url).href;
+const OXYGEN_IMAGE = new URL('../../assets/vital-signs/droplet-half.svg', import.meta.url).href;
+const BLOOD_PRESSURE_IMAGE = new URL('../../assets/vital-signs/speedometer.svg', import.meta.url).href;
+const TEMPERATURE_IMAGE = new URL('../../assets/vital-signs/thermometer-half.svg', import.meta.url).href;
 
 type CopyState = 'idle' | 'success' | 'error';
 
@@ -20,152 +25,196 @@ type CopyState = 'idle' | 'success' | 'error';
 export class EmisBedCard extends LitElement {
   static styles = css`
     :host {
-      display: inline-block;
-      width: 240px;
-      margin: 0 0 15px 15px;
-      color: #303133;
+      display: block;
+      min-width: 0;
+      width: 100%;
+      container-type: inline-size;
+      color: #243247;
       font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-      vertical-align: top;
     }
 
     * { box-sizing: border-box; }
 
     article {
+      --priority-color: #1677e8;
+      --priority-soft: #edf5ff;
       display: flex;
-      width: 240px;
-      height: 180px;
+      min-height: 260px;
+      width: 100%;
       flex-direction: column;
       overflow: hidden;
-      border: 1px solid #dcdfe6;
-      border-radius: 4px;
+      border: 1px solid #dbe3ed;
+      border-radius: 7px;
       background: #fff;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, .08);
+      box-shadow: 0 2px 7px rgb(26 56 92 / 8%);
       cursor: pointer;
       user-select: none;
-      transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+      transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
     }
 
     article:hover {
-      border-color: #7eb1bf;
-      box-shadow: 0 3px 8px rgba(37, 95, 110, .16);
+      border-color: #9dbfe8;
+      box-shadow: 0 4px 8px rgb(26 68 116 / 12%);
       transform: translateY(-1px);
     }
-    article:focus-within { outline: 2px solid rgba(64, 158, 255, .35); outline-offset: 2px; }
+    article:focus-visible,
+    article:focus-within { outline: 2px solid rgb(22 119 232 / 28%); outline-offset: 2px; }
 
     article.active {
-      border: 2px solid #16869a;
-      box-shadow: 0 0 0 2px rgba(22, 134, 154, .18);
+      border-color: #1677e8;
+      box-shadow: 0 0 0 2px rgb(22 119 232 / 14%), 0 4px 8px rgb(24 78 137 / 10%);
     }
 
-    article.active .card-header {
-      color: #173e4b;
-      background: #d9eef2;
-    }
+    article.priority-one { --priority-color: #dc3434; --priority-soft: #fff0f0; }
+    article.priority-two { --priority-color: #d97706; --priority-soft: #fff5e8; }
+    article.priority-three { --priority-color: #0b8f67; --priority-soft: #eaf8f3; }
+    article.priority-four { --priority-color: #168a65; --priority-soft: #ebf8f3; }
+    article.free { --priority-color: #8795a9; --priority-soft: #f1f4f8; }
 
     .card-header {
       display: flex;
-      min-height: 38px;
+      min-height: 48px;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      padding: 8px 15px;
-      background: #e1f0ff;
+      gap: 12px;
+      padding: 12px 16px 8px;
+      background: #fff;
       font-size: 12px;
     }
 
     .bed-number {
-      min-width: 0;
+      display: inline-flex;
+      min-width: 58px;
+      min-height: 28px;
+      align-items: center;
+      justify-content: center;
       overflow: hidden;
       border: 0;
-      padding: 0;
-      color: inherit;
-      background: transparent;
+      border-radius: 5px;
+      padding: 4px 10px;
+      color: #fff;
+      background: var(--priority-color);
       cursor: copy;
       font: inherit;
-      font-weight: 700;
-      text-align: left;
+      font-size: 14px;
+      font-weight: 750;
+      line-height: 1;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .bed-number:hover { filter: brightness(.96); }
+    .bed-number:focus-visible { outline: 2px solid color-mix(in srgb, var(--priority-color) 34%, transparent); outline-offset: 2px; }
 
-    .header-metrics { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; }
+    .header-context { display: flex; min-width: 0; flex: 0 1 auto; align-items: center; justify-content: flex-end; gap: 10px; }
 
-    .metric {
+    .grade-label,
+    .availability {
       display: inline-flex;
-      min-width: 18px;
-      height: 18px;
+      min-height: 24px;
       align-items: center;
       justify-content: center;
-      border-radius: 3px;
-      color: #fff;
-      font-size: 10px;
+      border-radius: 4px;
+      padding: 3px 7px;
+      color: var(--priority-color);
+      background: var(--priority-soft);
+      font-size: 11px;
+      font-weight: 700;
       line-height: 1;
+      white-space: nowrap;
     }
 
-    .metric-nursing { background: #e6a23c; }
-    .metric-document { background: #67c23a; }
-
-    .elapsed { white-space: nowrap; }
-    .elapsed.exceeded { color: #d81e06; font-weight: 750; }
-    article.active .elapsed.exceeded { color: #b42318; }
+    .elapsed { color: var(--priority-color); font-size: 11px; font-weight: 650; white-space: nowrap; }
+    .elapsed.exceeded { color: #c62828; font-weight: 750; }
 
     .timeout {
       display: inline-flex;
-      width: 30px;
-      height: 18px;
+      width: 24px;
+      height: 24px;
       align-items: center;
       justify-content: center;
-      border-radius: 3px;
+      border-radius: 4px;
       color: #fff;
-      background: #d81e06;
-      font-size: 10px;
-      font-weight: 750;
+      background: #dc3434;
     }
 
-    .timeout img { width: 18px; height: 18px; filter: brightness(0) invert(1); }
+    .timeout img { width: 16px; height: 16px; filter: brightness(0) invert(1); }
 
     .card-body {
-      position: relative;
-      height: 140px;
-      padding: 6px 15px;
-      background: var(--bed-card-body-bg, #fff);
+      display: flex;
+      min-height: 0;
+      flex: 1 1 auto;
+      flex-direction: column;
+      padding: 4px 16px 0;
+      background: #fff;
       font-size: 12px;
-      line-height: 25px;
-    }
-
-    .card-body::after {
-      position: absolute;
-      right: 0;
-      bottom: 0;
-      left: 0;
-      height: 2px;
-      content: "";
-      background: var(--bed-card-priority, transparent);
+      line-height: 1.45;
     }
 
     .free-bed {
-      display: grid;
-      height: 100%;
-      place-items: center;
+      display: flex;
+      min-height: 200px;
+      flex: 1 1 auto;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 7px;
+      color: #718197;
+      text-align: center;
     }
 
-    .free-bed img { width: 64px; height: 62px; object-fit: contain; }
+    .free-bed-visual {
+      display: grid;
+      width: 70px;
+      height: 70px;
+      place-items: center;
+      border-radius: 50%;
+      background: #f0f4f9;
+    }
+    .free-bed img { width: 43px; height: 43px; object-fit: contain; opacity: .62; }
+    .free-bed strong { color: #34445b; font-size: 17px; }
+    .free-bed span:last-child { font-size: 11px; }
 
     .patient-summary {
-      position: relative;
-      height: 46px;
-      padding-left: 36px;
-      line-height: 22px;
+      display: grid;
+      min-height: 74px;
+      grid-template-columns: 62px minmax(0, 1fr);
+      align-items: center;
+      gap: 12px;
+      border-radius: 5px;
+      outline: none;
     }
+    .patient-summary:focus-visible { box-shadow: 0 0 0 2px rgb(22 119 232 / 18%); }
 
     .patient-summary img {
-      position: absolute;
-      top: 0;
-      left: -8px;
-      width: 38px;
-      height: 38px;
+      width: 62px;
+      height: 62px;
+      border-radius: 50%;
+      padding: 7px;
+      background: #f1f5f9;
       object-fit: contain;
     }
+
+    .patient-copy { min-width: 0; }
+    .patient-heading { display: flex; min-width: 0; align-items: center; gap: 8px; }
+    .patient-name { min-width: 0; color: #1e2d42; font-size: 16px; font-weight: 750; }
+    .patient-status {
+      display: inline-flex;
+      max-width: 92px;
+      min-height: 20px;
+      flex: 0 1 auto;
+      align-items: center;
+      overflow: hidden;
+      border-radius: 10px;
+      padding: 2px 7px;
+      color: #8b6117;
+      background: #fff5cf;
+      font-size: 10px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .patient-demographics { display: flex; align-items: center; gap: 8px; margin-top: 3px; color: #5f6f84; font-size: 11px; }
+    .patient-demographics span + span::before { margin-right: 8px; color: #c2cad4; content: "·"; }
+    .patient-identifiers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; margin-top: 7px; color: #617087; }
 
     .patient-name,
     .single-line {
@@ -174,33 +223,71 @@ export class EmisBedCard extends LitElement {
       white-space: nowrap;
     }
 
+    .clinical-details {
+      display: grid;
+      gap: 4px;
+      margin: 9px 0 11px 74px;
+      color: #526177;
+    }
+    .clinical-details b { color: #7a8798; font-weight: 500; }
+
+    .vital-signs {
+      display: grid;
+      min-height: 58px;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      margin: auto -16px 0;
+      border-top: 1px solid #e8edf3;
+      background: #fbfcfe;
+    }
+    .vital-item {
+      display: grid;
+      min-width: 0;
+      place-content: center;
+      grid-template-columns: 16px minmax(0, auto);
+      column-gap: 5px;
+      padding: 8px 6px 6px;
+      text-align: center;
+    }
+    .vital-item + .vital-item { border-left: 1px solid #edf1f5; }
+    .vital-icon {
+      width: 15px;
+      height: 15px;
+      align-self: center;
+      background: currentColor;
+      mask: var(--vital-icon) center / contain no-repeat;
+      -webkit-mask: var(--vital-icon) center / contain no-repeat;
+    }
+    .vital-heart { color: #e84b45; }
+    .vital-oxygen { color: #168bd2; }
+    .vital-pressure { color: #6f78e8; }
+    .vital-temperature { color: #7869df; }
+    .vital-value { min-width: 0; overflow: hidden; color: #26354a; font-size: 12px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+    .vital-label { grid-column: 1 / -1; margin-top: 2px; color: #8390a1; font-size: 9px; white-space: nowrap; }
+
     .triage-popover {
-      position: absolute;
-      top: 42px;
-      left: 0;
-      z-index: 2;
-      display: none;
-      width: 230px;
-      padding: 9px 11px;
-      border: 1px solid #dcdfe6;
-      border-radius: 4px;
-      color: #606266;
+      width: min(260px, calc(100vw - 16px));
+      padding: 12px 14px;
+      border: 1px solid #d8e1eb;
+      border-radius: 6px;
+      color: #536277;
       background: #fff;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, .14);
+      box-shadow: 0 5px 8px rgb(25 55 91 / 14%);
       font-size: 12px;
-      line-height: 22px;
+      line-height: 1.75;
       pointer-events: none;
     }
 
-    .patient-summary:hover .triage-popover,
-    .patient-summary:focus-within .triage-popover { display: block; }
+    sl-popup::part(popup) {
+      z-index: 1000;
+      pointer-events: none;
+    }
 
-    .triage-title { margin-bottom: 3px; color: #303133; font-weight: 700; }
+    sl-popup::part(arrow) {
+      border: 1px solid #dcdfe6;
+      background: #fff;
+    }
 
-    .priority-one { --bed-card-body-bg: #fdebe9; --bed-card-priority: #ff6957; }
-    .priority-two { --bed-card-body-bg: #ffebd5; --bed-card-priority: #ff971f; }
-    .priority-three { --bed-card-body-bg: #fefbcf; --bed-card-priority: #fef017; }
-    .priority-four { --bed-card-body-bg: #dffbcd; --bed-card-priority: #89d05c; }
+    .triage-title { margin-bottom: 5px; color: #25344a; font-weight: 750; }
 
     .copy-status {
       position: absolute;
@@ -213,6 +300,14 @@ export class EmisBedCard extends LitElement {
 
     @media (prefers-reduced-motion: reduce) {
       article { transition: none; }
+    }
+
+    @container (max-width: 310px) {
+      .card-header { padding-right: 12px; padding-left: 12px; }
+      .card-body { padding-right: 12px; padding-left: 12px; }
+      .clinical-details { margin-left: 0; }
+      .vital-signs { margin-right: -12px; margin-left: -12px; }
+      .header-context { gap: 6px; }
     }
   `;
 
@@ -236,6 +331,9 @@ export class EmisBedCard extends LitElement {
 
   @state()
   private copyState: CopyState = 'idle';
+
+  @state()
+  private triagePopoverOpen = false;
 
   public getBedKey(): string {
     return this.getValue('bedid') || this.getValue('emgSeq') || String(this.index);
@@ -294,16 +392,66 @@ export class EmisBedCard extends LitElement {
     return value === null || value === undefined ? '' : String(value);
   }
 
+  private getValueFrom(...fields: string[]): string {
+    for (const field of fields) {
+      const value = this.getValue(field).trim();
+      if (value) return value;
+    }
+    return '';
+  }
+
   private formatValue(field: string): string {
     return this.getValue(field) || '/';
   }
 
   private getPatientImage(): string {
-    return Number(this.bed.sexNam) === 0 ? MALE_IMAGE : FEMALE_IMAGE;
+    return this.getGenderLabel().includes('女') ? FEMALE_IMAGE : MALE_IMAGE;
   }
 
   private getGenderLabel(): string {
-    return Number(this.bed.sexNam) === 0 ? '男' : '女';
+    const label = this.getValueFrom('cstSexCodName', 'sexName');
+    if (label) return label;
+    const value = this.getValueFrom('sexNam', 'cstSexCod').toLowerCase();
+    if (value === '1' || value === 'f' || value === 'female') return '女';
+    return value ? '男' : '未记录';
+  }
+
+  private getAgeLabel(): string {
+    const age = this.getValueFrom('age', 'cstAge');
+    if (!age) return '年龄未记录';
+    if (/岁|月|天|小时/.test(age)) return age;
+    return `${age}${this.getValueFrom('cstAgeCodeNam') || '岁'}`;
+  }
+
+  private getBedNumberLabel(): string {
+    const value = this.formatValue('bedNum');
+    return /床\s*$/.test(value) ? value : `${value} 床`;
+  }
+
+  private getPriorityLabel(): string {
+    const label = this.getValueFrom('emgDepCodName');
+    if (label) return label;
+    switch (this.getValue('emgDepCod')) {
+      case '0': return 'I 级';
+      case '1': return 'II 级';
+      case '2': return 'III 级';
+      case '3':
+      case '4': return 'IV 级';
+      default: return '未分级';
+    }
+  }
+
+  private getStayLabel(): string {
+    const time = this.getValue('timeHour');
+    return time ? `留观 ${time} ${this.getTimeUnit()}` : '留观时长未记录';
+  }
+
+  private getPatientStatus(): string {
+    return this.getValueFrom('cstDspCodNameNew', 'cstDspCodName') || '在床患者';
+  }
+
+  private getVitalValue(fields: string[], fallback = '--'): string {
+    return this.getValueFrom(...fields) || fallback;
   }
 
   private getSelectedDetail(): BedCardSelectedDetail {
@@ -361,6 +509,14 @@ export class EmisBedCard extends LitElement {
     void this.copyVisitCard();
   }
 
+  private showTriagePopover(): void {
+    this.triagePopoverOpen = true;
+  }
+
+  private hideTriagePopover(): void {
+    this.triagePopoverOpen = false;
+  }
+
   private handleDragStart(event: DragEvent): void {
     if (!this.enableDrag || !this.isOccupied()) {
       event.preventDefault();
@@ -390,13 +546,74 @@ export class EmisBedCard extends LitElement {
 
   private renderTriagePopover() {
     return html`
-      <div class="triage-popover" role="tooltip">
-        <div class="triage-title">分诊信息</div>
-        <div>预检时间：${this.formatValue('emgDat')}</div>
-        <div>分诊护士：${this.formatValue('preUsrNam')}</div>
-        <div>急诊科室：${this.formatValue('emgFkCodName')}</div>
-        <div>初步印象：${this.formatValue('preDgnCod')}</div>
-        <div>医生诊断：${this.formatValue('hisYsZd')}</div>
+      <sl-popup
+        anchor="bed-card-article"
+        placement="right"
+        strategy="fixed"
+        distance="8"
+        flip
+        flip-fallback-placements="left top bottom"
+        flip-padding="8"
+        shift
+        shift-padding="8"
+        arrow
+        arrow-padding="12"
+        ?active=${this.triagePopoverOpen}
+      >
+        <div id="triage-popover" class="triage-popover" role="tooltip">
+          <div class="triage-title">分诊信息</div>
+          <div>预检时间：${this.formatValue('emgDat')}</div>
+          <div>分诊护士：${this.formatValue('preUsrNam')}</div>
+          <div>急诊科室：${this.formatValue('emgFkCodName')}</div>
+          <div>初步印象：${this.formatValue('preDgnCod')}</div>
+          <div>医生诊断：${this.formatValue('hisYsZd')}</div>
+        </div>
+      </sl-popup>
+    `;
+  }
+
+  private renderVitalSigns() {
+    const pressureUp = this.getVitalValue(['sbpupNbr', 'systolicPressure', 'cstSsy']);
+    const pressureDown = this.getVitalValue(['sbpdownNbr', 'diastolicPressure', 'cstSzy']);
+    const vitals = [
+      {
+        className: 'vital-heart',
+        icon: HEART_IMAGE,
+        value: this.getVitalValue(['hrtRte', 'heartRate', 'pulse', 'cstMaibo']),
+        label: '次/分'
+      },
+      {
+        className: 'vital-oxygen',
+        icon: OXYGEN_IMAGE,
+        value: this.getVitalValue(['oxyNbr', 'oxygenSaturation', 'spo2']),
+        label: 'SpO₂ %'
+      },
+      {
+        className: 'vital-pressure',
+        icon: BLOOD_PRESSURE_IMAGE,
+        value: `${pressureUp}/${pressureDown}`,
+        label: 'mmHg'
+      },
+      {
+        className: 'vital-temperature',
+        icon: TEMPERATURE_IMAGE,
+        value: this.getVitalValue(['tmpNbr', 'temperature', 'cstTemp']),
+        label: '℃'
+      }
+    ];
+    return html`
+      <div class="vital-signs" aria-label="最近生命体征">
+        ${vitals.map(vital => html`
+          <div class="vital-item">
+            <span
+              class=${`vital-icon ${vital.className}`}
+              style=${`--vital-icon: url("${vital.icon}")`}
+              aria-hidden="true"
+            ></span>
+            <span class="vital-value">${vital.value}</span>
+            <span class="vital-label">${vital.label}</span>
+          </div>
+        `)}
       </div>
     `;
   }
@@ -404,31 +621,66 @@ export class EmisBedCard extends LitElement {
   private renderPatient() {
     const numbers = this.getVisiblePatientNumbers();
     return html`
-      <div class="patient-summary" tabindex="0">
+      <div
+        id="patient-summary"
+        class="patient-summary"
+        tabindex="0"
+        aria-describedby="triage-popover"
+        @mouseenter=${this.showTriagePopover}
+        @mouseleave=${this.hideTriagePopover}
+        @focus=${this.showTriagePopover}
+        @blur=${this.hideTriagePopover}
+      >
         <img src=${this.getPatientImage()} alt=${this.getGenderLabel()} draggable="false" />
-        <div class="patient-name">${this.formatValue('cstNam')}（${this.getGenderLabel()}）${this.formatValue('age')}</div>
-        <div class="single-line">就诊卡号：${this.formatValue('vstCad')}</div>
-        ${this.renderTriagePopover()}
+        <div class="patient-copy">
+          <div class="patient-heading">
+            <div class="patient-name">${this.formatValue('cstNam')}</div>
+            <span class="patient-status" title=${this.getPatientStatus()}>${this.getPatientStatus()}</span>
+          </div>
+          <div class="patient-demographics">
+            <span>${this.getGenderLabel()}</span>
+            <span>${this.getAgeLabel()}</span>
+          </div>
+          <div class="patient-identifiers">
+            <div class="single-line">就诊卡：${this.formatValue('vstCad')}</div>
+            ${numbers.map(number => html`<div class="single-line">${number.label}：${number.value}</div>`)}
+          </div>
+        </div>
       </div>
-      <div class="single-line">初步印象：${this.formatValue('preDgnCod')}</div>
-      <div class="single-line">医生诊断：${this.formatValue('hisYsZd')}</div>
-      ${numbers.map(number => html`<div class="single-line">${number.label}：${number.value}</div>`)}
+      <div class="clinical-details">
+        <div class="single-line"><b>主诊医生：</b>${this.getValueFrom('doctorName', 'ysNam') || '/'}</div>
+        <div class="single-line"><b>初步诊断：</b>${this.getValueFrom('preDgnCod', 'hisYsZd') || '/'}</div>
+      </div>
+      ${this.renderVitalSigns()}
     `;
   }
 
   private renderBody() {
     return this.isOccupied()
       ? this.renderPatient()
-      : html`<div class="free-bed"><img src=${FREE_BED_IMAGE} alt="空闲床位" draggable="false" /></div>`;
+      : html`
+          <div class="free-bed">
+            <span class="free-bed-visual"><img src=${FREE_BED_IMAGE} alt="" draggable="false" /></span>
+            <strong>空床</strong>
+            <span>当前床位可用</span>
+          </div>
+        `;
   }
 
   protected render() {
     const time = this.getValue('timeHour');
     const timeExceeded = Number(time) >= 72;
-    const draggable = this.enableDrag && this.isOccupied();
+    const occupied = this.isOccupied();
+    const draggable = this.enableDrag && occupied;
+    const articleClass = [
+      this.getPriorityClass(),
+      occupied ? 'occupied' : 'free',
+      this.active ? 'active' : ''
+    ].filter(Boolean).join(' ');
     return html`
       <article
-        class=${`${this.getPriorityClass()}${this.active ? ' active' : ''}`}
+        id="bed-card-article"
+        class=${articleClass}
         ?draggable=${draggable}
         @click=${this.handleCardClick}
         @keydown=${this.handleCardKeydown}
@@ -441,16 +693,21 @@ export class EmisBedCard extends LitElement {
         aria-label=${`床位 ${this.formatValue('bedNum')}`}
       >
         <header class="card-header">
-          <button class="bed-number" type="button" title="复制就诊卡号" @click=${this.handleCopyClick}>
-            ${this.formatValue('bedNum')}
-          </button>
-          <div class="header-metrics">
-            <span class="metric metric-nursing" title="护理数量">${this.formatValue('hlNum')}</span>
-            <span class="metric metric-document" title="文书数量">${this.formatValue('wsNum')}</span>
-            <span class=${`elapsed ${timeExceeded ? 'exceeded' : ''}`}>
-              ${time || '/'} ${this.getTimeUnit()}
-            </span>
-            ${this.hasOvertimeAlert()
+          ${occupied
+            ? html`
+                <button class="bed-number" type="button" title="复制就诊卡号" @click=${this.handleCopyClick}>
+                  ${this.getBedNumberLabel()}
+                </button>
+              `
+            : html`<span class="bed-number">${this.getBedNumberLabel()}</span>`}
+          <div class="header-context">
+            ${occupied
+              ? html`
+                  <span class="grade-label">${this.getPriorityLabel()}</span>
+                  <span class=${`elapsed ${timeExceeded ? 'exceeded' : ''}`}>${this.getStayLabel()}</span>
+                `
+              : html`<span class="availability">可用</span>`}
+            ${occupied && this.hasOvertimeAlert()
               ? html`<span class="timeout" title="超 24 小时留抢滞留"><img src=${TIMEOUT_IMAGE} alt="超时" /></span>`
               : nothing}
           </div>
@@ -460,6 +717,7 @@ export class EmisBedCard extends LitElement {
           <span class="copy-status" aria-live="polite">${this.copyState === 'success' ? '就诊卡号复制成功' : ''}</span>
         </div>
       </article>
+      ${occupied ? this.renderTriagePopover() : nothing}
     `;
   }
 }

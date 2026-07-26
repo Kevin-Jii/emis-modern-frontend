@@ -20,10 +20,10 @@ export class EmisBedCardList extends LitElement {
     }
 
     .card-list {
-      display: flex;
-      flex-wrap: wrap;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
       align-content: flex-start;
-      margin: 0 0 0 -15px;
+      gap: 14px;
     }
 
     .empty-state {
@@ -35,6 +35,10 @@ export class EmisBedCardList extends LitElement {
       color: #909399;
       background: #fff;
       font-size: 13px;
+    }
+
+    @media (max-width: 680px) {
+      .card-list { grid-template-columns: 1fr; }
     }
   `;
 
@@ -187,4 +191,3 @@ declare global {
     'emis-bed-card-list': EmisBedCardList;
   }
 }
-

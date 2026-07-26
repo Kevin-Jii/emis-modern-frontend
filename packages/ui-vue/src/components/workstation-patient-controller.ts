@@ -574,26 +574,6 @@ export class WorkstationPatientController {
     );
   }
 
-  async updateOutcomeTime(outcome: WorkstationPatientOutcome, sqlDat: string) {
-    return this.request<WorkstationPatientOutcome>('/registrations/sql-info-by-emg-seq', {
-      method: 'PUT',
-      body: {
-        sqlSeq: Number(this.positiveId(outcome.sqlSeq, 'sqlSeq')),
-        emgSeq: Number(this.positiveId(outcome.emgSeq, 'emgSeq')),
-        version: this.positiveVersion(outcome.version),
-        sqlDat
-      }
-    });
-  }
-
-  async deleteOutcome(outcome: WorkstationPatientOutcome) {
-    const query = new URLSearchParams({
-      sqlSeq: this.positiveId(outcome.sqlSeq, 'sqlSeq'),
-      version: String(this.positiveVersion(outcome.version))
-    });
-    await this.request<void>(`/registrations/sql-info-by-emg-seq?${query}`, {method: 'DELETE'});
-  }
-
   async listOrders(emgSeq: string | number, type: 'temporary' | 'long' | 'all' = 'all') {
     const query = new URLSearchParams({type, pageNum: '1', pageSize: '100'});
     const data = await this.request<unknown>(

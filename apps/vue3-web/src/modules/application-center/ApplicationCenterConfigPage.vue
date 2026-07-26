@@ -18,6 +18,7 @@ import {
   ElMessage,
   ElMessageBox,
   ElOption,
+  ElSegmented,
   ElSelect,
   ElSwitch,
   ElTable,
@@ -45,6 +46,16 @@ import {
   type ApplicationMenuConfiguration,
   type ApplicationMenuInput
 } from './application-center-api';
+import {
+  EXTERNAL_MENU_COMPONENT_KEY,
+  externalMenuConfigured,
+  externalMenuParameterSourceOptions,
+  externalMenuTarget,
+  isExternalMenuComponent,
+  parseExternalMenuPath,
+  serializeExternalMenuPath,
+  type ExternalMenuParameter
+} from './external-menu';
 
 const props = defineProps<{
   projectId: string;
@@ -67,6 +78,9 @@ const applicationDialogVisible = ref(false);
 const applicationDialogMode = ref<'create' | 'edit'>('create');
 const menuDialogVisible = ref(false);
 const menuDialogMode = ref<'create' | 'edit'>('create');
+const menuEntryType = ref<'internal' | 'external'>('internal');
+const externalTargetUrl = ref('');
+const externalParameters = ref<ExternalMenuParameter[]>([]);
 
 const applicationForm = reactive<ApplicationInput>({
   applicationKey: '', name: '', shortName: '', description: '', iconKey: 'grid',
@@ -80,6 +94,15 @@ const menuForm = reactive<ApplicationMenuInput>({
 
 const selectedApplication = computed(() => applications.value.find(item => item.applicationId === selectedApplicationId.value));
 const selectedMenus = computed(() => selectedApplication.value?.menus || []);
+const standardMenuGroups = ['功能菜单', '患者管理', '护理业务', '患者护理单', '医嘱管理', '费用管理', '文书管理', '统计查询', '扩展功能', '应用中心'];
+const menuGroupOptions = computed(() => {
+  const existingGroups = applications.value.flatMap(application => application.menus.map(menu => String(menu.groupName || '').trim())).filter(Boolean);
+  return [...new Set([...standardMenuGroups, ...existingGroups])];
+});
+const menuEntryTypeOptions = [
+  {label: '内部页面', value: 'internal'},
+  {label: '外部系统', value: 'external'}
+];
 
 async function loadConfigurations(preserveSelection = true) {
   try {
@@ -174,6 +197,9 @@ function openCreateMenu() {
     permissionModule: '', orderNum: nextMenuOrder(), enabled: true, navigationVisible: true,
     patientContextRequired: false, version: undefined
   });
+  menuEntryType.value = 'internal';
+  externalTargetUrl.value = '';
+  externalParameters.value = [];
   menuDialogVisible.value = true;
 }
 
@@ -194,6 +220,10 @@ function openEditMenu(row: unknown) {
     patientContextRequired: menu.patientContextRequired ?? false,
     version: menu.version
   });
+  menuEntryType.value = isExternalMenuComponent(menu.componentKey) ? 'external' : 'internal';
+  const externalConfiguration = parseExternalMenuPath(menu.path);
+  externalTargetUrl.value = externalConfiguration.targetUrl;
+  externalParameters.value = externalConfiguration.parameters.map(parameter => ({...parameter}));
   menuDialogVisible.value = true;
 }
 
@@ -202,10 +232,58 @@ function selectComponent(key: string) {
   if (option && !menuForm.permissionModule) menuForm.permissionModule = option.permissionModule;
 }
 
+function changeMenuEntryType(value: string | number | boolean) {
+  menuEntryType.value = value === 'external' ? 'external' : 'internal';
+  menuForm.path = '';
+  if (menuEntryType.value === 'external') {
+    menuForm.componentKey = EXTERNAL_MENU_COMPONENT_KEY;
+    menuForm.patientContextRequired = false;
+    if (menuForm.groupName === '功能菜单') menuForm.groupName = '扩展功能';
+    return;
+  }
+  menuForm.componentKey = '';
+}
+
+function addExternalParameter() {
+  externalParameters.value.push({name: '', source: 'fixed', value: ''});
+}
+
+function removeExternalParameter(index: number) {
+  externalParameters.value.splice(index, 1);
+}
+
+function changeExternalParameterSource(parameter: ExternalMenuParameter) {
+  parameter.value = '';
+}
+
+function prepareMenuPath() {
+  if (menuEntryType.value !== 'external') return '';
+  try {
+    menuForm.componentKey = EXTERNAL_MENU_COMPONENT_KEY;
+    menuForm.path = serializeExternalMenuPath(menuForm.menuKey, {
+      targetUrl: externalTargetUrl.value,
+      parameters: externalParameters.value
+    });
+    return '';
+  } catch (error) {
+    return error instanceof Error ? error.message : '外部系统配置无效';
+  }
+}
+
+function menuPathLabel(row: unknown) {
+  const menu = row as ApplicationMenuConfiguration;
+  return isExternalMenuComponent(menu.componentKey) ? externalMenuTarget(menu.path) || '未配置' : menu.path;
+}
+
+function menuComponentLabel(row: unknown) {
+  const menu = row as ApplicationMenuConfiguration;
+  return isExternalMenuComponent(menu.componentKey) ? '外部系统 · 新页面' : menu.componentKey;
+}
+
 async function saveMenu() {
   const application = selectedApplication.value;
   if (!application) return;
-  const error = validateMenuForm();
+  const error = prepareMenuPath() || validateMenuForm();
   if (error) {
     ElMessage.warning(error);
     return;
@@ -258,7 +336,8 @@ function validateApplicationForm() {
 function validateMenuForm() {
   if (!/^[a-z][a-z0-9-]{1,63}$/.test(menuForm.menuKey)) return '菜单标识必须使用小写字母、数字和连字符';
   if (!menuForm.title.trim()) return '请填写菜单名称';
-  if (!menuForm.path.startsWith('/')) return '菜单路径必须以 / 开头';
+  if (!menuForm.groupName.trim()) return '请选择业务分组';
+  if (menuEntryType.value === 'internal' && !menuForm.path.startsWith('/')) return '菜单路径必须以 / 开头';
   if (!menuForm.componentKey) return '请选择页面组件';
   if (!menuForm.iconKey) return '请选择菜单图标';
   return '';
@@ -348,13 +427,23 @@ onMounted(() => void loadConfigurations(false));
               </template>
             </ElTableColumn>
             <ElTableColumn prop="groupName" label="分组" min-width="110" show-overflow-tooltip />
-            <ElTableColumn prop="path" label="路由" min-width="220" show-overflow-tooltip />
-            <ElTableColumn prop="componentKey" label="页面组件" min-width="170" show-overflow-tooltip />
+            <ElTableColumn label="路由 / 目标地址" min-width="240" show-overflow-tooltip>
+              <template #default="{row}">{{ menuPathLabel(row) }}</template>
+            </ElTableColumn>
+            <ElTableColumn label="页面类型" min-width="170" show-overflow-tooltip>
+              <template #default="{row}">{{ menuComponentLabel(row) }}</template>
+            </ElTableColumn>
             <ElTableColumn prop="permissionModule" label="权限模块" min-width="190" show-overflow-tooltip />
             <ElTableColumn prop="orderNum" label="排序" width="76" />
             <ElTableColumn label="入口类型" width="104">
               <template #default="{row}">
-                <ElTag v-if="row.patientContextRequired" size="small" type="warning" effect="plain">患者入口</ElTag>
+                <ElTag
+                  v-if="isExternalMenuComponent(row.componentKey)"
+                  size="small"
+                  :type="externalMenuConfigured(row.path) ? 'success' : 'info'"
+                  effect="plain"
+                >{{ externalMenuConfigured(row.path) ? '外部系统' : '待配参数' }}</ElTag>
+                <ElTag v-else-if="row.patientContextRequired" size="small" type="warning" effect="plain">患者入口</ElTag>
                 <ElTag v-else-if="row.navigationVisible" size="small" effect="plain">应用菜单</ElTag>
                 <ElTag v-else size="small" type="info" effect="plain">隐藏路由</ElTag>
               </template>
@@ -400,11 +489,14 @@ onMounted(() => void loadConfigurations(false));
       <template #footer><ElButton @click="applicationDialogVisible = false">取消</ElButton><ElButton type="primary" :loading="saving" @click="saveApplication">保存</ElButton></template>
     </ElDialog>
 
-    <ElDialog v-model="menuDialogVisible" :title="menuDialogMode === 'create' ? '新增菜单' : '编辑菜单'" width="min(720px, calc(100vw - 32px))" destroy-on-close align-center>
+    <ElDialog v-model="menuDialogVisible" :title="menuDialogMode === 'create' ? '新增菜单' : '编辑菜单'" width="min(900px, calc(100vw - 32px))" destroy-on-close align-center>
       <ElForm label-position="top" class="config-form" @submit.prevent="saveMenu">
         <ElFormItem label="菜单名称" required><ElInput v-model="menuForm.title" maxlength="80" /></ElFormItem>
         <ElFormItem label="菜单标识" required><ElInput v-model="menuForm.menuKey" :disabled="menuDialogMode === 'edit'" maxlength="64" /></ElFormItem>
-        <ElFormItem label="页面组件" required>
+        <ElFormItem label="入口功能" required class="form-wide">
+          <ElSegmented :model-value="menuEntryType" :options="menuEntryTypeOptions" @change="changeMenuEntryType" />
+        </ElFormItem>
+        <ElFormItem v-if="menuEntryType === 'internal'" label="页面组件" required>
           <ElSelect v-model="menuForm.componentKey" filterable @change="selectComponent">
             <ElOption v-for="option in applicationComponentOptions" :key="option.key" :label="option.label" :value="option.key" />
           </ElSelect>
@@ -416,13 +508,46 @@ onMounted(() => void loadConfigurations(false));
             </ElOption>
           </ElSelect>
         </ElFormItem>
-        <ElFormItem label="菜单分组"><ElInput v-model="menuForm.groupName" maxlength="60" /></ElFormItem>
+        <ElFormItem label="业务分组" required>
+          <ElSelect v-model="menuForm.groupName" filterable>
+            <ElOption v-for="group in menuGroupOptions" :key="group" :label="group" :value="group" />
+          </ElSelect>
+        </ElFormItem>
         <ElFormItem label="排序"><ElInputNumber v-model="menuForm.orderNum" :min="0" :max="9999" controls-position="right" /></ElFormItem>
-        <ElFormItem label="菜单路径" required class="form-wide"><ElInput v-model="menuForm.path" maxlength="180" /></ElFormItem>
+        <ElFormItem v-if="menuEntryType === 'internal'" label="菜单路径" required class="form-wide"><ElInput v-model="menuForm.path" maxlength="180" /></ElFormItem>
+        <ElFormItem v-else label="目标地址" required class="form-wide">
+          <ElInput v-model="externalTargetUrl" maxlength="500" placeholder="https://partner.example.com/page" />
+        </ElFormItem>
+        <ElFormItem v-if="menuEntryType === 'external'" label="跳转参数" class="form-wide external-parameters-form">
+          <div class="external-parameters">
+            <div class="external-parameters-toolbar">
+              <span>{{ externalParameters.length }} 个参数</span>
+              <ElButton :icon="Plus" size="small" @click="addExternalParameter">新增参数</ElButton>
+            </div>
+            <div v-for="(parameter, index) in externalParameters" :key="index" class="external-parameter-row">
+              <ElInput v-model="parameter.name" maxlength="100" placeholder="参数名" aria-label="参数名" />
+              <ElSelect v-model="parameter.source" aria-label="参数来源" @change="changeExternalParameterSource(parameter)">
+                <ElOption v-for="option in externalMenuParameterSourceOptions" :key="option.value" :label="option.label" :value="option.value" />
+              </ElSelect>
+              <ElInput
+                v-if="parameter.source === 'fixed' || parameter.source === 'route-query'"
+                v-model="parameter.value"
+                maxlength="200"
+                :placeholder="parameter.source === 'fixed' ? '参数值' : '页面参数名'"
+                :aria-label="parameter.source === 'fixed' ? '固定参数值' : '页面参数名'"
+              />
+              <span v-else class="runtime-parameter-value">运行时获取</span>
+              <ElTooltip content="删除参数" placement="top">
+                <ElButton :icon="Delete" circle aria-label="删除参数" @click="removeExternalParameter(index)" />
+              </ElTooltip>
+            </div>
+            <ElEmpty v-if="!externalParameters.length" description="暂无跳转参数" :image-size="52" />
+          </div>
+        </ElFormItem>
         <ElFormItem label="权限模块" class="form-wide"><ElInput v-model="menuForm.permissionModule" maxlength="64" /></ElFormItem>
         <ElFormItem label="启用状态"><ElSwitch v-model="menuForm.enabled" /></ElFormItem>
         <ElFormItem label="显示在应用菜单"><ElSwitch v-model="menuForm.navigationVisible" /></ElFormItem>
-        <ElFormItem label="需要患者上下文" class="form-wide"><ElSwitch v-model="menuForm.patientContextRequired" /></ElFormItem>
+        <ElFormItem v-if="menuEntryType === 'internal'" label="需要患者上下文" class="form-wide"><ElSwitch v-model="menuForm.patientContextRequired" /></ElFormItem>
       </ElForm>
       <template #footer><ElButton @click="menuDialogVisible = false">取消</ElButton><ElButton type="primary" :loading="saving" @click="saveMenu">保存</ElButton></template>
     </ElDialog>
@@ -464,6 +589,13 @@ onMounted(() => void loadConfigurations(false));
 .form-wide { grid-column: 1 / -1; }
 .icon-option { display: flex; align-items: center; gap: 8px; }
 .icon-option svg { width: 17px; height: 17px; }
+.external-parameters-form :deep(.el-form-item__content) { display: block; }
+.external-parameters { overflow: hidden; border: 1px solid #dfe5eb; border-radius: 6px; background: #fff; }
+.external-parameters-toolbar { display: flex; min-height: 44px; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 10px; border-bottom: 1px solid #e8edf1; background: #f7f9fb; }
+.external-parameters-toolbar span { color: #74818d; font-size: 12px; }
+.external-parameter-row { display: grid; min-height: 50px; grid-template-columns: minmax(110px, 0.8fr) minmax(150px, 0.9fr) minmax(180px, 1.2fr) 32px; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid #edf1f4; }
+.external-parameter-row:last-child { border-bottom: 0; }
+.runtime-parameter-value { display: flex; min-width: 0; min-height: 32px; align-items: center; padding: 0 11px; border: 1px solid #e4e7ed; border-radius: 4px; color: #909399; background: #f5f7fa; font-size: 12px; }
 @media (max-width: 900px) { .config-workspace { grid-template-columns: 210px minmax(0, 1fr); } .heading-actions .el-button { padding-inline: 9px; } }
 @media (max-width: 700px) {
   .config-toolbar { min-height: 0; align-items: stretch; flex-direction: column; padding: 12px; }
@@ -478,5 +610,7 @@ onMounted(() => void loadConfigurations(false));
   .heading-actions .el-button { flex: 0 0 auto; }
   .config-form { grid-template-columns: 1fr; }
   .form-wide { grid-column: auto; }
+  .external-parameter-row { grid-template-columns: minmax(0, 1fr); }
+  .external-parameter-row > :deep(.el-button) { justify-self: end; }
 }
 </style>

@@ -6,6 +6,36 @@ export type DocumentCenterContext = {
 
 export type DocumentTemplatePermission = {roleId: number; permissionMask: string};
 
+export type DocumentCenterRole = {
+  roleId: number;
+  roleName: string;
+  roleKey: string;
+  status: string;
+};
+
+export type PatientVitalSign = Record<string, unknown> & {
+  recordedAt?: string;
+  temperature?: string;
+  pulse?: string;
+  heartRate?: string;
+  respiratoryRate?: string;
+  systolicPressure?: string;
+  diastolicPressure?: string;
+  oxygenSaturation?: string;
+  painScore?: string;
+  intake?: string;
+  output?: string;
+  weight?: string;
+  source?: string;
+};
+
+export type PatientExamResult = Record<string, unknown> & {
+  recordId?: string | number;
+  businessNo?: string;
+  occurredAt?: string;
+  fields?: Record<string, unknown>;
+};
+
 export type PaperSize = 'A3' | 'A4' | 'LABEL';
 export type PaperOrientation = 'PORTRAIT' | 'LANDSCAPE';
 export type TemplateStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
@@ -27,6 +57,11 @@ export type DocumentTemplate = {
   permissions: DocumentTemplatePermission[];
   updatedAt: string;
   updatedBy: string;
+};
+
+type DocumentTemplatePayload = Omit<DocumentTemplate, 'margins' | 'permissions'> & {
+  margins?: Partial<DocumentTemplate['margins']> | null;
+  permissions?: DocumentTemplatePermission[] | null;
 };
 
 export type DocumentRecord = {
@@ -76,6 +111,12 @@ function baseUrl(context: DocumentCenterContext) {
   return `${context.apiBaseUrl.replace(/\/$/, '')}/v1/projects/${encodeURIComponent(projectId)}/document-center`;
 }
 
+function projectApiUrl(context: DocumentCenterContext, path: string) {
+  const projectId = context.projectId.trim();
+  if (!projectId) throw new DocumentCenterApiError(400, 'PROJECT_REQUIRED', '缺少项目上下文，无法访问项目数据。');
+  return `${context.apiBaseUrl.replace(/\/$/, '')}/v1/projects/${encodeURIComponent(projectId)}${path}`;
+}
+
 function headers(context: DocumentCenterContext, json = false) {
   const result: Record<string, string> = {Accept: 'application/json'};
   if (json) result['Content-Type'] = 'application/json';
@@ -83,27 +124,88 @@ function headers(context: DocumentCenterContext, json = false) {
   return result;
 }
 
-async function request<T>(context: DocumentCenterContext, path: string, init: RequestInit = {}) {
-  const response = await fetch(`${baseUrl(context)}${path}`, {
+async function requestUrl<T>(context: DocumentCenterContext, url: string, init: RequestInit = {}, label = '文书中心') {
+  const response = await fetch(url, {
     credentials: 'include',
     ...init,
     headers: {...headers(context, Boolean(init.body)), ...(init.headers || {})}
   });
-  let payload: {code?: number | string; errorCode?: string; message?: string; data?: T} | undefined;
+  let payload: {code?: number | string; errorCode?: string; message?: string; msg?: string; data?: T} | undefined;
   try { payload = await response.json(); } catch { payload = undefined; }
-  if (!response.ok || (payload?.code !== undefined && payload.code !== 200 && payload.code !== 'OK')) {
-    throw new DocumentCenterApiError(response.status, String(payload?.errorCode || payload?.code || response.status), payload?.message || `文书中心接口请求失败（HTTP ${response.status}）`);
+  if (!response.ok || (payload?.code !== undefined && payload.code !== 200 && payload.code !== '200' && payload.code !== 'OK')) {
+    throw new DocumentCenterApiError(response.status, String(payload?.errorCode || payload?.code || response.status), payload?.message || payload?.msg || `${label}接口请求失败（HTTP ${response.status}）`);
   }
   return (payload?.data === undefined ? payload as T : payload.data) as T;
+}
+
+async function request<T>(context: DocumentCenterContext, path: string, init: RequestInit = {}) {
+  return requestUrl<T>(context, `${baseUrl(context)}${path}`, init);
+}
+
+function recordsFrom<T>(value: unknown): T[] {
+  if (Array.isArray(value)) return value as T[];
+  if (!value || typeof value !== 'object') return [];
+  const source = value as {rows?: unknown; list?: unknown; records?: unknown; data?: unknown};
+  const rows = source.rows ?? source.list ?? source.records ?? source.data;
+  return Array.isArray(rows) ? rows as T[] : [];
+}
+
+export async function listProjectRoles(context: DocumentCenterContext) {
+  const projectId = context.projectId.trim();
+  if (!projectId) throw new DocumentCenterApiError(400, 'PROJECT_REQUIRED', '缺少项目上下文，无法加载角色列表。');
+  const params = new URLSearchParams({project_id: projectId});
+  const base = context.apiBaseUrl.replace(/\/$/, '');
+  const result = await requestUrl<unknown>(context, `${base}/v1/admin/roles?${params}`, {}, '角色列表');
+  return recordsFrom<Record<string, unknown>>(result).map(role => ({
+    roleId: Number(role.role_id ?? role.roleId ?? 0),
+    roleName: String(role.role_name ?? role.roleName ?? ''),
+    roleKey: String(role.role_key ?? role.roleKey ?? ''),
+    status: String(role.status ?? '')
+  })).filter(role => Number.isInteger(role.roleId) && role.roleId > 0);
+}
+
+function patientSequence(value: string | number) {
+  const sequence = String(value).trim();
+  if (!/^\d+$/.test(sequence) || /^0+$/.test(sequence)) {
+    throw new DocumentCenterApiError(400, 'EMG_SEQ_REQUIRED', '当前患者缺少有效 emgSeq，无法加载患者数据。');
+  }
+  return sequence;
+}
+
+export async function listPatientVitalSigns(context: DocumentCenterContext, emgSeq: string | number) {
+  const sequence = patientSequence(emgSeq);
+  const result = await requestUrl<unknown>(
+    context,
+    projectApiUrl(context, `/patients/${encodeURIComponent(sequence)}/temperature`),
+    {},
+    '生命体征'
+  );
+  return recordsFrom<PatientVitalSign>(result);
+}
+
+export async function listPatientExamResults(context: DocumentCenterContext, emgSeq: string | number) {
+  const sequence = patientSequence(emgSeq);
+  const params = new URLSearchParams({pageNum: '1', pageSize: '100'});
+  const result = await requestUrl<unknown>(
+    context,
+    projectApiUrl(context, `/patients/${encodeURIComponent(sequence)}/exam-results?${params}`),
+    {},
+    '检查检验'
+  );
+  return recordsFrom<PatientExamResult>(result);
 }
 
 export function listTemplates(context: DocumentCenterContext, query: {keyword?: string; status?: TemplateStatus} = {}) {
   const params = new URLSearchParams();
   if (query.keyword?.trim()) params.set('keyword', query.keyword.trim());
   if (query.status) params.set('status', query.status);
-  return request<DocumentTemplate[] | DocumentPage<DocumentTemplate>>(context, `/templates${params.size ? `?${params}` : ''}`).then(result => Array.isArray(result)
-    ? {rows: result, total: result.length, pageNum: 1, pageSize: result.length}
-    : result);
+  return request<DocumentTemplatePayload[] | DocumentPage<DocumentTemplatePayload>>(context, `/templates${params.size ? `?${params}` : ''}`).then(result => {
+    if (Array.isArray(result)) {
+      const rows = result.map(normalizeTemplate);
+      return {rows, total: rows.length, pageNum: 1, pageSize: rows.length};
+    }
+    return {...result, rows: result.rows.map(normalizeTemplate)};
+  });
 }
 
 export function listDocuments(context: DocumentCenterContext, query: {
@@ -191,24 +293,38 @@ export function saveTemplate(context: DocumentCenterContext, input: Partial<Docu
     bodyHtml: input.bodyHtml,
     printCss: input.printCss
   };
-  return request<DocumentTemplate>(context, '/templates', {method, body: JSON.stringify(payload)});
+  return request<DocumentTemplatePayload>(context, '/templates', {method, body: JSON.stringify(payload)}).then(normalizeTemplate);
 }
 
 export function publishTemplate(context: DocumentCenterContext, id: number, version: number) {
-  return request<DocumentTemplate>(context, `/templates/${id}/publish`, {method: 'POST', body: JSON.stringify({version})});
+  return request<DocumentTemplatePayload>(context, `/templates/${id}/publish`, {method: 'POST', body: JSON.stringify({version})}).then(normalizeTemplate);
 }
 
 export function updateTemplatePermissions(context: DocumentCenterContext, id: number, permissions: DocumentTemplatePermission[]) {
-  return request<DocumentTemplate>(context, `/templates/${id}/permissions`, {method: 'PUT', body: JSON.stringify({permissions})});
+  return request<DocumentTemplatePermission[]>(context, `/templates/${id}/permissions`, {method: 'PUT', body: JSON.stringify({permissions})});
+}
+
+function normalizeTemplate(template: DocumentTemplatePayload): DocumentTemplate {
+  return {
+    ...template,
+    margins: {
+      top: template.margins?.top ?? 16,
+      right: template.margins?.right ?? 16,
+      bottom: template.margins?.bottom ?? 16,
+      left: template.margins?.left ?? 16
+    },
+    permissions: Array.isArray(template.permissions) ? template.permissions : []
+  };
 }
 
 function normalizeRenderJob(context: DocumentCenterContext, job: RenderJob & {hasOutput?: boolean}): RenderJob {
   const status = job.status === 'COMPLETED' ? 'SUCCEEDED' : job.status;
+  const hasOutput = status === 'SUCCEEDED' || Boolean(job.hasOutput || job.pdfUrl);
   return {
     ...job,
     id: String(job.id),
     status,
-    hasOutput: Boolean(job.hasOutput),
-    pdfUrl: job.hasOutput ? `${baseUrl(context)}/render-jobs/${encodeURIComponent(String(job.id))}/file` : job.pdfUrl
+    hasOutput,
+    pdfUrl: hasOutput ? `${baseUrl(context)}/render-jobs/${encodeURIComponent(String(job.id))}/file` : job.pdfUrl
   };
 }

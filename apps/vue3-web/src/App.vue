@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed, onBeforeUnmount, onErrorCaptured, onMounted, ref, shallowRef, watch} from 'vue';
 import {useRoute, useRouter} from 'vue-router';
-import {ElButton, ElConfigProvider} from 'element-plus';
+import {ElButton, ElConfigProvider, ElMessage} from 'element-plus';
 import zhCn from 'element-plus/es/locale/lang/zh-cn';
 import {authStore, fetchAuthUser, queryClient, type AuthStoreState} from '@emis/shared-store';
 import {EmisLoadingHost, useEmisLoading} from '@emis/ui-vue';
@@ -21,6 +21,7 @@ import {
   ApplicationCenterApiError,
   fetchApplicationCatalog
 } from './modules/application-center/application-center-api';
+import {resolveExternalMenuUrl} from './modules/application-center/external-menu';
 
 type SystemPageKind = 'not-found' | 'forbidden' | 'error';
 
@@ -137,11 +138,25 @@ async function loadApplicationCatalog() {
 }
 
 function openApplication(application: BusinessApplication) {
-  const path = application.defaultPath || application.menus[0]?.path;
-  if (path) void router.push({path, query: route.query});
+  const menu = application.menus.find(item => item.path === application.defaultPath) || application.menus[0];
+  if (menu) navigate(menu);
 }
 
 function navigate(menu: ApplicationMenu) {
+  if (menu.external) {
+    const result = resolveExternalMenuUrl(menu.path, {
+      projectId: projectId.value,
+      systemId,
+      user: authSnapshot.value.user,
+      query: route.query
+    });
+    if (!result.url) {
+      ElMessage.warning(result.reason || '外部系统参数配置不完整');
+      return;
+    }
+    window.open(result.url, '_blank', 'noopener,noreferrer');
+    return;
+  }
   if (route.path !== menu.path) void router.push({path: menu.path, query: route.query});
 }
 

@@ -3,19 +3,20 @@ import {computed, onMounted, reactive, ref, watch} from 'vue';
 import {useRoute} from 'vue-router';
 import type {BusinessApplicationProps} from '@emis/runtime-contract';
 import {
-  ElAlert, ElButton, ElDatePicker, ElDialog, ElEmpty, ElForm, ElFormItem, ElInput, ElInputNumber,
+  ElAlert, ElButton, ElDatePicker, ElEmpty, ElForm, ElFormItem, ElInput, ElInputNumber,
   ElLoading, ElMessage, ElMessageBox, ElOption, ElPagination, ElRadioButton, ElRadioGroup, ElSelect,
   ElSkeleton, ElTable, ElTableColumn, ElTag
 } from 'element-plus';
 import {Delete, Download, Edit, Plus, Refresh, Search} from '@element-plus/icons-vue';
 import {
+  EmisDialog,
   WorkstationPatientList,
   type WorkstationPatient
 } from '@emis/ui-vue';
 import {
-  createDoctorOrder, deleteDoctorOrder, listDoctorPatients, listDoctorRecords, transitionDoctorRecord,
+  createDoctorOrder, deleteDoctorOrder, getDoctorDictionaries, listDoctorPatients, listDoctorRecords, transitionDoctorRecord,
   updateDoctorOrder, type DoctorListQuery, type DoctorPatient, type DoctorPermissionSet,
-  type DoctorRecord, type DoctorRecordInput, type DoctorWorkstationApiContext
+  type DoctorDictionaryItem, type DoctorRecord, type DoctorRecordInput, type DoctorWorkstationApiContext
 } from './doctor-workstation-api';
 import {doctorWorkstationPageContracts, type DoctorWorkstationPageContract} from '@emis/runtime-contract';
 
@@ -71,8 +72,18 @@ const orderMode = ref<'create' | 'edit'>('create');
 const editingOrder = ref<DisplayRow>();
 const orderForm = reactive({
   orderName: '', orderFlag: '5', yzlx: '0', ypgg: '', drugQuan: 1, zxdw: '',
-  frequName: '', supplyName: '', tianshu: 1, startTime: nowText(), yizhums: '', physicianInstruction: ''
+  frequName: '', supplyCode: '', supplyName: '', tianshu: 1, startTime: nowText(), yizhums: '', physicianInstruction: ''
 });
+const supplyDictionaryCode = 'KSYZ_GYFS';
+const supplyOptions = ref<Array<{value: string; label: string}>>([]);
+const supplyLoading = ref(false);
+const supplyDictionaryError = ref('');
+const supplySelectionError = ref('');
+const supplyFieldError = computed(() => supplyDictionaryError.value || supplySelectionError.value);
+const supplySelectDisabled = computed(() => (
+  supplyLoading.value || Boolean(supplyDictionaryError.value) || !supplyOptions.value.length
+));
+let supplyDictionaryRequestId = 0;
 
 const actionDialogVisible = ref(false);
 const actionSaving = ref(false);
@@ -173,6 +184,68 @@ async function loadPage() {
   await loadRows();
 }
 
+function normalizeSupplyOptions(items: DoctorDictionaryItem[] | undefined) {
+  const seen = new Set<string>();
+  return (Array.isArray(items) ? items : []).flatMap(item => {
+    const value = text(item.infocode ?? item.value).trim();
+    const label = text(item.info ?? item.label ?? value).trim();
+    if (!value || !label || seen.has(value)) return [];
+    seen.add(value);
+    return [{value, label}];
+  });
+}
+
+function hydrateSupplySelection(row: DisplayRow) {
+  const savedCode = text(row.supplyCode).trim();
+  const savedName = text(row.supplyName).trim();
+  const option = savedCode
+    ? supplyOptions.value.find(item => item.value === savedCode)
+    : supplyOptions.value.find(item => item.label === savedName);
+  if (option) {
+    orderForm.supplyCode = option.value;
+    orderForm.supplyName = option.label;
+    supplySelectionError.value = '';
+    return;
+  }
+  orderForm.supplyCode = '';
+  orderForm.supplyName = '';
+  supplySelectionError.value = savedCode || savedName
+    ? `原给药方式“${savedName || savedCode}”不在字典 ${supplyDictionaryCode} 中，请重新选择`
+    : '';
+}
+
+async function loadSupplyDictionary() {
+  const requestId = ++supplyDictionaryRequestId;
+  supplyLoading.value = true;
+  supplyDictionaryError.value = '';
+  supplyOptions.value = [];
+  try {
+    const groups = await getDoctorDictionaries(context.value, [supplyDictionaryCode]);
+    if (requestId !== supplyDictionaryRequestId) return;
+    supplyOptions.value = normalizeSupplyOptions(groups[supplyDictionaryCode]);
+    if (!supplyOptions.value.length) {
+      supplyDictionaryError.value = `项目字典 ${supplyDictionaryCode} 未配置有效数据`;
+      return;
+    }
+    if (orderDialogVisible.value && orderMode.value === 'edit' && editingOrder.value) {
+      hydrateSupplySelection(editingOrder.value);
+    }
+  } catch (error) {
+    if (requestId !== supplyDictionaryRequestId) return;
+    supplyDictionaryError.value = error instanceof Error
+      ? `给药方式字典加载失败：${error.message}`
+      : '给药方式字典加载失败';
+  } finally {
+    if (requestId === supplyDictionaryRequestId) supplyLoading.value = false;
+  }
+}
+
+function changeSupplyCode(value: string) {
+  const option = supplyOptions.value.find(item => item.value === value);
+  orderForm.supplyName = option?.label || '';
+  supplySelectionError.value = option ? '' : `请选择字典 ${supplyDictionaryCode} 中的给药方式`;
+}
+
 function flattenRecord(record: DoctorRecord): DisplayRow {
   return {...record, ...record.fields};
 }
@@ -205,9 +278,11 @@ function openCreateOrder() {
   editingOrder.value = undefined;
   Object.assign(orderForm, {
     orderName: '', orderFlag: '5', yzlx: '0', ypgg: '', drugQuan: 1, zxdw: '',
-    frequName: '', supplyName: '', tianshu: 1, startTime: nowText(), yizhums: '', physicianInstruction: ''
+    frequName: '', supplyCode: '', supplyName: '', tianshu: 1, startTime: nowText(), yizhums: '', physicianInstruction: ''
   });
+  supplySelectionError.value = '';
   orderDialogVisible.value = true;
+  if (!supplyOptions.value.length && !supplyLoading.value) void loadSupplyDictionary();
 }
 
 function openEditOrder(source: unknown) {
@@ -217,11 +292,14 @@ function openEditOrder(source: unknown) {
   Object.assign(orderForm, {
     orderName: text(row.orderName), orderFlag: text(row.orderFlag || '5'), yzlx: text(row.yzlx || '0'),
     ypgg: text(row.ypgg), drugQuan: numeric(row.drugQuan, 1), zxdw: text(row.zxdw),
-    frequName: text(row.frequName), supplyName: text(row.supplyName), tianshu: numeric(row.tianshu, 1),
+    frequName: text(row.frequName), supplyCode: '', supplyName: '', tianshu: numeric(row.tianshu, 1),
     startTime: text(row.startTime || row.occurredAt || nowText()), yizhums: text(row.yizhums),
     physicianInstruction: text(row.physicianInstruction)
   });
+  supplySelectionError.value = '';
   orderDialogVisible.value = true;
+  if (supplyOptions.value.length) hydrateSupplySelection(row);
+  else if (!supplyLoading.value) void loadSupplyDictionary();
 }
 
 function orderInput(): DoctorRecordInput {
@@ -237,7 +315,8 @@ function orderInput(): DoctorRecordInput {
     fields: {
       orderName: orderForm.orderName.trim(), orderFlag: orderForm.orderFlag, yzlx: orderForm.yzlx,
       ypgg: orderForm.ypgg.trim(), drugQuan: orderForm.drugQuan, zxdw: orderForm.zxdw.trim(),
-      frequName: orderForm.frequName.trim(), supplyName: orderForm.supplyName.trim(), tianshu: orderForm.tianshu,
+      frequName: orderForm.frequName.trim(), supplyCode: orderForm.supplyCode,
+      supplyName: orderForm.supplyName.trim(), tianshu: orderForm.tianshu,
       startTime: orderForm.startTime, yizhums: orderForm.yizhums.trim(),
       physicianInstruction: orderForm.physicianInstruction.trim()
     }
@@ -252,6 +331,29 @@ async function saveOrder() {
   if (!orderForm.startTime) {
     ElMessage.warning('请选择开始时间');
     return;
+  }
+  if (supplyLoading.value) {
+    ElMessage.warning('给药方式字典正在加载，请稍后保存');
+    return;
+  }
+  if (supplyDictionaryError.value || !supplyOptions.value.length) {
+    ElMessage.error(supplyDictionaryError.value || `项目字典 ${supplyDictionaryCode} 未配置有效数据`);
+    return;
+  }
+  if (supplySelectionError.value) {
+    ElMessage.warning(supplySelectionError.value);
+    return;
+  }
+  if (orderForm.supplyCode) {
+    const option = supplyOptions.value.find(item => item.value === orderForm.supplyCode);
+    if (!option) {
+      supplySelectionError.value = `请选择字典 ${supplyDictionaryCode} 中的给药方式`;
+      ElMessage.warning(supplySelectionError.value);
+      return;
+    }
+    orderForm.supplyName = option.label;
+  } else {
+    orderForm.supplyName = '';
   }
   orderSaving.value = true;
   try {
@@ -407,7 +509,11 @@ watch(() => [props.projectId, props.accessToken, currentPage.value.key], () => {
   filters.state = '';
   void loadPage();
 });
-onMounted(() => void loadPage());
+watch(() => [props.projectId, props.accessToken], () => void loadSupplyDictionary());
+onMounted(() => {
+  void loadPage();
+  void loadSupplyDictionary();
+});
 </script>
 
 <template>
@@ -533,9 +639,9 @@ onMounted(() => void loadPage());
       </footer>
     </main>
 
-    <ElDialog
+    <EmisDialog
       v-model="orderDialogVisible" :title="orderMode === 'create' ? '开立医嘱' : '修改医嘱'"
-      width="760px" destroy-on-close append-to-body :close-on-click-modal="false"
+      width="min(760px, calc(100vw - 32px))" destroy-on-close append-to-body :close-on-click-modal="false"
     >
       <ElForm label-position="top" class="order-form">
         <ElFormItem label="医嘱类型" required>
@@ -556,7 +662,17 @@ onMounted(() => void loadPage());
         <ElFormItem label="单次剂量"><ElInputNumber v-model="orderForm.drugQuan" :min="0" :precision="2" controls-position="right" /></ElFormItem>
         <ElFormItem label="剂量单位"><ElInput v-model="orderForm.zxdw" maxlength="30" /></ElFormItem>
         <ElFormItem label="执行频次"><ElInput v-model="orderForm.frequName" maxlength="80" /></ElFormItem>
-        <ElFormItem label="给药方式"><ElInput v-model="orderForm.supplyName" maxlength="80" /></ElFormItem>
+        <ElFormItem label="给药方式" :error="supplyFieldError">
+          <div class="supply-field">
+            <ElSelect
+              v-model="orderForm.supplyCode" filterable :loading="supplyLoading" :disabled="supplySelectDisabled"
+              placeholder="请选择给药方式" no-data-text="字典暂无数据" @change="changeSupplyCode"
+            >
+              <ElOption v-for="option in supplyOptions" :key="option.value" :label="option.label" :value="option.value" />
+            </ElSelect>
+            <ElButton v-if="supplyDictionaryError" link type="primary" @click="loadSupplyDictionary">重新加载</ElButton>
+          </div>
+        </ElFormItem>
         <ElFormItem label="天数"><ElInputNumber v-model="orderForm.tianshu" :min="1" :max="365" controls-position="right" /></ElFormItem>
         <ElFormItem label="医嘱说明" class="span-2"><ElInput v-model="orderForm.yizhums" type="textarea" :rows="2" maxlength="500" show-word-limit /></ElFormItem>
         <ElFormItem label="医生嘱托" class="span-2"><ElInput v-model="orderForm.physicianInstruction" type="textarea" :rows="2" maxlength="500" show-word-limit /></ElFormItem>
@@ -565,10 +681,10 @@ onMounted(() => void loadPage());
         <ElButton @click="orderDialogVisible = false">取消</ElButton>
         <ElButton type="primary" :loading="orderSaving" @click="saveOrder">保存</ElButton>
       </template>
-    </ElDialog>
+    </EmisDialog>
 
-    <ElDialog
-      v-model="actionDialogVisible" :title="actionDialogTitle" width="440px" destroy-on-close
+    <EmisDialog
+      v-model="actionDialogVisible" :title="actionDialogTitle" width="min(440px, calc(100vw - 32px))" destroy-on-close
       append-to-body :close-on-click-modal="false"
     >
       <ElForm label-position="top">
@@ -583,7 +699,7 @@ onMounted(() => void loadPage());
         <ElButton @click="actionDialogVisible = false">取消</ElButton>
         <ElButton :type="actionKind === 'stop' ? 'warning' : 'danger'" :loading="actionSaving" @click="submitAction">确认{{ actionKind === 'stop' ? '停止' : '撤销' }}</ElButton>
       </template>
-    </ElDialog>
+    </EmisDialog>
   </section>
 </template>
 
@@ -731,6 +847,18 @@ onMounted(() => void loadPage());
 
 .order-form .span-2 {
   grid-column: span 2;
+}
+
+.supply-field {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+}
+
+.supply-field :deep(.el-select) {
+  min-width: 0;
+  flex: 1;
 }
 
 .order-form :deep(.el-select),

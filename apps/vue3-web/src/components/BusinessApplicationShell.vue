@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import {SwitchButton} from '@element-plus/icons-vue';
-import {ElMenu, ElMenuItem, ElSubMenu} from 'element-plus';
+import {SwitchButton, TopRight} from '@element-plus/icons-vue';
+import {ElMenu, ElMenuItem, ElSubMenu, ElTooltip} from 'element-plus';
 import {computed} from 'vue';
 import type {ApplicationMenu, BusinessApplication} from '../application-registry';
 
@@ -67,15 +67,37 @@ function handleMenuSelect(path: string) {
           @select="handleMenuSelect"
         >
           <template v-for="group in groupedMenus" :key="group.name">
-            <ElMenuItem v-if="group.singleMenu" :index="group.singleMenu.path">
-              <span class="business-menu-icon" aria-hidden="true"><component :is="group.singleMenu.icon" /></span>
-              <span>{{ group.singleMenu.title }}</span>
+            <ElMenuItem
+              v-if="group.singleMenu"
+              :index="group.singleMenu.path"
+              :disabled="group.singleMenu.external && !group.singleMenu.externalConfigured"
+            >
+              <ElTooltip
+                :disabled="!group.singleMenu.external"
+                :content="group.singleMenu.externalConfigured ? '在新页面打开' : '未配置跳转参数，暂不可用'"
+                placement="bottom"
+              >
+                <span class="business-menu-label">
+                  <span class="business-menu-icon" aria-hidden="true"><component :is="group.singleMenu.icon" /></span>
+                  <span>{{ group.singleMenu.title }}</span>
+                  <TopRight v-if="group.singleMenu.external" class="external-launch-icon" aria-hidden="true" />
+                </span>
+              </ElTooltip>
             </ElMenuItem>
             <ElSubMenu v-else :index="`group:${group.name}`">
               <template #title>{{ group.name }}</template>
-              <ElMenuItem v-for="menu in group.menus" :key="menu.id" :index="menu.path">
-                <span class="business-menu-icon" aria-hidden="true"><component :is="menu.icon" /></span>
-                <span>{{ menu.title }}</span>
+              <ElMenuItem v-for="menu in group.menus" :key="menu.id" :index="menu.path" :disabled="menu.external && !menu.externalConfigured">
+                <ElTooltip
+                  :disabled="!menu.external"
+                  :content="menu.externalConfigured ? '在新页面打开' : '未配置跳转参数，暂不可用'"
+                  placement="right"
+                >
+                  <span class="business-menu-label">
+                    <span class="business-menu-icon" aria-hidden="true"><component :is="menu.icon" /></span>
+                    <span>{{ menu.title }}</span>
+                    <TopRight v-if="menu.external" class="external-launch-icon" aria-hidden="true" />
+                  </span>
+                </ElTooltip>
               </ElMenuItem>
             </ElSubMenu>
           </template>
@@ -178,6 +200,8 @@ function handleMenuSelect(path: string) {
 .business-horizontal-menu :deep(.el-menu--popup) { background: #fff; }
 :global(.business-menu-icon) { display: inline-flex; width: 18px; height: 18px; flex: 0 0 18px; align-items: center; justify-content: center; margin-right: 6px; vertical-align: middle; }
 :global(.business-menu-icon svg) { display: block; width: 18px !important; height: 18px !important; }
+.business-menu-label { display: inline-flex; min-width: 0; align-items: center; }
+.external-launch-icon { width: 13px; height: 13px; flex: 0 0 13px; margin-left: 5px; color: #7f8c99; }
 
 .business-content {
   min-width: 0;

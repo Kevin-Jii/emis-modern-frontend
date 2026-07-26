@@ -10,7 +10,7 @@
 
 ## 当前实现
 
-前端 17 个通用菜单接入项目级在床患者、业务记录、部门统计、创建/编辑/删除及状态动作。输液贴由 `InfusionLabelsPage.vue` 独立实现患者/床位筛选、打印状态和执行日期查询、卡片选择/全选、处方二维码、拖拽排序、PDF 预览和打印任务。列表返回后端计算的权限；页面处理 loading、空数据、403、503、网络错误和重复提交。
+前端 16 个通用菜单接入项目级在床患者、业务记录、部门统计、创建/编辑/删除及状态动作。文书打印复用 `DocumentPlatformPage.vue` 的服务端 PDF 渲染、预览和浏览器打印流程；输液贴由 `InfusionLabelsPage.vue` 独立实现患者/床位筛选、打印状态和执行日期查询、卡片选择/全选、处方二维码、拖拽排序、PDF 预览和打印任务。列表返回后端计算的权限；页面处理 loading、空数据、403、503、网络错误和重复提交。
 
 护理管理入口和 6 个护理单菜单也归属本应用。它们继续使用原 `menu_manage_nursing` 路由与权限模块；患者级菜单不直接显示在顶部导航中，而是从已选择患者的护理单入口进入。已有数据库通过 `docs/sql/move-nursing-menus-to-nurse-workstation.sql` 更新应用归属。
 
@@ -22,4 +22,4 @@ Go handler 要求 `moduleCode` 与资源映射一致，再按项目级 Casbin �
 
 ## 路由整合边界
 
-`nurse-workstation-routes.ts` 提供正式路径、旧动态菜单名、组件路径和 `/nurse` 兼容映射，其中输液贴统一解析到 `InfusionLabelsPage.vue`。应用中心通过 `application-registry.ts` 的显式组件白名单解析 `nurse-infusion-labels`，不会执行后端返回的任意组件路径。
+`nurse-workstation-routes.ts` 提供正式路径、旧动态菜单名、组件路径和 `/nurse` 兼容映射，其中文书打印在通用护士页面内异步解析到 `DocumentPlatformPage.vue`，输液贴统一解析到 `InfusionLabelsPage.vue`。应用中心通过 `application-registry.ts` 的显式组件白名单解析 `nurse-infusion-labels`，不会执行后端返回的任意组件路径。

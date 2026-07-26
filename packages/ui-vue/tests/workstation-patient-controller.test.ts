@@ -121,6 +121,14 @@ test('health-education catalog uses the project backend endpoint', async () => {
   });
 });
 
+test('outcome history client only exposes read operations', () => {
+  const controller = createController();
+
+  assert.equal(typeof controller.listOutcomes, 'function');
+  assert.equal('updateOutcomeTime' in controller, false);
+  assert.equal('deleteOutcome' in controller, false);
+});
+
 test('patient operations stay enabled unless the persisted business state forbids them', () => {
   const controller = new WorkstationPatientController(context, {role: 'nurse', hospitalCode: 12});
   const actions = [...controller.directActions({emgSeq: 1}), ...controller.moreActions({emgSeq: 1})];
