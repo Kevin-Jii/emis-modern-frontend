@@ -35,6 +35,15 @@ export const DOCTOR_WORKSTATION_APPLICATION = {
   availability: 'READY'
 } as const;
 
+export const DOCTOR_ORDER_ENTRY_ROUTE = {
+  key: 'doctor-order-entry',
+  title: '开设医嘱',
+  routePath: '/doctor/order-entry',
+  legacyRoutePath: '/doctorAdviceTab',
+  componentKey: 'doctor-order-entry',
+  permissionModule: 'DOCTOR_ORDER'
+} as const;
+
 export const doctorWorkstationPageContracts: DoctorWorkstationPageContract[] = [
   {
     key: 'doctor-orders', title: '医嘱管理', routePath: '/doctor/orders',
@@ -59,18 +68,22 @@ export const doctorWorkstationPageContracts: DoctorWorkstationPageContract[] = [
 export const doctorWorkstationApiContracts: DoctorWorkstationApiContract[] = [
   {method: 'GET', path: '/doctor-workstation/status', purpose: '工作站能力'},
   {method: 'GET', path: '/doctor-workstation/patients', purpose: '在床患者'},
+  {method: 'GET', path: '/doctor-workstation/order-entry/options', purpose: '医嘱开设选项', permissionModule: 'DOCTOR_ORDER'},
+  {method: 'GET', path: '/doctor-workstation/order-entry/items', purpose: '药品、收费与文本医嘱项目检索', permissionModule: 'DOCTOR_ORDER'},
+  {method: 'GET', path: '/doctor-workstation/order-entry/parent-orders', purpose: '父医嘱检索', permissionModule: 'DOCTOR_ORDER'},
   {method: 'GET', path: '/doctor-workstation/orders', purpose: '医嘱列表', permissionModule: 'DOCTOR_ORDER'},
   {method: 'POST', path: '/doctor-workstation/orders', purpose: '开立医嘱', permissionModule: 'DOCTOR_ORDER'},
   {method: 'GET', path: '/doctor-workstation/orders/{recordId}', purpose: '医嘱详情', permissionModule: 'DOCTOR_ORDER'},
   {method: 'PUT', path: '/doctor-workstation/orders/{recordId}', purpose: '修改医嘱', permissionModule: 'DOCTOR_ORDER'},
   {method: 'DELETE', path: '/doctor-workstation/orders/{recordId}', purpose: '删除医嘱', permissionModule: 'DOCTOR_ORDER'},
+  {method: 'PATCH', path: '/doctor-workstation/orders/{recordId}/confirm', purpose: '提交医嘱', permissionModule: 'DOCTOR_ORDER'},
   {method: 'PATCH', path: '/doctor-workstation/orders/{recordId}/stop', purpose: '停止医嘱', permissionModule: 'DOCTOR_ORDER'},
   {method: 'PATCH', path: '/doctor-workstation/orders/{recordId}/revoke', purpose: '撤销医嘱', permissionModule: 'DOCTOR_ORDER_REVOCATION'},
   {method: 'GET', path: '/doctor-workstation/charges', purpose: '费用列表', permissionModule: 'DOCTOR_FEE_CANCELLATION'},
   {method: 'PATCH', path: '/doctor-workstation/charges/{recordId}/cancel', purpose: '撤销费用', permissionModule: 'DOCTOR_FEE_CANCELLATION'}
 ];
 
-export const doctorWorkstationStaticRoutePaths = ['/doctorAdviceTab'] as const;
+export const doctorWorkstationStaticRoutePaths = [DOCTOR_ORDER_ENTRY_ROUTE.routePath, DOCTOR_ORDER_ENTRY_ROUTE.legacyRoutePath] as const;
 
 export const doctorWorkstationRoutePaths = [
   ...doctorWorkstationPageContracts.flatMap((page) => [

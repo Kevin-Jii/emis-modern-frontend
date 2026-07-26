@@ -32,10 +32,11 @@ import VitalSigns from './components/VitalSigns.vue';
 import WorkstationPatientList from './components/WorkstationPatientList.vue';
 import WorkstationPatientDirectory from './components/WorkstationPatientDirectory.vue';
 import WorkstationPatientOperations from './components/WorkstationPatientOperations.vue';
+import TemperatureSheet from './components/TemperatureSheet.vue';
 import {EmisLoadingHost, EmisLoadingOverlay, EmisLoadingVisual} from './loading';
 import 'element-plus/dist/index.css';
 
-export {EmisButton, AdminShell, BedCard, BedCardList, EmisDialog, EmisDrawer, Pagination, DoubleBindCheckbox, DoubleBindRadio, DoubleBindSelect, DatePicker, InputSearch, QuickSearchTableList, SvgIcon, FormCheckbox, FormRadio, AsideCard, IframePrintTable, NrsScore, NRSScale, NRSFacial, NRSVrs, NRSVas, NRSBas, NRSFlacc, NRSPainad, NRSCritically, NRSRuler, NRSNips, FallBed, VitalSigns, WorkstationPatientList, WorkstationPatientDirectory, WorkstationPatientOperations, EmisLoadingHost, EmisLoadingOverlay, EmisLoadingVisual};
+export {EmisButton, AdminShell, BedCard, BedCardList, EmisDialog, EmisDrawer, Pagination, DoubleBindCheckbox, DoubleBindRadio, DoubleBindSelect, DatePicker, InputSearch, QuickSearchTableList, SvgIcon, FormCheckbox, FormRadio, AsideCard, IframePrintTable, NrsScore, NRSScale, NRSFacial, NRSVrs, NRSVas, NRSBas, NRSFlacc, NRSPainad, NRSCritically, NRSRuler, NRSNips, FallBed, VitalSigns, WorkstationPatientList, WorkstationPatientDirectory, WorkstationPatientOperations, TemperatureSheet, EmisLoadingHost, EmisLoadingOverlay, EmisLoadingVisual};
 export type {WorkstationPatient} from './components/WorkstationPatientList.vue';
 export type {
   WorkstationPatientDirectoryAction,

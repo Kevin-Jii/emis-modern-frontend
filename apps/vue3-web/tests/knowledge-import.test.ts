@@ -108,3 +108,14 @@ test('knowledge import only inserts option rows and preserves option metadata', 
   assert.match(knowledgeDialogSource, /selectedSurgeryIds\.value\.map/);
   assert.match(knowledgeDialogSource, /selectedDiseaseIds\.value\.map/);
 });
+
+test('knowledge import distinguishes total search failure from partial usable results', () => {
+  const searchStart = documentPlatformSource.indexOf('async function searchKnowledgeContents');
+  const searchEnd = documentPlatformSource.indexOf('function openKnowledgeImport', searchStart);
+  const searchSource = documentPlatformSource.slice(searchStart, searchEnd);
+
+  assert.match(searchSource, /const availableItems = dedupeKnowledgeItems\(items\)/);
+  assert.match(searchSource, /failedCount === results\.length/);
+  assert.match(searchSource, /知识库检索全部失败，请稍后重试/);
+  assert.match(searchSource, /其他知识库未找到匹配内容/);
+});

@@ -99,6 +99,54 @@ export type DoctorDictionaryItem = {
   label?: string;
 };
 
+export type DoctorOrderEntryOption = Record<string, unknown> & {
+  value?: string | number;
+  label?: string;
+  code?: string | number;
+  name?: string;
+  timesPerDay?: number;
+};
+
+export type DoctorOrderEntryOptions = {
+  orderTypes?: DoctorOrderEntryOption[];
+  medicationSystems?: DoctorOrderEntryOption[];
+  dosageUnits?: DoctorOrderEntryOption[];
+  routes?: DoctorOrderEntryOption[];
+  frequencies?: DoctorOrderEntryOption[];
+  pickupFrequencies?: DoctorOrderEntryOption[];
+  physicianInstructions?: DoctorOrderEntryOption[];
+};
+
+export type DoctorOrderEntryItem = Record<string, unknown> & {
+  itemCode?: string;
+  name?: string;
+  kind?: 'MEDICATION' | 'SERVICE' | 'TEXT';
+  systemCode?: string;
+  systemName?: string;
+  spec?: string;
+  dosageForm?: string;
+  dosageUnit?: string;
+  quantityUnit?: string;
+  defaultDosage?: number;
+  conversionRatio?: number;
+  routeCode?: string;
+  routeName?: string;
+  frequencyCode?: string;
+  frequencyName?: string;
+  pickupFrequencyCode?: string;
+  pickupFrequencyName?: string;
+  price?: number;
+  stock?: number;
+  warning?: boolean;
+};
+
+export type DoctorOrderEntryItemPage = {
+  rows: DoctorOrderEntryItem[];
+  total: number;
+  pageNum?: number;
+  pageSize?: number;
+};
+
 type DoctorDictionaryPayload = {
   itemsByType?: Record<string, DoctorDictionaryItem[]>;
 };
@@ -191,6 +239,24 @@ export function createDoctorOrder(context: DoctorWorkstationApiContext, input: D
   });
 }
 
+export function getDoctorOrderEntryOptions(context: DoctorWorkstationApiContext) {
+  return request<DoctorOrderEntryOptions>(context, `/order-entry/options?${queryString('DOCTOR_ORDER', {})}`);
+}
+
+export function listDoctorOrderEntryItems(
+  context: DoctorWorkstationApiContext,
+  query: {kind: 'MEDICATION' | 'SERVICE' | 'TEXT'; condition?: string; systemCode?: string; pageNum?: number; pageSize?: number}
+) {
+  return request<DoctorOrderEntryItemPage>(context, `/order-entry/items?${queryString('DOCTOR_ORDER', query)}`);
+}
+
+export function listDoctorParentOrders(
+  context: DoctorWorkstationApiContext,
+  query: {emgSeq: number; condition?: string; pageNum?: number; pageSize?: number}
+) {
+  return request<DoctorOrderEntryItemPage>(context, `/order-entry/parent-orders?${queryString('DOCTOR_ORDER', query)}`);
+}
+
 export function updateDoctorOrder(context: DoctorWorkstationApiContext, recordId: number, input: DoctorRecordInput) {
   return request<DoctorRecord>(context, `/orders/${recordId}?${queryString('DOCTOR_ORDER', {})}`, {
     method: 'PUT', body: JSON.stringify(input)
@@ -206,7 +272,7 @@ export function transitionDoctorRecord(
   moduleCode: string,
   resource: string,
   recordId: number,
-  action: 'stop' | 'revoke' | 'cancel',
+  action: 'confirm' | 'stop' | 'revoke' | 'cancel',
   version: number,
   fields: Record<string, unknown>
 ) {

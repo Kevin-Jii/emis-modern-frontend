@@ -1009,6 +1009,11 @@ function setKnowledgeAbortController(kind: DocumentKnowledgeKind, controller?: A
   if (kind === 'surgery') surgeryKnowledgeAbortController = controller;
   else diseaseKnowledgeAbortController = controller;
 }
+function isRequestContextCurrent(requestContext: DocumentCenterContext) {
+  return requestContext.projectId === props.projectId
+    && requestContext.apiBaseUrl === props.apiBaseUrl
+    && requestContext.accessToken === props.accessToken;
+}
 function cancelKnowledgeSearch(kind: DocumentKnowledgeKind, clear = false) {
   nextKnowledgeRequestSequence(kind);
   currentKnowledgeAbortController(kind)?.abort();
@@ -1030,7 +1035,7 @@ async function searchKnowledgeContents(payload: DocumentKnowledgeSearchPayload) 
   const query = payload.query.trim();
   const session = knowledgeSession;
   const sequence = nextKnowledgeRequestSequence(payload.kind);
-  const projectId = props.projectId;
+  const requestContext = context.value;
   currentKnowledgeAbortController(payload.kind)?.abort();
   setKnowledgeAbortController(payload.kind);
   if (!query) {
@@ -1046,19 +1051,19 @@ async function searchKnowledgeContents(payload: DocumentKnowledgeSearchPayload) 
   try {
     let libraries = knowledgeLibrariesCache;
     if (!libraries) {
-      const rows = await listKnowledgeBaseLibraries(context.value, {signal: controller.signal});
+      const rows = await listKnowledgeBaseLibraries(requestContext, {signal: controller.signal});
       if (
         controller.signal.aborted
         || session !== knowledgeSession
         || sequence !== currentKnowledgeRequestSequence(payload.kind)
-        || projectId !== props.projectId
+        || !isRequestContextCurrent(requestContext)
         || !knowledgeDialogVisible.value
       ) return;
       libraries = rows.filter(library => activeKnowledgeStatus(library.status));
       knowledgeLibrariesCache = libraries;
     }
     const results = await Promise.allSettled(libraries.map(library => getKnowledgeBaseNodes(
-      context.value,
+      requestContext,
       library.knowledgeBaseId,
       {keyword: query, optionLimit: KNOWLEDGE_SEARCH_OPTION_LIMIT, signal: controller.signal}
     )));
@@ -1066,7 +1071,7 @@ async function searchKnowledgeContents(payload: DocumentKnowledgeSearchPayload) 
       controller.signal.aborted
       || session !== knowledgeSession
       || sequence !== currentKnowledgeRequestSequence(payload.kind)
-      || projectId !== props.projectId
+      || !isRequestContextCurrent(requestContext)
       || !knowledgeDialogVisible.value
     ) return;
     const items: DocumentKnowledgeItem[] = [];
@@ -1084,14 +1089,22 @@ async function searchKnowledgeContents(payload: DocumentKnowledgeSearchPayload) 
       );
       items.push(...categorized[payload.kind]);
     });
-    setKnowledgeItems(payload.kind, dedupeKnowledgeItems(items));
-    if (failedCount) setKnowledgeError(payload.kind, `${failedCount} 个知识库检索失败，已显示其他可用内容。`);
+    const availableItems = dedupeKnowledgeItems(items);
+    setKnowledgeItems(payload.kind, availableItems);
+    if (failedCount) {
+      const message = availableItems.length
+        ? `${failedCount} 个知识库检索失败，已显示其他可用内容。`
+        : failedCount === results.length
+          ? '知识库检索全部失败，请稍后重试。'
+          : `${failedCount} 个知识库检索失败，其他知识库未找到匹配内容。`;
+      setKnowledgeError(payload.kind, message);
+    }
   } catch (error) {
     if (
       controller.signal.aborted
       || session !== knowledgeSession
       || sequence !== currentKnowledgeRequestSequence(payload.kind)
-      || projectId !== props.projectId
+      || !isRequestContextCurrent(requestContext)
     ) return;
     setKnowledgeItems(payload.kind, []);
     setKnowledgeError(payload.kind, errorText(error, '知识库内容检索失败'));
@@ -1336,21 +1349,35 @@ function preTriageScoreRecords(
     } satisfies DocumentScoreImportRecord];
   });
 }
-async function listAllGradeRecords(mode: GradeformsMode, emgSeq: string) {
-  const firstPage = await listGradeRecords(context.value, mode, emgSeq, {pageNum: 1, pageSize: 100});
+function isScoreImportCurrent(sequence: number, requestContext: DocumentCenterContext) {
+  return sequence === scoreRequestSequence
+    && isRequestContextCurrent(requestContext)
+    && scoreDialogVisible.value;
+}
+async function listAllGradeRecords(
+  requestContext: DocumentCenterContext,
+  mode: GradeformsMode,
+  emgSeq: string,
+  isCurrent: () => boolean
+) {
+  if (!isCurrent()) return {rows: [] as GradeRecord[], incomplete: false};
+  const firstPage = await listGradeRecords(requestContext, mode, emgSeq, {pageNum: 1, pageSize: 100});
   const rows = [...firstPage.rows];
   const pageSize = Math.max(1, firstPage.pageSize || 100);
   const totalPages = Math.max(1, Math.ceil(Math.max(firstPage.total, rows.length) / pageSize));
   let incomplete = false;
   for (let pageNum = 2; pageNum <= totalPages; pageNum += 1) {
+    if (!isCurrent()) break;
     try {
-      const page = await listGradeRecords(context.value, mode, emgSeq, {pageNum, pageSize});
+      const page = await listGradeRecords(requestContext, mode, emgSeq, {pageNum, pageSize});
       rows.push(...page.rows);
     } catch {
+      if (!isCurrent()) break;
       incomplete = true;
       break;
     }
   }
+  if (isCurrent() && rows.length < Math.max(0, firstPage.total)) incomplete = true;
   return {rows, incomplete};
 }
 function invalidateScoreImport() {
@@ -1367,7 +1394,7 @@ async function openScoreImport() {
     return;
   }
   const sequence = ++scoreRequestSequence;
-  const projectId = props.projectId;
+  const requestContext = context.value;
   const routeEmgSeq = patientContext.value.emgSeq;
   const visitNo = String(documentDraft.visitNo || patientContext.value.visitNo || '').trim();
   scoreDialogVisible.value = true;
@@ -1383,31 +1410,39 @@ async function openScoreImport() {
     let preTriageError: unknown;
     if (routeEmgSeq) {
       try {
-        preTriageResult = await getPreTriagePatientByEmgSeq(context.value, routeEmgSeq);
+        preTriageResult = await getPreTriagePatientByEmgSeq(requestContext, routeEmgSeq);
       } catch (error) {
         preTriageError = error;
       }
     } else if (visitNo) {
       try {
-        preTriageResult = await lookupPreTriagePatient(context.value, visitNo);
+        preTriageResult = await lookupPreTriagePatient(requestContext, visitNo);
       } catch (error) {
         preTriageError = error;
       }
     }
     const lookupEmgSeq = Number(preTriageResult?.emgSeq || 0);
     const emgSeq = routeEmgSeq || (Number.isInteger(lookupEmgSeq) && lookupEmgSeq > 0 ? String(lookupEmgSeq) : '');
+    if (!isScoreImportCurrent(sequence, requestContext)) return;
     let dictionaryError: unknown;
     const dictionaryPromise: Promise<Record<string, PreTriageDictionaryOption[]>> = preTriageResult
-      ? getPreTriageDictionaries(context.value).catch(error => {
+      ? getPreTriageDictionaries(requestContext).catch(error => {
           dictionaryError = error;
           return {};
         })
       : Promise.resolve({});
     const [gradeResults, dictionaries] = await Promise.all([
-      emgSeq ? Promise.allSettled(GRADEFORM_MODES.map(mode => listAllGradeRecords(mode, emgSeq))) : Promise.resolve([]),
+      emgSeq
+        ? Promise.allSettled(GRADEFORM_MODES.map(mode => listAllGradeRecords(
+            requestContext,
+            mode,
+            emgSeq,
+            () => isScoreImportCurrent(sequence, requestContext)
+          )))
+        : Promise.resolve([]),
       dictionaryPromise
     ]);
-    if (sequence !== scoreRequestSequence || projectId !== props.projectId || !scoreDialogVisible.value) return;
+    if (!isScoreImportCurrent(sequence, requestContext)) return;
     const records: DocumentScoreImportRecord[] = [];
     const failures: string[] = [];
     gradeResults.forEach((result, index) => {
@@ -1427,7 +1462,7 @@ async function openScoreImport() {
     scoreImportRecords.value = records.sort((left, right) => right.date.localeCompare(left.date));
     if (failures.length) scoreError.value = `${failures.join('、')} 加载失败，已显示其他可用记录。`;
   } catch (error) {
-    if (sequence !== scoreRequestSequence || projectId !== props.projectId) return;
+    if (!isScoreImportCurrent(sequence, requestContext)) return;
     scoreError.value = errorText(error, '评分记录加载失败');
   } finally {
     if (sequence === scoreRequestSequence) scoreLoading.value = false;
@@ -2083,7 +2118,7 @@ watch(() => [
   refreshDocumentEditorPrintStyles();
   void nextTick(scheduleDocumentPagination);
 });
-watch(() => [props.projectId, props.accessToken], () => {
+watch(() => [props.projectId, props.apiBaseUrl, props.accessToken], () => {
   roleRequestSequence += 1;
   roles.value = [];
   roleLoading.value = false;
@@ -2162,6 +2197,8 @@ onMounted(() => {
   window.addEventListener('resize', scheduleDocumentPagination);
 });
 onBeforeUnmount(() => {
+  scoreRequestSequence += 1;
+  scoreDialogVisible.value = false;
   surgeryKnowledgeAbortController?.abort();
   diseaseKnowledgeAbortController?.abort();
   editor.value?.destroy();

@@ -23,8 +23,9 @@ import {
   ElTree
 } from 'element-plus';
 import type { CheckedInfo, FilterNodeMethodFunction, TreeInstance, TreeNodeData } from 'element-plus';
-import { Download, Printer, Search } from '@element-plus/icons-vue';
+import { Back, Download, Printer, Search } from '@element-plus/icons-vue';
 import EmisDrawer from './EmisDrawer.vue';
+import TemperatureSheet from './TemperatureSheet.vue';
 import {
   WorkstationPatientController,
   type WorkstationPatientBed,
@@ -130,6 +131,8 @@ const educationForm = reactive({
   eduDat: '', eduCont: '', eduItem: '', eduObj: '', eduTime: '', eduMethod: '', eduRes: '', eduOther: ''
 });
 const temperatureRange = ref<[string, string]>(['', '']);
+const temperatureView = ref<'list' | 'sheet'>('list');
+const selectedTemperatureRecord = ref<WorkstationPatientVitalSign>();
 
 const titleMap: Record<OperationKey, string> = {
   'edit-information': '修改患者信息',
@@ -272,6 +275,8 @@ function resetState() {
   outcomes.value = [];
   records.value = [];
   vitalSigns.value = [];
+  temperatureView.value = 'list';
+  selectedTemperatureRecord.value = undefined;
   healthEducation.value = [];
   healthEducationCatalog.value = { tree: [], options: {} };
   visitHistory.value = [];
@@ -613,6 +618,20 @@ async function queryTemperature() {
   } finally {
     loading.value = false;
   }
+}
+
+function temperatureSourceLabel(row: WorkstationPatientVitalSign) {
+  return fieldValue(row, 'source', 'dataSource', 'sourceType') || '查看体温单';
+}
+
+function openTemperatureSheet(row: WorkstationPatientVitalSign) {
+  selectedTemperatureRecord.value = row;
+  temperatureView.value = 'sheet';
+}
+
+function showTemperatureList() {
+  temperatureView.value = 'list';
+  selectedTemperatureRecord.value = undefined;
 }
 
 async function moveBed() {
@@ -1072,12 +1091,15 @@ defineExpose({ open, openStatistics });
       </section>
 
       <section v-else-if="activeOperation === 'temperature-sheet'" class="record-section">
-        <div class="section-toolbar">
-          <ElDatePicker v-model="temperatureRange" type="daterange" value-format="YYYY-MM-DD" range-separator="-"
-            start-placeholder="开始日期" end-placeholder="结束日期" />
-          <ElButton type="primary" :icon="Search" @click="queryTemperature">查询</ElButton>
+        <div class="section-toolbar temperature-section-toolbar">
+          <div class="temperature-query-controls">
+            <ElDatePicker v-model="temperatureRange" type="daterange" value-format="YYYY-MM-DD" range-separator="-"
+              start-placeholder="开始日期" end-placeholder="结束日期" />
+            <ElButton type="primary" :icon="Search" @click="queryTemperature">查询</ElButton>
+          </div>
+          <ElButton v-if="temperatureView === 'sheet'" text :icon="Back" @click="showTemperatureList">返回列表</ElButton>
         </div>
-        <ElTable :data="vitalSigns" border stripe height="500" empty-text="暂无体温及生命体征记录">
+        <ElTable v-if="temperatureView === 'list'" :data="vitalSigns" border stripe height="500" empty-text="暂无体温及生命体征记录">
           <ElTableColumn prop="recordedAt" label="记录时间" min-width="160" />
           <ElTableColumn prop="temperature" label="体温(℃)" width="90" />
           <ElTableColumn prop="pulse" label="脉搏" width="80" />
@@ -1090,8 +1112,20 @@ defineExpose({ open, openStatistics });
           <ElTableColumn prop="intake" label="入量" width="80" />
           <ElTableColumn prop="output" label="出量" width="80" />
           <ElTableColumn prop="weight" label="体重" width="80" />
-          <ElTableColumn prop="source" label="数据来源" min-width="120" />
+          <ElTableColumn label="数据来源" min-width="120">
+            <template #default="{ row }">
+              <ElButton link type="primary" title="查看体温单" @click="openTemperatureSheet(row)">{{ temperatureSourceLabel(row) }}</ElButton>
+            </template>
+          </ElTableColumn>
         </ElTable>
+        <TemperatureSheet
+          v-else
+          :patient="patient"
+          :records="vitalSigns"
+          :start-date="temperatureRange[0] || ''"
+          :end-date="temperatureRange[1] || ''"
+          :focus-record="selectedTemperatureRecord"
+        />
       </section>
 
       <ElForm v-else-if="activeOperation === 'bed-allocation'" class="operation-form narrow-form" label-position="top"
@@ -1476,6 +1510,13 @@ defineExpose({ open, openStatistics });
   width: min(390px, 100%);
 }
 
+.temperature-query-controls {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+}
+
 .form-actions {
   display: flex;
   justify-content: flex-end;
@@ -1546,6 +1587,12 @@ defineExpose({ open, openStatistics });
 
   .education-form {
     padding: 12px 0 0;
+  }
+
+  .temperature-section-toolbar,
+  .temperature-query-controls {
+    align-items: stretch;
+    flex-direction: column;
   }
 }
 </style>

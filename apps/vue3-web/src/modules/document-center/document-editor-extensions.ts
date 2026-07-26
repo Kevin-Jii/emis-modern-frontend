@@ -1,9 +1,16 @@
-import {Mark, Node as TiptapNode, mergeAttributes, type NodeViewRenderer} from '@tiptap/core';
+import {Extension, Mark, Node as TiptapNode, mergeAttributes, type NodeViewRenderer} from '@tiptap/core';
 import Highlight from '@tiptap/extension-highlight';
 import {TableKit} from '@tiptap/extension-table';
 import TextAlign from '@tiptap/extension-text-align';
 import {Color, FontSize, LineHeight, TextStyle} from '@tiptap/extension-text-style';
+import type {Node as ProseMirrorNode} from '@tiptap/pm/model';
+import {NodeSelection, Plugin, PluginKey, type EditorState, type Transaction} from '@tiptap/pm/state';
 import {decodePeriodontalChartPayload, renderPeriodontalChartHtml} from './periodontal-chart';
+import {
+  createProtectedImportHtml,
+  type DocumentProtectedSourceKind,
+  type ProtectedImportHtmlOptions
+} from './document-protected-content';
 
 type DocumentChoiceAttributes = {
   checked?: boolean;
@@ -31,6 +38,9 @@ declare module '@tiptap/core' {
     };
     documentImage: {
       insertDocumentImage: (attributes: DocumentImageAttributes) => ReturnType;
+    };
+    documentProtectedContent: {
+      insertDocumentProtectedContent: (html: string, options: ProtectedImportHtmlOptions) => ReturnType;
     };
   }
 }
@@ -127,6 +137,58 @@ function positiveImageDimension(value: unknown) {
   return Number.isFinite(dimension) && dimension > 0 ? Math.round(dimension) : undefined;
 }
 
+function parsedDataAttribute(element: HTMLElement, name: string) {
+  return element.hasAttribute(name) ? element.getAttribute(name) : null;
+}
+
+function renderedDataAttribute(name: string, value: unknown) {
+  return value === null || value === undefined ? {} : {[name]: String(value)};
+}
+
+const DOCUMENT_PROTECTED_NODE = 'documentProtectedBlock';
+const protectedContentGuardKey = new PluginKey('documentProtectedContentGuard');
+
+type ProtectedNodeSnapshot = {
+  id: string;
+  node: ProseMirrorNode;
+};
+
+function protectedNodeSnapshots(documentNode: ProseMirrorNode) {
+  const snapshots: ProtectedNodeSnapshot[] = [];
+  documentNode.descendants(node => {
+    if (node.type.name !== DOCUMENT_PROTECTED_NODE) return;
+    snapshots.push({id: String(node.attrs.protectedId || ''), node});
+    return false;
+  });
+  return snapshots;
+}
+
+function transactionPreservesProtectedContent(transaction: Transaction, state: EditorState) {
+  if (!transaction.docChanged || transaction.getMeta('preventUpdate') === true) return true;
+  const previous = protectedNodeSnapshots(state.doc);
+  if (!previous.length) return true;
+  const protectedIds = new Set(previous.map(entry => entry.id));
+  const next = protectedNodeSnapshots(transaction.doc).filter(entry => protectedIds.has(entry.id));
+  if (next.length !== previous.length) return false;
+  return previous.every((entry, index) => entry.id === next[index]?.id && entry.node.eq(next[index]!.node));
+}
+
+function selectionTouchesProtectedContent(state: EditorState, direction: 'backward' | 'forward') {
+  const {selection} = state;
+  if (selection instanceof NodeSelection && selection.node.type.name === DOCUMENT_PROTECTED_NODE) return true;
+  if (!selection.empty) {
+    let touchesProtected = false;
+    state.doc.nodesBetween(selection.from, selection.to, node => {
+      if (node.type.name !== DOCUMENT_PROTECTED_NODE) return true;
+      touchesProtected = true;
+      return false;
+    });
+    return touchesProtected;
+  }
+  const adjacent = direction === 'backward' ? selection.$from.nodeBefore : selection.$from.nodeAfter;
+  return adjacent?.type.name === DOCUMENT_PROTECTED_NODE;
+}
+
 export const documentFontSizes = [
   {label: '初号', value: '42pt'},
   {label: '小初', value: '36pt'},
@@ -194,6 +256,194 @@ export const DocumentTextBoxMark = Mark.create({
       }),
       0
     ];
+  }
+});
+
+export const DocumentKnowledgeParagraphAttributes = Extension.create({
+  name: 'documentKnowledgeParagraphAttributes',
+
+  addGlobalAttributes() {
+    return [{
+      types: ['paragraph'],
+      attributes: {
+        knowledgeBaseId: {
+          default: null,
+          parseHTML: element => parsedDataAttribute(element, 'data-knowledge-base-id'),
+          renderHTML: attributes => renderedDataAttribute('data-knowledge-base-id', attributes.knowledgeBaseId)
+        },
+        knowledgeNodeId: {
+          default: null,
+          parseHTML: element => parsedDataAttribute(element, 'data-knowledge-node-id'),
+          renderHTML: attributes => renderedDataAttribute('data-knowledge-node-id', attributes.knowledgeNodeId)
+        },
+        knowledgeOptionId: {
+          default: null,
+          parseHTML: element => parsedDataAttribute(element, 'data-knowledge-option-id'),
+          renderHTML: attributes => renderedDataAttribute('data-knowledge-option-id', attributes.knowledgeOptionId)
+        },
+        knowledgeOptionValue: {
+          default: null,
+          parseHTML: element => parsedDataAttribute(element, 'data-knowledge-option-value'),
+          renderHTML: attributes => renderedDataAttribute('data-knowledge-option-value', attributes.knowledgeOptionValue)
+        }
+      }
+    }];
+  }
+});
+
+function parsedProtectionKind(element: HTMLElement) {
+  return element.getAttribute('data-document-protected') === 'template' ? 'template' : 'import';
+}
+
+function parsedProtectedSourceKind(element: HTMLElement): DocumentProtectedSourceKind {
+  const kind = element.getAttribute('data-document-source-kind') || '';
+  return ['exam', 'imaging', 'knowledge', 'nrs-face', 'periodontal', 'score', 'template', 'vitals'].includes(kind)
+    ? kind as DocumentProtectedSourceKind
+    : 'other';
+}
+
+export const DocumentProtectedBlockNode = TiptapNode.create({
+  name: DOCUMENT_PROTECTED_NODE,
+  group: 'block',
+  content: 'block+',
+  atom: true,
+  defining: true,
+  isolating: true,
+  selectable: true,
+  draggable: false,
+
+  addAttributes() {
+    return {
+      protection: {
+        default: 'import',
+        parseHTML: parsedProtectionKind,
+        renderHTML: attributes => ({'data-document-protected': attributes.protection === 'template' ? 'template' : 'import'})
+      },
+      protectedId: {
+        default: '',
+        parseHTML: element => element.getAttribute('data-document-protected-id') || '',
+        renderHTML: attributes => renderedDataAttribute('data-document-protected-id', attributes.protectedId)
+      },
+      sourceKind: {
+        default: 'other',
+        parseHTML: parsedProtectedSourceKind,
+        renderHTML: attributes => renderedDataAttribute('data-document-source-kind', attributes.sourceKind)
+      },
+      sourceId: {
+        default: null,
+        parseHTML: element => parsedDataAttribute(element, 'data-document-source-id'),
+        renderHTML: attributes => renderedDataAttribute('data-document-source-id', attributes.sourceId)
+      },
+      label: {
+        default: null,
+        parseHTML: element => parsedDataAttribute(element, 'data-document-protected-label'),
+        renderHTML: attributes => renderedDataAttribute('data-document-protected-label', attributes.label)
+      }
+    };
+  },
+
+  parseHTML() {
+    return [
+      {tag: 'section[data-document-protected]'},
+      {tag: 'div[data-document-protected]'}
+    ];
+  },
+
+  renderHTML({node, HTMLAttributes}) {
+    const protection = node.attrs.protection === 'template' ? 'template' : 'import';
+    const label = String(node.attrs.label || (protection === 'template' ? '模板固定内容' : '导入内容'));
+    return [
+      'section',
+      mergeAttributes(HTMLAttributes, {
+        'data-document-protection-version': '1',
+        'aria-label': `${label}，只读`,
+        class: `document-protected-block is-${protection}`,
+        contenteditable: 'false'
+      }),
+      0
+    ];
+  },
+
+  renderText({node}) {
+    return node.textContent;
+  },
+
+  addCommands() {
+    return {
+      insertDocumentProtectedContent: (html, options) => ({commands}) => {
+        const protectedHtml = createProtectedImportHtml(html, options);
+        return Boolean(protectedHtml) && commands.insertContent(protectedHtml);
+      }
+    };
+  },
+
+  addKeyboardShortcuts() {
+    return {
+      Backspace: () => selectionTouchesProtectedContent(this.editor.state, 'backward'),
+      Delete: () => selectionTouchesProtectedContent(this.editor.state, 'forward'),
+      'Mod-Backspace': () => selectionTouchesProtectedContent(this.editor.state, 'backward'),
+      'Mod-Delete': () => selectionTouchesProtectedContent(this.editor.state, 'forward')
+    };
+  }
+});
+
+export const DocumentProtectedNoteNode = TiptapNode.create({
+  name: 'documentProtectedNote',
+  group: 'block',
+  content: 'inline*',
+  defining: true,
+
+  addAttributes() {
+    return {
+      protectedId: {
+        default: '',
+        parseHTML: element => element.getAttribute('data-document-note-for') || '',
+        renderHTML: attributes => renderedDataAttribute('data-document-note-for', attributes.protectedId)
+      },
+      sourceKind: {
+        default: 'other',
+        parseHTML: parsedProtectedSourceKind,
+        renderHTML: attributes => renderedDataAttribute('data-document-source-kind', attributes.sourceKind)
+      }
+    };
+  },
+
+  parseHTML() {
+    return [
+      {tag: 'p[data-document-protected-note]', contentElement: '[data-document-note-content]'},
+      {tag: 'div[data-document-protected-note]', contentElement: '[data-document-note-content]'}
+    ];
+  },
+
+  renderHTML({HTMLAttributes}) {
+    return [
+      'p',
+      mergeAttributes(HTMLAttributes, {
+        'data-document-protected-note': 'true',
+        class: 'document-protected-note'
+      }),
+      ['span', {
+        'data-document-note-label': 'true',
+        class: 'document-protected-note-label',
+        contenteditable: 'false'
+      }, '备注：'],
+      ['span', {'data-document-note-content': 'true', class: 'document-protected-note-content'}, 0]
+    ];
+  },
+
+  renderText({node}) {
+    return `备注：${node.textContent}`;
+  }
+});
+
+export const DocumentProtectedContentGuard = Extension.create({
+  name: 'documentProtectedContentGuard',
+
+  addProseMirrorPlugins() {
+    return [new Plugin({
+      key: protectedContentGuardKey,
+      filterTransaction: (transaction, state) => transactionPreservesProtectedContent(transaction, state)
+    })];
   }
 });
 
@@ -443,6 +693,10 @@ export function createDocumentFormattingExtensions() {
     TableKit.configure({table: {resizable: true}}),
     FillableUnderline,
     DocumentTextBoxMark,
+    DocumentKnowledgeParagraphAttributes,
+    DocumentProtectedBlockNode,
+    DocumentProtectedNoteNode,
+    DocumentProtectedContentGuard,
     DocumentCheckboxNode,
     DocumentRadioNode,
     DocumentImageNode,

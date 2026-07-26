@@ -7,6 +7,7 @@ import {
 export type WorkstationPatientRole = 'doctor' | 'nurse';
 
 export type WorkstationPatientDirectoryActionKey =
+  | 'order-entry'
   | 'edit-information'
   | 'delete-patient'
   | 'sign-patient'
@@ -240,7 +241,13 @@ export type WorkstationPatientVitalSign = Record<string, unknown> & {
   painScore?: string;
   intake?: string;
   output?: string;
+  stool?: string | number;
+  urine?: string | number;
+  height?: string | number;
   weight?: string;
+  allergy?: string;
+  temperatureType?: string;
+  eventText?: string;
   source?: string;
 };
 
@@ -355,14 +362,18 @@ export class WorkstationPatientController {
   directActions(row: WorkstationPatientDirectoryRow): WorkstationPatientDirectoryAction[] {
     const config = this.variantConfig.actions;
     if (config.primaryActionsLocation === 'more') return [];
-    const actions = [
+    const actions: WorkstationPatientDirectoryAction[] = [];
+    if (this.options.role === 'doctor') {
+      actions.push(this.action('order-entry', '开设医嘱', row));
+    }
+    actions.push(
       this.action('edit-information', '修改信息'),
       this.action('delete-patient', '删除', row, {danger: true}),
       this.action('sign-patient', '审签', row, {
         forceDisabled: this.isSigned(row),
         forceReason: this.isSigned(row) ? '当前患者已审签' : ''
       })
-    ];
+    );
     if (this.options.role === 'nurse' && config.showNursingManagementDirectForNurse) {
       actions.push(this.action('nursing-management', '护理管理', row));
     }
@@ -375,6 +386,7 @@ export class WorkstationPatientController {
     const actions: WorkstationPatientDirectoryAction[] = [];
 
     if (config.primaryActionsLocation === 'more') {
+      if (role === 'doctor') actions.push(this.action('order-entry', '开设医嘱', row));
       actions.push(this.action('edit-information', '修改信息'));
       actions.push(this.action('delete-patient', '删除', row, {danger: true}));
       if (!this.isSigned(row)) actions.push(this.action('sign-patient', '审签', row));

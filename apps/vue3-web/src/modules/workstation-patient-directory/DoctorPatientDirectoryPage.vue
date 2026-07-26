@@ -19,6 +19,21 @@ function handleAction(request: {
   patient: WorkstationPatientDirectoryRow;
 }) {
   const patient = request.patient;
+  if (request.action === 'order-entry') {
+    if (!patient.emgSeq) return;
+    void router.push({
+      path: '/doctor/order-entry',
+      query: {
+        ...route.query,
+        emgSeq: String(patient.emgSeq),
+        patientId: patient.patientId === undefined ? undefined : String(patient.patientId),
+        patientName: patient.cstNam || undefined,
+        vstCad: patient.vstCad || undefined,
+        returnTo: route.path
+      }
+    });
+    return;
+  }
   if (request.action === 'nursing-management') {
     if (!patient.emgSeq) return;
     void router.push({

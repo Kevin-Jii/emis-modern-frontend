@@ -187,7 +187,7 @@ function triggerAction(action: WorkstationPatientDirectoryAction, patient: Works
     overviewVisible.value = true;
     return;
   }
-  if (action.key === 'document-management' || action.key === 'nursing-management') {
+  if (action.key === 'order-entry' || action.key === 'document-management' || action.key === 'nursing-management') {
     emit('action', {action: action.key, patient});
     return;
   }
