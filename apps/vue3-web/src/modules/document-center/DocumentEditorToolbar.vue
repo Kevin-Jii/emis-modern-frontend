@@ -22,6 +22,7 @@ const props = defineProps<{
   canRender: boolean;
   saveLabel?: string;
   renderLabel?: string;
+  showActions?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -29,6 +30,8 @@ const emit = defineEmits<{
   render: [];
   'insert-table': [options: {rows: number; cols: number; withHeaderRow: boolean}];
   'insert-periodontal': [];
+  'insert-permanent-dentition': [];
+  'open-menstrual-history': [];
   'insert-date': [text: string];
   'insert-qrcode': [payload: DocumentQrCodeInsertPayload];
   'insert-barcode': [payload: DocumentBarcodeInsertPayload];
@@ -170,9 +173,11 @@ function closeInsertMenu() {
   insertPanel.value = 'menu';
 }
 
-function emitInsert(command: 'insert-periodontal' | 'insert-textbox' | 'insert-checkbox' | 'insert-radio' | 'open-knowledge' | 'open-score') {
+function emitInsert(command: 'insert-periodontal' | 'insert-permanent-dentition' | 'open-menstrual-history' | 'insert-textbox' | 'insert-checkbox' | 'insert-radio' | 'open-knowledge' | 'open-score') {
   closeInsertMenu();
   if (command === 'insert-periodontal') emit('insert-periodontal');
+  else if (command === 'insert-permanent-dentition') emit('insert-permanent-dentition');
+  else if (command === 'open-menstrual-history') emit('open-menstrual-history');
   else if (command === 'insert-textbox') emit('insert-textbox');
   else if (command === 'insert-checkbox') emit('insert-checkbox');
   else if (command === 'insert-radio') emit('insert-radio');
@@ -257,6 +262,8 @@ function openDateDialog() {
             <ElButton text class="document-insert-menu-item" :icon="Tickets" role="menuitem" @click="openImageDialog('barcode')">条形码</ElButton>
             <ElButton text class="document-insert-menu-item" :icon="Picture" role="menuitem" @click="openImageDialog('signature')">电子签名</ElButton>
             <ElButton text class="document-insert-menu-item" :icon="Files" role="menuitem" @click="emitInsert('insert-periodontal')">牙周图</ElButton>
+            <ElButton text class="document-insert-menu-item" :icon="Files" role="menuitem" @click="emitInsert('insert-permanent-dentition')">恒牙牙位图</ElButton>
+            <ElButton text class="document-insert-menu-item" :icon="Calendar" role="menuitem" @click="emitInsert('open-menstrual-history')">月经史</ElButton>
             <span class="document-insert-menu-divider" aria-hidden="true"></span>
             <ElButton text class="document-insert-menu-item" :icon="Search" role="menuitem" @click="emitInsert('open-knowledge')">手术 / 疾病字典</ElButton>
             <ElButton text class="document-insert-menu-item" :icon="DataAnalysis" role="menuitem" @click="emitInsert('open-score')">评分 / 脸谱</ElButton>
@@ -278,7 +285,7 @@ function openDateDialog() {
       </div>
     </div>
 
-    <div class="document-save-actions">
+    <div v-if="showActions !== false" class="document-save-actions">
       <span v-if="isDirty" class="dirty-indicator">未保存</span>
       <ElButton type="primary" :loading="isSaving" :disabled="!canSave || isRendering" @click="emit('save')">{{ saveLabel || '保存草稿' }}</ElButton>
       <ElButton :loading="isRendering" :disabled="!canRender || isSaving" @click="emit('render')">{{ renderLabel || '生成 PDF' }}</ElButton>

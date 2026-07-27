@@ -10,6 +10,7 @@ import {
   PERIODONTAL_TEETH as ALL_TEETH,
   PERIODONTAL_UPPER_TEETH as UPPER_TEETH,
   renderPeriodontalChartHtml,
+  type PeriodontalChartMode,
   type PeriodontalSurfaceCode as SurfaceCode,
   type PeriodontalToothCode as ToothCode
 } from './periodontal-chart';
@@ -21,8 +22,10 @@ const SURFACE_ORDER = new Map<SurfaceCode, number>(SURFACES.map((item, index) =>
 const props = withDefaults(defineProps<{
   modelValue: boolean;
   patientName?: string;
+  mode?: PeriodontalChartMode;
 }>(), {
-  patientName: ''
+  patientName: '',
+  mode: 'periodontal'
 });
 
 const emit = defineEmits<{
@@ -54,6 +57,7 @@ const activeSurfaces = computed<SurfaceCode[]>({
 const markedTeethCount = computed(() => ALL_TEETH.filter(tooth => selectedTeeth[tooth]).length);
 const markedSurfacesCount = computed(() => ALL_TEETH.reduce((total, tooth) => total + selections[tooth].length, 0));
 const canInsert = computed(() => markedTeethCount.value > 0);
+const drawerTitle = computed(() => props.mode === 'permanent-dentition' ? '添加恒牙牙位图' : '添加牙周图');
 
 function createEmptySelections() {
   return Object.fromEntries(ALL_TEETH.map(tooth => [tooth, [] as SurfaceCode[]])) as Record<ToothCode, SurfaceCode[]>;
@@ -103,7 +107,8 @@ function handleToothKeydown(event: KeyboardEvent, arch: Arch, index: number) {
 function printableHtml() {
   return renderPeriodontalChartHtml(createPeriodontalChartPayload(
     selections,
-    ALL_TEETH.filter(tooth => selectedTeeth[tooth])
+    ALL_TEETH.filter(tooth => selectedTeeth[tooth]),
+    props.mode
   ));
 }
 
@@ -123,7 +128,7 @@ watch(() => props.modelValue, (value, previous) => {
 </script>
 
 <template>
-  <EmisDrawer v-model="visible" title="添加牙周图" size="min(860px, 96vw)" append-to-body destroy-on-close>
+  <EmisDrawer v-model="visible" :title="drawerTitle" size="min(860px, 96vw)" append-to-body destroy-on-close>
     <div ref="chartRoot" class="periodontal-chart-drawer">
       <div class="chart-meta">
         <strong>{{ props.patientName.trim() || '未关联患者' }}</strong>

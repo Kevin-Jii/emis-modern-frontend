@@ -293,7 +293,7 @@
               {
                 "id": "field_pain_score",
                 "key": "painScore",
-                "type": "number",
+                "type": "face-score",
                 "label": "疼痛评分（0-10）",
                 "required": true,
                 "validation": {"min": 0, "max": 10},

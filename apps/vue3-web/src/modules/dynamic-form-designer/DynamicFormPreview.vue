@@ -4,10 +4,12 @@ import {ElButton, ElMessage} from 'element-plus';
 import DynamicFormPreviewNode from './DynamicFormPreviewNode.vue';
 import {loadDynamicFormDictionaries} from './dynamic-form-dictionary-api';
 import {
+  cloneValue,
   flattenFormFields,
   type DynamicFormDefinition,
   type DynamicFormField,
   type DynamicFormOption,
+  type DynamicFormTableRow,
   type DynamicFormValue,
   type DynamicFormValues
 } from './dynamic-form-types';
@@ -97,13 +99,23 @@ function reset() {
   for (const field of flattenFormFields(props.form.fields)) {
     if (structuralTypes.has(field.type)) continue;
     const hasInitialValue = Object.prototype.hasOwnProperty.call(props.initialValues || {}, field.key);
-    values[field.key] = cloneDefault(hasInitialValue ? props.initialValues![field.key]! : field.defaultValue);
+    values[field.key] = initialValue(field, hasInitialValue ? props.initialValues![field.key]! : field.defaultValue);
   }
   emit('reset', cloneValues());
 }
 
 function cloneDefault(value: DynamicFormValue): DynamicFormValue {
-  return Array.isArray(value) ? [...value] : value;
+  return cloneValue(value);
+}
+
+function initialValue(field: DynamicFormField, value: DynamicFormValue): DynamicFormValue {
+  const cloned = cloneDefault(value);
+  if (field.type !== 'table' || !field.table || !Array.isArray(cloned)) return cloned;
+  const rows = cloned.filter(item => item && typeof item === 'object' && !Array.isArray(item)) as DynamicFormTableRow[];
+  while (rows.length < field.table.minRows) {
+    rows.push(Object.fromEntries(field.table.columns.map(column => [column.key, column.type === 'number' ? null : ''])));
+  }
+  return rows;
 }
 
 function cloneValues(): DynamicFormValues {
@@ -144,6 +156,15 @@ function validateField(field: DynamicFormField) {
   const empty = value === null || value === '' || (Array.isArray(value) && value.length === 0);
   if (field.required && empty) return field.validation.message || `${field.label}为必填项`;
   if (empty) return '';
+  if (field.type === 'table' && field.table && Array.isArray(value)) {
+    const rows = value.filter(item => item && typeof item === 'object' && !Array.isArray(item));
+    if (rows.length < field.table.minRows) return `${field.label}至少需要 ${field.table.minRows} 行`;
+    for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+      const row = rows[rowIndex] as Record<string, unknown>;
+      const missing = field.table.columns.find(column => column.required && (row[column.key] === '' || row[column.key] === null || row[column.key] === undefined));
+      if (missing) return `${field.label}第 ${rowIndex + 1} 行的“${missing.label}”为必填项`;
+    }
+  }
   const text = Array.isArray(value) ? value.join(',') : String(value);
   if (field.validation.minLength !== undefined && text.length < field.validation.minLength) {
     return field.validation.message || `至少输入 ${field.validation.minLength} 个字符`;
@@ -202,6 +223,9 @@ function submit() {
         :dictionary-loading-codes="dictionaryLoadingCodes"
         :form-columns="form.settings.columns"
         :interactive="interactive"
+        :project-id="projectId"
+        :api-base-url="apiBaseUrl"
+        :access-token="accessToken"
         @update="setValue"
         @action="runEventActions"
       />

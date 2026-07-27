@@ -4,6 +4,7 @@ import {useRoute} from 'vue-router';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import {Editor, EditorContent} from '@tiptap/vue-3';
+import {NodeSelection} from '@tiptap/pm/state';
 import {listGradeRecords, type GradeformsMode, type GradeRecord} from '@emis/plugin-gradeforms/client';
 import type {AuthUser} from '@emis/shared-store';
 import {EmisDrawer} from '@emis/ui-vue';
@@ -32,6 +33,7 @@ import DocumentScoreImportDialog, {
   type DocumentScoreImportRecord
 } from './DocumentScoreImportDialog.vue';
 import type {DocumentSignatureInsertPayload} from './DocumentSignatureDialog.vue';
+import MenstrualHistoryDialog, {type MenstrualHistoryInsertPayload} from './MenstrualHistoryDialog.vue';
 import PeriodontalChartDrawer from './PeriodontalChartDrawer.vue';
 import {createDocumentFormattingExtensions, type DocumentImageAttributes} from './document-editor-extensions';
 import {
@@ -40,10 +42,13 @@ import {
   isComposedDocumentTemplateHtml,
   isLegacyWholePageDocumentHtml,
   protectLegacyImportedContentHtml,
+  upgradeComposedDocumentTemplateHtml,
   upgradeLegacyWholePageDocumentHtml,
   type DocumentProtectedSourceKind
 } from './document-protected-content';
 import {normalizeDocumentEditorHtml, renderPageTokens, sanitizeDocumentHtml} from './document-rendering';
+import {renderMenstrualHistoryHtml} from './menstrual-history';
+import type {PeriodontalChartMode} from './periodontal-chart';
 import DocumentTemplateMaintenanceLayout from './DocumentTemplateMaintenanceLayout.vue';
 import type {
   DocumentTemplateMaintenanceFilter,
@@ -79,6 +84,7 @@ type PatientImportItem = {id: string; title: string; meta: string; summary: stri
 type DocumentTableOptions = {rows: number; cols: number; withHeaderRow: boolean};
 type TemplateLoadOptions = {refreshCatalog?: boolean};
 const UNSAVED_DOCUMENT_MESSAGE = '文书还未保存，确定要刷新页面吗？';
+const UNSAVED_TEMPLATE_MESSAGE = '模板还未保存，确定要关闭吗？';
 const SURGERY_KNOWLEDGE_PATTERN = /(?:手术|术式|手术编码|cm3|icd[-_ ]?9[-_ ]?pcs|operation|surgery|procedure)/i;
 const DISEASE_KNOWLEDGE_PATTERN = /(?:疾病|诊断|病种|icd[-_ ]?10|disease|diagnos)/i;
 const KNOWLEDGE_SEARCH_OPTION_LIMIT = 80;
@@ -165,6 +171,9 @@ const contextMenu = reactive({visible: false, x: 0, y: 0, insertPos: 0});
 const contextMenuElement = ref<HTMLElement>();
 const periodontalDrawerVisible = ref(false);
 const periodontalInsertTarget = ref<EditorInsertTarget>('document');
+const periodontalChartMode = ref<PeriodontalChartMode>('periodontal');
+const menstrualHistoryDialogVisible = ref(false);
+const menstrualHistoryInsertTarget = ref<EditorInsertTarget>('document');
 const readonlyDrawerVisible = ref(false);
 const readonlyLoading = ref(false);
 const readonlyDocument = ref<DocumentRecord>();
@@ -197,6 +206,7 @@ const scoreImportRecords = ref<DocumentScoreImportRecord[]>([]);
 let scoreRequestSequence = 0;
 let roleRequestSequence = 0;
 let importRequestSequence = 0;
+let protectedImportInstanceSequence = 0;
 let templateCatalogRequestSequence = 0;
 let templatePageRequestSequence = 0;
 const pdfUrl = ref('');
@@ -244,6 +254,7 @@ const templateDraft = reactive<Omit<Partial<DocumentTemplate>, 'margins'> & Pick
   bodyHtml: '',
   printCss: ''
 });
+const hasUnsavedChanges = computed(() => isDirty.value || (templateDrawerVisible.value && templateDirty.value));
 const publishedTemplates = computed(() => templates.value.filter(item => item.status === 'PUBLISHED').length);
 const readyDocuments = computed(() => documents.value.filter(item => item.status === 'FINAL' || item.status === 'READY').length);
 const previewJob = computed(() => renderJobs.value.find(job => String(job.id) === previewJobId.value));
@@ -351,14 +362,15 @@ function paperLabel(size: PaperSize) { return {A3: 'A3', A4: 'A4', LABEL: '标�
 function formatDate(value?: string) { return value ? value.replace('T', ' ').slice(0, 16) : '未记录'; }
 function setView(value: ViewKey) { activeView.value = value; }
 function handleBeforeUnload(event: BeforeUnloadEvent) {
-  if (!isDirty.value) return;
+  if (!hasUnsavedChanges.value) return;
   event.preventDefault();
-  event.returnValue = UNSAVED_DOCUMENT_MESSAGE;
+  event.returnValue = templateDrawerVisible.value && templateDirty.value ? UNSAVED_TEMPLATE_MESSAGE : UNSAVED_DOCUMENT_MESSAGE;
 }
 async function refreshAllWithConfirmation() {
-  if (isDirty.value) {
+  if (hasUnsavedChanges.value) {
+    const templateIsDirty = templateDrawerVisible.value && templateDirty.value;
     try {
-      await ElMessageBox.confirm(UNSAVED_DOCUMENT_MESSAGE, '未保存文书', {
+      await ElMessageBox.confirm(templateIsDirty ? UNSAVED_TEMPLATE_MESSAGE : UNSAVED_DOCUMENT_MESSAGE, templateIsDirty ? '未保存模板' : '未保存文书', {
         type: 'warning',
         confirmButtonText: '仍然刷新',
         cancelButtonText: '继续编辑'
@@ -486,7 +498,10 @@ function contentFromTemplate(template: DocumentTemplate, contentHtml = '<p></p>'
 }
 function normalizeStoredDocumentContent(detail: DocumentRecord) {
   const source = String(detail.contentHtml || '<p></p>');
-  if (isComposedDocumentTemplateHtml(source)) return {contentHtml: source, upgraded: false};
+  if (isComposedDocumentTemplateHtml(source)) {
+    const contentHtml = upgradeComposedDocumentTemplateHtml(source);
+    return {contentHtml, upgraded: contentHtml !== source};
+  }
 
   const template = templates.value.find(item => item.id === detail.templateId);
   const contentHtml = isLegacyWholePageDocumentHtml(source)
@@ -505,7 +520,10 @@ function refreshDocumentEditorShell() {
   void nextTick(() => {
     editorContentTarget.value = editorShellHost.value?.querySelector<HTMLElement>('[data-document-editor-slot]') || null;
     refreshDocumentEditorPrintStyles();
-    scheduleDocumentPagination();
+    void nextTick(() => {
+      reconnectDocumentPaginationObserver();
+      scheduleDocumentPagination();
+    });
   });
 }
 async function applyTemplateSelection(value: number) {
@@ -659,9 +677,22 @@ async function loadAll() {
 let documentPaginationFrame = 0;
 let documentResizeObserver: ResizeObserver | undefined;
 let documentEditorStyleElement: HTMLStyleElement | undefined;
+function documentPaginationHost() {
+  const editorDom = editor.value?.view.dom as HTMLElement | undefined;
+  return editorDom?.isConnected ? editorDom : editorShellHost.value;
+}
+function reconnectDocumentPaginationObserver() {
+  documentResizeObserver?.disconnect();
+  documentResizeObserver = undefined;
+  const host = documentPaginationHost();
+  if (host && typeof ResizeObserver !== 'undefined') {
+    documentResizeObserver = new ResizeObserver(scheduleDocumentPagination);
+    documentResizeObserver.observe(host);
+  }
+}
 function updateDocumentPagination() {
   documentPaginationFrame = 0;
-  const host = editorShellHost.value;
+  const host = documentPaginationHost();
   if (!host || activeView.value !== 'editor') return;
   if (!documentPaperLayout.value.isContentAreaValid) {
     documentPageCount.value = 1;
@@ -879,6 +910,24 @@ function startNewTemplate() {
   templateDirty.value = true;
   templateDrawerVisible.value = true;
 }
+async function beforeCloseTemplateDrawer(done: () => void) {
+  if (isSaving.value) return;
+  if (!templateDirty.value) {
+    done();
+    return;
+  }
+  try {
+    await ElMessageBox.confirm(UNSAVED_TEMPLATE_MESSAGE, '未保存模板', {
+      type: 'warning',
+      confirmButtonText: '放弃修改',
+      cancelButtonText: '继续编辑'
+    });
+    templateDirty.value = false;
+    done();
+  } catch {
+    // Keep the drawer open so the current template can still be saved.
+  }
+}
 function updateTemplateDepartment(departmentId: number) {
   templateDraft.departmentId = Number(departmentId || 0);
   templateDraft.departmentName = departments.value.find(item => item.departmentId === templateDraft.departmentId)?.departmentName || '';
@@ -1014,6 +1063,27 @@ function mountEditor(content: string) {
 function insertToken(token: string) { editor.value?.chain().focus().insertContent('{{' + token + '}}').run(); documentDraft.contentHtml = editor.value?.getHTML() || documentDraft.contentHtml; isDirty.value = true; }
 function markDocumentDirty() {
   if (activeView.value === 'editor' && documentDraft.templateId) isDirty.value = true;
+}
+function nextProtectedImportInstanceId(kind: DocumentProtectedSourceKind) {
+  protectedImportInstanceSequence += 1;
+  return `${kind}-${Date.now().toString(36)}-${protectedImportInstanceSequence.toString(36)}`;
+}
+function documentPositionIsEditable(instance: Editor, position: number) {
+  const resolved = instance.state.doc.resolve(Math.max(0, Math.min(position, instance.state.doc.content.size)));
+  for (let depth = resolved.depth; depth >= 0; depth -= 1) {
+    const node = resolved.node(depth);
+    if (node.type.name === 'documentProtectedBlock' || node.type.name === 'documentProtectedNote') return false;
+    if (String(node.attrs.documentEditable || '') === 'true') return true;
+  }
+  let hasComposedTemplate = false;
+  instance.state.doc.descendants(node => {
+    if (String(node.attrs.composedTemplate || '') === 'true' || String(node.attrs.templateRoot || '') === 'true') {
+      hasComposedTemplate = true;
+      return false;
+    }
+    return true;
+  });
+  return !hasComposedTemplate;
 }
 function closeContextMenu() {
   contextMenu.visible = false;
@@ -1167,53 +1237,114 @@ function insertDocumentTableFromContextMenu() {
   closeContextMenu();
   insertDocumentTableAtPosition({rows: 3, cols: 3, withHeaderRow: true}, position);
 }
-function openPeriodontalChart(target: EditorInsertTarget = 'document') {
+function openPeriodontalChart(target: EditorInsertTarget = 'document', mode: PeriodontalChartMode = 'periodontal') {
   closeContextMenu();
   periodontalInsertTarget.value = target;
+  periodontalChartMode.value = mode;
   periodontalDrawerVisible.value = true;
 }
 function openPeriodontalChartAtSelection() {
   const instance = editor.value;
   if (!instance) return;
   contextMenu.insertPos = instance.state.selection.from;
-  openPeriodontalChart('document');
+  openPeriodontalChart('document', 'periodontal');
+}
+function openPermanentDentitionChartAtSelection() {
+  const instance = editor.value;
+  if (!instance) return;
+  contextMenu.insertPos = instance.state.selection.from;
+  openPeriodontalChart('document', 'permanent-dentition');
 }
 function openTemplatePeriodontalChart() {
   if (!templateEditor.value) return;
-  openPeriodontalChart('template');
+  openPeriodontalChart('template', 'periodontal');
 }
-function insertPeriodontalChart(html: string) {
-  const target = periodontalInsertTarget.value;
+function openTemplatePermanentDentitionChart() {
+  if (!templateEditor.value) return;
+  openPeriodontalChart('template', 'permanent-dentition');
+}
+function insertStructuredDocumentBlock(options: {
+  documentMessage: string;
+  html: string;
+  kind: DocumentProtectedSourceKind;
+  label: string;
+  target: EditorInsertTarget;
+  templateMessage: string;
+}) {
+  const target = options.target;
   const instance = target === 'template' ? templateEditor.value : editor.value;
   if (!instance) return;
   const content = target === 'template'
-    ? html
-    : createProtectedImportHtml(html, {kind: 'periodontal', label: '牙周图'});
+    ? options.html
+    : createProtectedImportHtml(options.html, {kind: options.kind, label: options.label});
   const chain = instance.chain().focus();
   if (target === 'document') {
     const maxPosition = instance.state.doc.content.size;
-    chain.setTextSelection(Math.max(1, Math.min(contextMenu.insertPos, maxPosition)));
+    const position = Math.max(1, Math.min(contextMenu.insertPos, maxPosition));
+    if (!documentPositionIsEditable(instance, position)) {
+      ElMessage.error('当前插入位置已不在可填写正文中，请重新选择。');
+      return;
+    }
+    chain.setTextSelection(position);
   }
   const inserted = chain.insertContent(content).run();
   if (!inserted) {
     ElMessage.error(target === 'template' ? '当前模板插入位置不可用。' : '当前插入位置不可用，请在正文中重新右键选择。');
     return;
   }
-  if (target === 'template') finishTemplateInsertion('牙周图已插入模板');
-  else finishEditorInsertion('牙周图已作为只读内容插入，可在下方填写备注');
+  if (target === 'template') finishTemplateInsertion(options.templateMessage);
+  else finishEditorInsertion(options.documentMessage);
+}
+function insertPeriodontalChart(html: string) {
+  const isPermanentDentition = periodontalChartMode.value === 'permanent-dentition';
+  const label = isPermanentDentition ? '恒牙牙位图' : '牙周图';
+  insertStructuredDocumentBlock({
+    documentMessage: `${label}已作为只读内容插入，可在下方填写备注`,
+    html,
+    kind: isPermanentDentition ? 'permanent-dentition' : 'periodontal',
+    label,
+    target: periodontalInsertTarget.value,
+    templateMessage: `${label}已插入模板`
+  });
+}
+function openMenstrualHistory(target: EditorInsertTarget = 'document') {
+  closeContextMenu();
+  menstrualHistoryInsertTarget.value = target;
+  menstrualHistoryDialogVisible.value = true;
+}
+function openMenstrualHistoryAtSelection() {
+  const instance = editor.value;
+  if (!instance) return;
+  contextMenu.insertPos = instance.state.selection.from;
+  openMenstrualHistory('document');
+}
+function openTemplateMenstrualHistory() {
+  if (!templateEditor.value) return;
+  openMenstrualHistory('template');
+}
+function insertMenstrualHistory(payload: MenstrualHistoryInsertPayload) {
+  insertStructuredDocumentBlock({
+    documentMessage: '月经史已作为只读内容插入，可在下方填写备注',
+    html: renderMenstrualHistoryHtml(payload),
+    kind: 'menstrual-history',
+    label: '月经史',
+    target: menstrualHistoryInsertTarget.value,
+    templateMessage: '月经史已插入模板'
+  });
 }
 function openDocumentContextMenu(event: MouseEvent) {
   const instance = editor.value;
   const target = event.target;
   if (!instance || !(target instanceof Element) || !target.closest('.ProseMirror')) return;
+  if (target.closest('[data-document-protected], [data-document-protected-note]')) return;
   const position = instance.view.posAtCoords({left: event.clientX, top: event.clientY});
-  if (!position) return;
+  if (!position || !documentPositionIsEditable(instance, position.pos)) return;
   event.preventDefault();
   event.stopPropagation();
   instance.chain().focus().setTextSelection(position.pos).run();
   contextMenu.insertPos = position.pos;
   contextMenu.x = Math.max(8, Math.min(event.clientX, window.innerWidth - 210));
-  contextMenu.y = Math.max(8, Math.min(event.clientY, window.innerHeight - 224));
+  contextMenu.y = Math.max(8, Math.min(event.clientY, window.innerHeight - 304));
   contextMenu.visible = true;
   void nextTick(() => contextMenuElement.value?.querySelector<HTMLButtonElement>('button')?.focus());
 }
@@ -1221,12 +1352,15 @@ function openDocumentKeyboardContextMenu(event: KeyboardEvent) {
   if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
   const instance = editor.value;
   if (!instance) return;
-  event.preventDefault();
+  const selectedNode = instance.state.selection instanceof NodeSelection ? instance.state.selection.node : undefined;
+  if (selectedNode?.type.name === 'documentProtectedBlock' || selectedNode?.type.name === 'documentProtectedNote') return;
   const position = instance.state.selection.from;
+  if (!documentPositionIsEditable(instance, position)) return;
+  event.preventDefault();
   const coordinates = instance.view.coordsAtPos(position);
   contextMenu.insertPos = position;
   contextMenu.x = Math.max(8, Math.min(coordinates.left, window.innerWidth - 210));
-  contextMenu.y = Math.max(8, Math.min(coordinates.bottom, window.innerHeight - 224));
+  contextMenu.y = Math.max(8, Math.min(coordinates.bottom, window.innerHeight - 304));
   contextMenu.visible = true;
   void nextTick(() => contextMenuElement.value?.querySelector<HTMLButtonElement>('button')?.focus());
 }
@@ -2009,8 +2143,13 @@ function insertSelectedPatientData() {
   }
   const maxPosition = instance.state.doc.content.size;
   const position = Math.max(1, Math.min(contextMenu.insertPos, maxPosition));
+  if (!documentPositionIsEditable(instance, position)) {
+    invalidatePatientImport();
+    ElMessage.error('当前插入位置已不在可填写正文中，请重新右键选择。');
+    return;
+  }
   const protectedHtml = items.map(item => createProtectedImportHtml(item.html, {
-    id: item.id,
+    id: nextProtectedImportInstanceId(importKind.value),
     kind: importKind.value,
     label: item.title,
     sourceId: item.id
@@ -2499,14 +2638,11 @@ async function printPdf(job: RenderJob) {
   }
   catch (error) { popup.close(); serviceError.value = errorText(error, 'PDF 文件读取失败'); }
 }
-watch(editorShellHost, host => {
-  documentResizeObserver?.disconnect();
-  documentResizeObserver = undefined;
-  if (host && typeof ResizeObserver !== 'undefined') {
-    documentResizeObserver = new ResizeObserver(scheduleDocumentPagination);
-    documentResizeObserver.observe(host);
-  }
-  scheduleDocumentPagination();
+watch(editorShellHost, () => {
+  void nextTick(() => {
+    reconnectDocumentPaginationObserver();
+    scheduleDocumentPagination();
+  });
 });
 watch(templateVisualHost, host => {
   templateResizeObserver?.disconnect();
@@ -2714,6 +2850,8 @@ onBeforeUnmount(() => {
             @render="renderCurrentDocument"
             @insert-table="insertDocumentTable"
             @insert-periodontal="openPeriodontalChartAtSelection"
+            @insert-permanent-dentition="openPermanentDentitionChartAtSelection"
+            @open-menstrual-history="openMenstrualHistoryAtSelection"
             @insert-date="insertDocumentDate"
             @insert-qrcode="insertDocumentQrCode"
             @insert-barcode="insertDocumentBarcode"
@@ -2787,6 +2925,7 @@ onBeforeUnmount(() => {
       size="min(1480px, 98vw)"
       append-to-body
       destroy-on-close
+      :before-close="beforeCloseTemplateDrawer"
     >
       <section class="template-detail template-drawer-content">
         <div class="detail-toolbar">
@@ -2801,6 +2940,12 @@ onBeforeUnmount(() => {
         <div class="template-form-grid template-maintenance-form">
           <label>模板编码<ElInput v-model="templateDraft.code" placeholder="例如 emergency-first-course" /></label>
           <label>模板名称<ElInput v-model="templateDraft.name" placeholder="例如 急诊首次病程记录" /></label>
+          <label>纸张<ElSelect v-model="templateDraft.paperSize"><ElOption label="A4" value="A4" /><ElOption label="A3" value="A3" /><ElOption label="标签纸" value="LABEL" /></ElSelect></label>
+          <label>方向<ElSelect v-model="templateDraft.orientation"><ElOption label="纵向" value="PORTRAIT" /><ElOption label="横向" value="LANDSCAPE" /></ElSelect></label>
+          <label>上边距（mm）<ElInputNumber v-model="templateDraft.margins.top" :min="0" :max="100" controls-position="right" /></label>
+          <label>右边距（mm）<ElInputNumber v-model="templateDraft.margins.right" :min="0" :max="100" controls-position="right" /></label>
+          <label>下边距（mm）<ElInputNumber v-model="templateDraft.margins.bottom" :min="0" :max="100" controls-position="right" /></label>
+          <label>左边距（mm）<ElInputNumber v-model="templateDraft.margins.left" :min="0" :max="100" controls-position="right" /></label>
           <label>文书类型
             <ElSelect v-model="templateDraft.templateType" filterable allow-create default-first-option placeholder="选择或输入文书类型">
               <ElOption v-for="type in templateTypeOptions" :key="type" :label="type" :value="type" />
@@ -2812,14 +2957,8 @@ onBeforeUnmount(() => {
               <ElOption v-for="department in departments" :key="department.departmentId" :label="department.departmentName" :value="department.departmentId" />
             </ElSelect>
           </label>
-          <label>纸张<ElSelect v-model="templateDraft.paperSize"><ElOption label="A4" value="A4" /><ElOption label="A3" value="A3" /><ElOption label="标签纸" value="LABEL" /></ElSelect></label>
-          <label>方向<ElSelect v-model="templateDraft.orientation"><ElOption label="纵向" value="PORTRAIT" /><ElOption label="横向" value="LANDSCAPE" /></ElSelect></label>
           <label>排序<ElInputNumber v-model="templateDraft.sortOrder" :min="0" :max="9999" controls-position="right" /></label>
           <label class="template-enabled-field">模板状态<ElSwitch v-model="templateDraft.enabled" inline-prompt active-text="启用" inactive-text="停用" /></label>
-          <label>上边距（mm）<ElInputNumber v-model="templateDraft.margins.top" :min="0" :max="100" controls-position="right" /></label>
-          <label>右边距（mm）<ElInputNumber v-model="templateDraft.margins.right" :min="0" :max="100" controls-position="right" /></label>
-          <label>下边距（mm）<ElInputNumber v-model="templateDraft.margins.bottom" :min="0" :max="100" controls-position="right" /></label>
-          <label>左边距（mm）<ElInputNumber v-model="templateDraft.margins.left" :min="0" :max="100" controls-position="right" /></label>
           <label class="template-description-field">模板说明<ElInput v-model="templateDraft.description" type="textarea" :rows="2" placeholder="说明模板用途和适用范围" /></label>
         </div>
 
@@ -2848,10 +2987,13 @@ onBeforeUnmount(() => {
             :can-render="Boolean(templateDraft.bodyHtml.trim())"
             save-label="保存模板"
             render-label="试打模板"
+            :show-actions="false"
             @save="saveCurrentTemplate"
             @render="printCurrentTemplate"
             @insert-table="insertTemplateTable"
             @insert-periodontal="openTemplatePeriodontalChart"
+            @insert-permanent-dentition="openTemplatePermanentDentitionChart"
+            @open-menstrual-history="openTemplateMenstrualHistory"
             @insert-date="insertTemplateDate"
             @insert-qrcode="insertTemplateQrCode"
             @insert-barcode="insertTemplateBarcode"
@@ -2924,7 +3066,14 @@ onBeforeUnmount(() => {
       <ElEmpty v-else description="文书模板不可用，无法生成只读页面" />
     </EmisDrawer>
 
-    <PeriodontalChartDrawer v-model="periodontalDrawerVisible" :patient-name="String(documentDraft.patientName || '')" @insert="insertPeriodontalChart" />
+    <PeriodontalChartDrawer
+      v-model="periodontalDrawerVisible"
+      :mode="periodontalChartMode"
+      :patient-name="String(documentDraft.patientName || '')"
+      @insert="insertPeriodontalChart"
+    />
+
+    <MenstrualHistoryDialog v-model="menstrualHistoryDialogVisible" @insert="insertMenstrualHistory" />
 
     <DocumentKnowledgeImportDialog
       v-model="knowledgeDialogVisible"
@@ -2996,7 +3145,9 @@ onBeforeUnmount(() => {
         <button type="button" role="menuitem" @click="openPatientImport('exam')"><Search /><span>导入检查检验</span></button>
         <button type="button" role="menuitem" @click="openPatientImport('imaging')"><View /><span>导入影像检查</span></button>
         <button type="button" role="menuitem" @click="insertDocumentTableFromContextMenu"><Grid /><span>插入 3×3 表格</span></button>
-        <button type="button" role="menuitem" @click="openPeriodontalChart('document')"><Files /><span>添加牙周图</span></button>
+        <button type="button" role="menuitem" @click="openPeriodontalChart('document', 'periodontal')"><Files /><span>添加牙周图</span></button>
+        <button type="button" role="menuitem" @click="openPeriodontalChart('document', 'permanent-dentition')"><Files /><span>添加恒牙牙位图</span></button>
+        <button type="button" role="menuitem" @click="openMenstrualHistory('document')"><Calendar /><span>添加月经史</span></button>
       </div>
     </Teleport>
   </section>
@@ -3008,7 +3159,7 @@ onBeforeUnmount(() => {
 .document-platform-main { min-width: 0; min-height: 100%; overflow: auto; }.document-platform-toolbar { display: flex; min-height: 68px; align-items: center; justify-content: space-between; gap: 16px; padding: 0 24px; border-bottom: 1px solid #dfe5ea; background: #fff; }.toolbar-context { display: flex; align-items: baseline; gap: 11px; }.toolbar-kicker { color: #7d909d; font-size: 10px; letter-spacing: .1em; }.toolbar-context strong { font-size: 18px; font-weight: 650; }.toolbar-actions { display: flex; gap: 8px; }.document-platform-alert { margin: 14px 24px 0; }.document-platform-skeleton { margin: 22px 24px; }.platform-view { padding: 22px 24px 28px; }.summary-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid #dfe5ea; background: #fff; }.summary-strip > div { min-height: 108px; padding: 17px 18px; border-right: 1px solid #e5eaee; }.summary-strip > div:last-child { border-right: 0; }.summary-strip span, .summary-strip small { display: block; color: #71818d; font-size: 12px; }.summary-strip strong { display: block; margin: 10px 0 4px; color: #1b6f98; font-size: 25px; font-weight: 650; }.workspace-grid, .rendering-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, .65fr); gap: 14px; margin-top: 18px; }.platform-panel, .editor-document-list, .editor-canvas-panel, .editor-inspector, .rendering-jobs, .pdf-preview-panel { min-width: 0; border: 1px solid #dfe5ea; background: #fff; }.panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 18px 12px; border-bottom: 1px solid #e5eaee; }.panel-heading h2 { margin: 0; font-size: 15px; }.panel-heading span, .panel-heading > div > span { display: block; margin-top: 4px; color: #778894; font-size: 12px; }.document-list, .template-list { padding: 7px 10px; }.document-row, .template-row, .catalog-item { display: flex; width: 100%; align-items: center; gap: 10px; min-height: 58px; padding: 8px; border: 0; border-bottom: 1px solid #eef1f3; color: inherit; background: #fff; cursor: pointer; text-align: left; font: inherit; }.document-row:hover, .template-row:hover, .catalog-item:hover { background: #f7fafb; }.document-row-icon { display: grid; width: 28px; height: 28px; place-items: center; color: #1779ad; background: #edf5f8; border-radius: 4px; }.document-row-copy, .template-row > span:first-child, .catalog-item > span:first-child { min-width: 0; flex: 1; }.document-row-copy strong, .document-row-copy small, .template-row strong, .template-row small, .catalog-item strong, .catalog-item small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.document-row-copy strong, .template-row strong, .catalog-item strong { font-size: 13px; }.document-row-copy small, .template-row small, .catalog-item small { margin-top: 4px; color: #7b8b96; font-size: 11px; }.status-badge { flex: 0 0 auto; padding: 3px 6px; border: 1px solid #d7e0e5; color: #71818d; font-size: 11px; }.status-badge.is-published, .status-badge.is-ready, .status-badge.is-succeeded { border-color: #b7dbc6; color: #327d5a; background: #f1faf4; }.status-badge.is-draft, .status-badge.is-rendering, .status-badge.is-running { border-color: #ead1a9; color: #966b25; background: #fff9ec; }.status-badge.is-archived, .status-badge.is-failed { border-color: #e4c1c1; color: #a65d5d; background: #fff7f7; }
 .editor-view { display: grid; min-height: calc(100vh - 68px); grid-template-columns: 218px minmax(420px, 1fr) 260px; gap: 14px; }.section-toolbar, .editor-toolbar, .detail-toolbar, .rendering-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }.section-toolbar { min-height: 48px; padding: 0 12px; border-bottom: 1px solid #e5eaee; }.editor-document-list > .el-input { width: calc(100% - 20px); margin: 10px; }.editor-list-scroll { max-height: calc(100vh - 210px); overflow: auto; }.editor-document-row { display: block; width: 100%; padding: 11px 12px; border: 0; border-bottom: 1px solid #eef1f3; background: #fff; color: #364654; cursor: pointer; text-align: left; }.editor-document-row:hover { background: #f7fafb; }.editor-document-row.active { background: #eaf4f7; box-shadow: inset 3px 0 #1779ad; }.editor-document-row strong, .editor-document-row span, .editor-document-row small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.editor-document-row span, .editor-document-row small { margin-top: 4px; color: #7a8994; font-size: 11px; }.editor-toolbar { min-height: 48px; padding: 0 12px; border-bottom: 1px solid #e5eaee; }.editor-toolbar-group { display: flex; align-items: center; gap: 2px; }.editor-toolbar .pressed { color: #126a91; background: #eaf4f7; }.dirty-indicator { margin-right: 8px; color: #a36e25; font-size: 11px; }.editor-host { min-height: 600px; padding: 34px 44px 80px; background: #fff; }.editor-host :deep(.ProseMirror) { min-height: 520px; outline: none; color: #273845; font-family: Georgia, 'Times New Roman', serif; font-size: 15px; line-height: 1.75; }.editor-host :deep(.ProseMirror h1) { margin: 0 0 20px; font-size: 24px; }.editor-host :deep(.ProseMirror h2) { margin: 22px 0 10px; font-size: 19px; }.editor-host :deep(.ProseMirror ul), .editor-host :deep(.ProseMirror ol) { padding-left: 24px; }.editor-inspector { overflow: auto; }.inspector-section { padding: 16px; border-bottom: 1px solid #e5eaee; }.inspector-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 13px; }.inspector-heading span { color: #87949d; font-size: 11px; }.inspector-section label { display: grid; gap: 6px; margin-bottom: 12px; color: #556673; font-size: 12px; }.token-grid { display: flex; flex-wrap: wrap; gap: 6px; }.token-grid button { padding: 5px 7px; border: 1px solid #d8e2e7; color: #246b89; background: #f5fafb; cursor: pointer; font: inherit; font-size: 11px; }.inspector-note { display: flex; gap: 8px; color: #80909b; font-size: 11px; line-height: 1.55; }.inspector-note svg { width: 14px; flex: 0 0 auto; }
 .rendering-toolbar { align-items: center; }.template-center-grid { display: grid; min-height: 650px; grid-template-columns: 280px minmax(0, 1fr); border: 1px solid #dfe5ea; background: #fff; }.template-catalog { border-right: 1px solid #dfe5ea; }.catalog-heading { display: flex; justify-content: space-between; padding: 16px; border-bottom: 1px solid #e5eaee; }.catalog-heading span { color: #82919b; font-size: 11px; }.catalog-item { justify-content: space-between; }.catalog-item.active { color: #126a91; background: #eaf4f7; box-shadow: inset 3px 0 #1779ad; }.template-detail { min-width: 0; padding-bottom: 20px; }.detail-toolbar { padding: 15px 18px; border-bottom: 1px solid #e5eaee; }.detail-toolbar > div:last-child { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }.detail-toolbar > div:last-child .el-button + .el-button { margin-left: 0; }.detail-toolbar strong, .detail-toolbar span { display: block; }.detail-toolbar span { margin-top: 4px; color: #83919c; font-size: 11px; }.template-form-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 18px; }.template-form-grid label, .template-code-grid label { display: grid; gap: 6px; color: #566774; font-size: 12px; }.template-code-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 18px 18px; }.template-code-grid textarea { min-height: 260px; padding: 10px; border: 1px solid #d8e2e7; color: #334552; background: #fbfcfd; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.55; resize: vertical; }.rendering-toolbar { padding-bottom: 16px; border-bottom: 1px solid #dfe5ea; }.rendering-toolbar strong, .rendering-toolbar span { display: block; }.rendering-toolbar span { margin-top: 4px; color: #7c8c96; font-size: 12px; }.render-job-row { display: flex; align-items: center; gap: 10px; min-height: 68px; padding: 10px 14px; border-bottom: 1px solid #eef1f3; background: #fff; color: #334552; cursor: pointer; }.render-job-row:hover, .render-job-row.active { background: #f5fafb; }.render-job-row > span:nth-child(2) { min-width: 0; flex: 1; }.render-job-row strong, .render-job-row small { display: block; }.render-job-row small { margin-top: 4px; color: #82919b; font-size: 11px; }.job-icon { display: grid; width: 26px; height: 26px; place-items: center; color: #327d5a; background: #f1faf4; border-radius: 4px; }.job-icon svg { width: 14px; }.pdf-preview-panel iframe { display: block; width: calc(100% - 28px); height: 650px; margin: 14px; border: 1px solid #dfe5ea; background: #eef2f4; }.pdf-preview-panel > .el-empty { min-height: 440px; }
-.editor-document-row.unsaved small { color: #966b25; }.editor-template-shell { min-height: 520px; color: #273845; font-family: Georgia, 'Times New Roman', serif; font-size: 15px; line-height: 1.75; }.editor-template-shell :deep(h1) { margin: 0 0 20px; font-size: 24px; text-align: center; }.editor-template-shell :deep(h2) { margin: 22px 0 10px; font-size: 19px; }.editor-template-shell :deep(.tableWrapper) { max-width: 100%; margin: 8px 0; overflow-x: auto; }.editor-template-shell :deep(table) { width: 100%; border-collapse: collapse; table-layout: fixed; }.editor-template-shell :deep(th), .editor-template-shell :deep(td) { position: relative; min-width: 36px; padding: 6px; border: 1px solid #9eabb3; vertical-align: top; overflow-wrap: anywhere; }.editor-template-shell :deep(th) { background: #f3f6f8; font-weight: 650; }.editor-template-shell :deep(.selectedCell::after) { position: absolute; z-index: 2; inset: 0; background: rgb(23 121 173 / 12%); content: ''; pointer-events: none; }.editor-template-shell :deep(.column-resize-handle) { position: absolute; z-index: 3; top: 0; right: -2px; bottom: -2px; width: 4px; background: #1779ad; pointer-events: none; }.editor-template-shell :deep(.resize-cursor) { cursor: col-resize; }.editor-template-shell :deep([data-document-editor-slot]) { min-height: 160px; }.editor-host :deep(.is-editor-empty:first-child::before) { height: 0; float: left; color: #a3adb5; content: attr(data-placeholder); pointer-events: none; }
+.editor-document-row.unsaved small { color: #966b25; }.editor-template-shell { min-height: 520px; color: #273845; font-family: Georgia, 'Times New Roman', serif; font-size: 15px; line-height: 1.75; }.editor-template-shell :deep(h1) { margin: 0 0 20px; font-size: 24px; text-align: center; }.editor-template-shell :deep(h2) { margin: 22px 0 10px; font-size: 19px; }.editor-template-shell :deep(.tableWrapper) { max-width: 100%; margin: 8px 0; overflow: visible; break-inside: auto; }.editor-template-shell :deep(table) { width: 100%; border-collapse: collapse; table-layout: fixed; }.editor-template-shell :deep(th), .editor-template-shell :deep(td) { position: relative; min-width: 36px; padding: 6px; border: 1px solid #9eabb3; vertical-align: top; overflow-wrap: anywhere; }.editor-template-shell :deep(th) { background: #f3f6f8; font-weight: 650; }.editor-template-shell :deep(.selectedCell::after) { position: absolute; z-index: 2; inset: 0; background: rgb(23 121 173 / 12%); content: ''; pointer-events: none; }.editor-template-shell :deep(.column-resize-handle) { position: absolute; z-index: 3; top: 0; right: -2px; bottom: -2px; width: 4px; background: #1779ad; pointer-events: none; }.editor-template-shell :deep(.resize-cursor) { cursor: col-resize; }.editor-template-shell :deep([data-document-editor-slot]) { min-height: 160px; }.editor-host :deep(.is-editor-empty:first-child::before) { height: 0; float: left; color: #a3adb5; content: attr(data-placeholder); pointer-events: none; }
 .template-designer-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 18px 12px; }.designer-mode-switch { display: inline-flex; border: 1px solid #ccd8df; border-radius: 4px; overflow: hidden; }.designer-mode-switch button { min-height: 32px; padding: 0 12px; border: 0; border-right: 1px solid #ccd8df; color: #5c6c77; background: #fff; cursor: pointer; font: inherit; font-size: 12px; }.designer-mode-switch button:last-child { border-right: 0; }.designer-mode-switch button.active { color: #fff; background: #1779ad; }.template-visual-designer { margin: 0 18px 18px; border: 1px solid #d8e2e7; }.template-designer-toolbar { display: flex; min-height: 48px; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 9px; border-bottom: 1px solid #d8e2e7; background: #f8fafb; }.template-designer-toolbar > div { display: flex; flex-wrap: wrap; gap: 4px; }.template-designer-toolbar button { min-width: 32px; min-height: 30px; padding: 0 8px; border: 1px solid #d6e0e5; border-radius: 3px; color: #40515d; background: #fff; cursor: pointer; font: inherit; font-size: 11px; }.template-designer-toolbar button:hover { border-color: #8cb8cb; color: #126a91; background: #f1f8fa; }.template-token-tools { justify-content: flex-end; }.template-token-tools button { color: #246b89; background: #f5fafb; }.template-paper-stage { min-height: 680px; padding: 24px; overflow: auto; background: #edf1f3; }.template-code-grid { padding-top: 0; }
 .document-platform-toolbar { min-height: 58px; padding: 6px 16px; }.toolbar-actions { min-width: 0; align-items: center; flex-wrap: wrap; justify-content: flex-end; }.toolbar-actions .el-button + .el-button { margin-left: 0; }.toolbar-template-filters { display: flex; min-width: 320px; align-items: center; gap: 8px; }.toolbar-template-filters .el-input { width: 220px; }.toolbar-template-filters .el-select { width: 126px; }.template-view { padding: 12px 16px 18px; }.template-center-grid { min-height: 580px; grid-template-columns: 244px minmax(0, 1fr); }.catalog-heading { padding: 12px; }.catalog-item { min-height: 52px; padding: 7px 10px; }.template-detail { padding-bottom: 12px; }.detail-toolbar { padding: 10px 12px; }.template-form-grid { gap: 9px 10px; padding: 12px; }.template-designer-heading { padding: 0 12px 9px; }.template-visual-designer { margin: 0 12px 12px; }.template-designer-toolbar { min-height: 42px; padding: 5px 7px; }.template-paper-stage { min-height: 560px; padding: 16px; }.template-code-grid { gap: 10px; padding: 0 12px 12px; }.editor-host :deep(.ProseMirror h3) { margin: 18px 0 8px; font-size: 16px; }
 .template-paper-stage { padding: 16px 16px 36px; }
@@ -3048,10 +3199,13 @@ onBeforeUnmount(() => {
 .document-paper-header { top: var(--document-margin-top); height: var(--document-header-height); }
 .document-paper-footer { bottom: var(--document-margin-bottom); height: var(--document-footer-height); }
 .document-paper-label { position: absolute; right: 0; bottom: -22px; color: #60727e; font: 11px system-ui, sans-serif; white-space: nowrap; }
-.editor-template-shell { position: absolute; z-index: 1; top: var(--document-body-top); left: var(--document-margin-left); width: var(--document-content-width); min-width: 0; height: var(--document-content-height); min-height: 0; margin: 0; padding: 0; column-width: var(--document-content-width); column-gap: var(--document-flow-gap); column-fill: auto; overflow: visible; outline: none; background: transparent; overflow-wrap: anywhere; }
-.document-page-deck.is-label .editor-template-shell { column-width: auto; column-gap: normal; overflow: hidden; }
-.editor-template-shell :deep([data-document-editor-slot]) { min-height: 80px; }
-.editor-template-shell :deep(.ProseMirror) { min-height: 80px; outline: none; }
+.editor-template-shell { position: absolute; z-index: 1; top: var(--document-body-top); left: var(--document-margin-left); width: var(--document-content-width); min-width: 0; height: var(--document-content-height); min-height: 0; margin: 0; padding: 0; overflow: visible; outline: none; background: transparent; overflow-wrap: anywhere; }
+.document-page-deck.is-label .editor-template-shell { overflow: hidden; }
+.editor-template-shell :deep([data-document-editor-slot]), .editor-template-shell :deep([data-document-editor-slot] > div) { width: 100%; height: 100%; min-height: 0; }
+.editor-template-shell :deep(.ProseMirror) { width: 100%; height: 100%; min-height: 100%; column-width: var(--document-content-width); column-gap: var(--document-flow-gap); column-fill: auto; overflow: visible; outline: none; }
+.document-page-deck.is-label .editor-template-shell :deep(.ProseMirror) { column-width: auto; column-gap: normal; overflow: auto; }
+.document-page-deck.is-label .editor-template-shell :deep(.tableWrapper) { overflow-x: auto; }
+.document-page-deck:not(.is-label) .editor-template-shell :deep(.ProseMirror :where(article, aside, blockquote, div, dl, fieldset, form, main, nav, ol, section, ul):not(figure *)) { height: auto !important; max-height: none !important; overflow: visible !important; }
 .editor-template-shell :deep(.ProseMirror h1), .editor-template-shell :deep(h1) { margin: 0 0 20px; font-size: 24px; break-after: avoid-column; }
 .editor-template-shell :deep(.ProseMirror h2), .editor-template-shell :deep(h2) { margin: 20px 0 10px; font-size: 20px; break-after: avoid-column; }
 .editor-template-shell :deep(.ProseMirror h3), .editor-template-shell :deep(h3) { margin: 16px 0 8px; font-size: 17px; break-after: avoid-column; }
@@ -3100,10 +3254,18 @@ onBeforeUnmount(() => {
 .template-visual-host { column-width: auto; column-gap: normal; column-fill: balance; }
 .template-visual-host :deep(.ProseMirror) { width: 100%; height: 100%; min-height: 100%; column-width: var(--template-content-width); column-gap: var(--template-flow-gap); column-fill: auto; overflow: visible; outline: none; background: transparent; overflow-wrap: anywhere; }
 .template-page-deck.is-label .template-visual-host :deep(.ProseMirror) { column-width: auto; column-gap: normal; overflow: auto; }
+.template-page-deck:not(.is-label) .template-visual-host :deep(.tableWrapper) { max-width: 100%; overflow: visible; break-inside: auto; }
+.template-page-deck:not(.is-label) .template-visual-host :deep(.ProseMirror :where(article, aside, blockquote, div, dl, fieldset, form, main, nav, ol, section, ul):not(figure *)) { height: auto !important; max-height: none !important; overflow: visible !important; }
 .template-visual-host :deep(.ProseMirror-focused) { outline: none; }
-.editor-template-shell :deep(.document-protected-block) { position: relative; margin: 10px 0 4px; padding: 10px 12px; border: 1px solid #dce5e9; border-left: 3px solid #6f8fa0; background: #f8fafb; break-inside: avoid; }
+.editor-template-shell :deep(.document-protected-block) { position: relative; margin: 10px 0 4px; padding: 10px 12px; border: 1px solid #dce5e9; border-left: 3px solid #6f8fa0; background: #f8fafb; break-inside: auto; }
+.document-page-deck:not(.is-label) .editor-template-shell :deep(figure[data-periodontal-chart]), .template-page-deck:not(.is-label) .template-visual-host :deep(figure[data-periodontal-chart]) { break-inside: auto !important; }
 .editor-template-shell :deep(.document-protected-block.is-template) { border-left-color: #1779ad; background: #f5fafb; }
 .editor-template-shell :deep(.document-protected-block.ProseMirror-selectednode) { outline: 2px solid rgb(23 121 173 / 24%); }
+.editor-template-shell :deep(.document-inline-entry) { display: grid; grid-template-columns: max-content minmax(8em, 1fr); align-items: stretch; column-gap: 12px; min-width: 0; margin: 10px 0 4px; padding: 10px 12px; border: 1px solid #dce5e9; border-left: 3px solid #1779ad; background: #f5fafb; break-inside: avoid; }
+.editor-template-shell :deep(.document-inline-entry > .document-protected-block) { min-width: 0; margin: 0; padding: 0; border: 0; background: transparent; }
+.editor-template-shell :deep(.document-inline-entry > .document-protected-block > :first-child) { margin-top: 0; margin-bottom: 0; }
+.editor-template-shell :deep(.document-inline-entry-content) { min-width: 8em; min-height: 1.75em; margin: 0; padding: 2px 4px; border-bottom: 1px solid transparent; outline: 0; cursor: text; }
+.editor-template-shell :deep(.document-inline-entry:focus-within .document-inline-entry-content) { border-bottom-color: rgb(23 121 173 / 42%); }
 .editor-template-shell :deep(.document-protected-note) { min-height: 34px; margin: 0 0 12px; padding: 6px 8px; border: 1px solid #e3e8eb; border-top: 0; background: #fff; }
 .editor-template-shell :deep(.document-protected-note-label) { margin-right: 4px; color: #536570; font-weight: 650; user-select: none; }
 .editor-template-shell :deep(.document-protected-note-content) { min-width: 3em; }

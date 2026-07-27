@@ -122,7 +122,7 @@ function bubbleDrop(event: DragEvent, index: number, layoutId?: string, columnId
       <div v-else-if="field.type === 'divider'" class="canvas-divider"><span>{{ field.label === '分隔线' ? '' : field.label }}</span></div>
       <template v-else>
         <label><i v-if="field.required">*</i>{{ field.label }}<small>{{ field.key }}</small></label>
-        <ElInput v-if="field.type === 'text' || field.type === 'textarea'" :type="field.type === 'textarea' ? 'textarea' : 'text'" :rows="2" :placeholder="field.placeholder" disabled />
+        <ElInput v-if="field.type === 'text' || field.type === 'textarea' || field.type === 'search-input'" :type="field.type === 'textarea' ? 'textarea' : 'text'" :rows="2" :placeholder="field.placeholder" disabled />
         <ElInputNumber v-else-if="field.type === 'number'" controls-position="right" disabled />
         <ElSelect v-else-if="field.type === 'select'" :placeholder="field.placeholder || '请选择'" disabled />
         <ElRadioGroup v-else-if="field.type === 'radio'" disabled>
@@ -137,6 +137,11 @@ function bubbleDrop(event: DragEvent, index: number, layoutId?: string, columnId
           <PictureFilled />
           <span>最多 {{ field.image?.maxCount || 1 }} 张 · 单张 {{ field.image?.maxSizeMb || 5 }}MB</span>
         </div>
+        <div v-else-if="field.type === 'table'" class="canvas-table-placeholder">
+          <span v-for="column in field.table?.columns || []" :key="column.id">{{ column.label }}</span>
+        </div>
+        <div v-else-if="field.type === 'score'" class="canvas-score-placeholder"><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /></div>
+        <div v-else-if="field.type === 'face-score'" class="canvas-face-placeholder"><span>0</span><span>2</span><span>4</span><span>6</span><span>8</span><span>10</span></div>
         <ElDatePicker v-else-if="field.type === 'date' || field.type === 'datetime'" :type="field.type === 'datetime' ? 'datetime' : 'date'" :placeholder="field.placeholder || '请选择'" disabled />
         <ElSwitch v-else-if="field.type === 'switch'" disabled />
         <small v-if="['select', 'radio', 'checkbox', 'switch'].includes(field.type) && field.optionSource.type === 'dictionary'" class="field-source">字典 · {{ field.optionSource.dictionaryCode || '未配置编码' }}</small>
@@ -175,6 +180,13 @@ function bubbleDrop(event: DragEvent, index: number, layoutId?: string, columnId
 .field-source { display: block; width: fit-content; max-width: 100%; margin-top: 6px; overflow: hidden; padding: 2px 5px; border-radius: 3px; color: #315f91; background: #e8f1fb; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .canvas-image-placeholder { display: flex; min-height: 58px; align-items: center; justify-content: center; gap: 7px; border: 1px dashed #b8c5d3; border-radius: 5px; color: #657587; background: #f8fafc; font-size: 10px; }
 .canvas-image-placeholder svg { width: 18px; color: #4f80b5; }
+.canvas-table-placeholder { display: grid; min-height: 64px; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); border: 1px solid #ccd7e2; background: #fff; }
+.canvas-table-placeholder span { padding: 7px 8px; border-right: 1px solid #dbe3ea; color: #526174; background: #f5f8fa; font-size: 9px; font-weight: 650; }
+.canvas-score-placeholder { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); align-items: center; padding: 12px 6px; }
+.canvas-score-placeholder::before { grid-column: 1 / -1; grid-row: 1; height: 5px; border-radius: 3px; background: linear-gradient(90deg, #71ad4d 0 30%, #e1ad3c 30% 60%, #d85f36 60%); content: ''; }
+.canvas-score-placeholder i { z-index: 1; grid-row: 1; width: 5px; height: 5px; justify-self: center; border-radius: 50%; background: #fff; }
+.canvas-face-placeholder { display: flex; flex-wrap: wrap; gap: 7px; }
+.canvas-face-placeholder span { display: grid; width: 28px; height: 28px; place-items: center; border: 1px solid #b7c7d7; border-radius: 50%; color: #526174; background: #fff8e7; font-size: 8px; }
 .field-drag-handle { position: absolute; top: 50%; left: -9px; z-index: 1; display: none; width: 16px; height: 28px; align-items: center; justify-content: center; border: 1px solid #c7d7e9; border-radius: 4px; color: #536273; background: #fff; transform: translateY(-50%); cursor: grab; }
 .field-drag-handle svg { width: 11px; }
 .canvas-field.is-selected > .field-drag-handle { display: flex; }

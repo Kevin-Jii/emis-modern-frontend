@@ -2,8 +2,10 @@ export type DocumentProtectedSourceKind =
   | 'exam'
   | 'imaging'
   | 'knowledge'
+  | 'menstrual-history'
   | 'nrs-face'
   | 'other'
+  | 'permanent-dentition'
   | 'periodontal'
   | 'score'
   | 'template'
@@ -34,6 +36,7 @@ const EDITABLE_SELECTOR = [
   '[data-document-protected-note]'
 ].join(',');
 const LEGACY_IMPORT_SELECTOR = [
+  'figure[data-menstrual-history]',
   'figure[data-periodontal-chart]',
   'section[data-score-kind]',
   'section[data-score-record-id]',
@@ -43,6 +46,9 @@ const LEGACY_IMPORT_SELECTOR = [
 const TABLE_STRUCTURE_TAGS = new Set(['COLGROUP', 'TBODY', 'TFOOT', 'THEAD', 'TR']);
 const CONTENT_HOST_TAGS = new Set(['DD', 'DT', 'LI', 'TD', 'TH']);
 const BLANK_EDITABLE_TAGS = new Set(['BLOCKQUOTE', 'DD', 'DIV', 'DT', 'LI', 'P', 'SECTION', 'TD', 'TH']);
+const EDITABLE_TAIL_HEADING_TAGS = new Set(['H2', 'H3', 'H4', 'H5', 'H6']);
+const INLINE_ENTRY_CLASS = 'document-inline-entry';
+const INLINE_ENTRY_CONTENT_CLASS = 'document-inline-entry-content';
 let generatedProtectedContentId = 0;
 
 function escapeHtmlAttribute(value: unknown) {
@@ -58,7 +64,7 @@ function safeIdentifier(value: unknown, fallback: string) {
 
 function sourceKind(value: unknown): DocumentProtectedSourceKind {
   const normalized = String(value || '').trim().toLowerCase();
-  if (['exam', 'imaging', 'knowledge', 'nrs-face', 'periodontal', 'score', 'template', 'vitals'].includes(normalized)) {
+  if (['exam', 'imaging', 'knowledge', 'menstrual-history', 'nrs-face', 'permanent-dentition', 'periodontal', 'score', 'template', 'vitals'].includes(normalized)) {
     return normalized as DocumentProtectedSourceKind;
   }
   return 'other';
@@ -154,8 +160,16 @@ function blankEditableElement(element: Element) {
   return BLANK_EDITABLE_TAGS.has(element.tagName) && !meaningfulElement(element);
 }
 
+function headingAllowsEditableTail(element: Element) {
+  if (!EDITABLE_TAIL_HEADING_TAGS.has(element.tagName) || !meaningfulElement(element)) return false;
+  if (element.closest(`.${INLINE_ENTRY_CLASS}`)) return false;
+  const fixedField = String(element.getAttribute('data-template-fixed-field') || '').trim().toLowerCase();
+  return fixedField !== 'document-title';
+}
+
 function containsEditableRegion(element: Element) {
   if (element.querySelector(EDITABLE_SELECTOR)) return true;
+  if (Array.from(element.querySelectorAll('h2, h3, h4, h5, h6')).some(headingAllowsEditableTail)) return true;
   return Array.from(element.querySelectorAll('blockquote, dd, div, dt, li, p, section, td, th'))
     .some(blankEditableElement);
 }
@@ -201,6 +215,43 @@ function markEditable(element: Element) {
   element.setAttribute('contenteditable', 'true');
 }
 
+function editableHeadingTail(ownerDocument: Document) {
+  const paragraph = ownerDocument.createElement('p');
+  paragraph.className = INLINE_ENTRY_CONTENT_CLASS;
+  paragraph.setAttribute('style', 'min-width:8em;min-height:1.75em;margin:0;padding:0;');
+  markEditable(paragraph);
+  return paragraph;
+}
+
+function wrapProtectedHeadingWithEditableTail(wrapper: Element) {
+  if (wrapper.closest(`.${INLINE_ENTRY_CLASS}`)) return wrapper.parentElement || wrapper;
+  const row = wrapper.ownerDocument.createElement('section');
+  row.className = INLINE_ENTRY_CLASS;
+  row.setAttribute(
+    'style',
+    'display:grid;grid-template-columns:max-content minmax(8em,1fr);align-items:stretch;column-gap:12px;break-inside:avoid;'
+  );
+  wrapper.replaceWith(row);
+  row.append(wrapper, editableHeadingTail(wrapper.ownerDocument));
+  return row;
+}
+
+function upgradeProtectedHeadingRows(container: Element) {
+  let upgraded = false;
+  Array.from(container.querySelectorAll('[data-document-protected="template"]')).forEach(wrapper => {
+    if (wrapper.closest(`.${INLINE_ENTRY_CLASS}`)) return;
+    const meaningfulChildren = Array.from(wrapper.childNodes).filter(node => (
+      node.nodeType === 1 || (node.nodeType === 3 && Boolean(node.textContent?.trim()))
+    ));
+    if (meaningfulChildren.length !== 1 || meaningfulChildren[0]?.nodeType !== 1) return;
+    const heading = meaningfulChildren[0] as Element;
+    if (!headingAllowsEditableTail(heading)) return;
+    wrapProtectedHeadingWithEditableTail(wrapper);
+    upgraded = true;
+  });
+  return upgraded;
+}
+
 function protectTemplateTree(container: Element, templateId: string, path = 'root') {
   Array.from(container.childNodes).forEach((child, index) => {
     const childPath = `${path}.${index}`;
@@ -238,6 +289,16 @@ function protectTemplateTree(container: Element, templateId: string, path = 'roo
       markEditable(element);
       return;
     }
+    if (headingAllowsEditableTail(element)) {
+      const wrapper = protectElement(element, {
+        id: nextProtectedId('template', `${templateId}:${childPath}:${element.outerHTML}`),
+        kind: 'template',
+        protection: 'template',
+        sourceId: templateId
+      });
+      wrapProtectedHeadingWithEditableTail(wrapper);
+      return;
+    }
     if (CONTENT_HOST_TAGS.has(element.tagName)) {
       protectElementContents(element, {
         id: nextProtectedId('template', `${templateId}:${childPath}:${element.innerHTML}`),
@@ -265,12 +326,23 @@ function composeResolvedTemplateBodyHtml(source: string, options: ComposeDocumen
     return `<div data-document-composed-template="true" data-document-composition-version="${COMPOSITION_VERSION}" data-document-template-id="${escapeHtmlAttribute(templateId)}" class="document-composed-template">${upgraded}</div>`;
   }
   const root = composedTemplateRoot(body, templateId);
+  upgradeProtectedHeadingRows(root);
   protectTemplateTree(root, templateId);
   return root.outerHTML;
 }
 
 export function isComposedDocumentTemplateHtml(source: string) {
   return /data-document-composed-template\s*=\s*["']true["']/i.test(source);
+}
+
+/** Migrates old composed headings without rewriting documents that are already current. */
+export function upgradeComposedDocumentTemplateHtml(source: string) {
+  if (!isComposedDocumentTemplateHtml(source)) return source;
+  const body = parsedBody(source);
+  if (!body) return source;
+  const root = body.querySelector('[data-document-composed-template="true"]');
+  if (!root || !upgradeProtectedHeadingRows(root)) return source;
+  return root.outerHTML;
 }
 
 export function isLegacyWholePageDocumentHtml(source: string) {
@@ -348,7 +420,12 @@ export function protectTemplatePresetHtml(source: string, options: ProtectTempla
 }
 
 function legacySourceKind(element: Element): DocumentProtectedSourceKind {
-  if (element.matches('[data-periodontal-chart]')) return 'periodontal';
+  if (element.matches('[data-menstrual-history]')) return 'menstrual-history';
+  if (element.matches('[data-periodontal-chart]')) {
+    return element.getAttribute('data-periodontal-chart-type') === 'permanent-dentition'
+      ? 'permanent-dentition'
+      : 'periodontal';
+  }
   if (element.matches('[data-score-kind], [data-score-record-id], .document-score-record')) return 'score';
   if (element.matches('[data-knowledge-base-id]')) return 'knowledge';
   if (element.querySelector('img[data-image-kind="nrs-face"]')) return 'nrs-face';
@@ -358,6 +435,7 @@ function legacySourceKind(element: Element): DocumentProtectedSourceKind {
 function legacySourceId(element: Element) {
   return element.getAttribute('data-score-record-id')
     || element.getAttribute('data-knowledge-option-id')
+    || element.getAttribute('data-menstrual-history')?.slice(0, 32)
     || element.getAttribute('data-periodontal-chart')?.slice(0, 32)
     || '';
 }

@@ -7,6 +7,8 @@ import {
   withAllTemplateMaintenanceFilter
 } from '../src/modules/document-center/document-template-maintenance';
 import documentPlatformSource from '../src/modules/document-center/DocumentPlatformPage.vue?raw';
+import documentReadonlySource from '../src/modules/document-center/DocumentReadonlyView.vue?raw';
+import documentToolbarSource from '../src/modules/document-center/DocumentEditorToolbar.vue?raw';
 
 test('template maintenance status supports explicit and backend status values', () => {
   assert.equal(isTemplateMaintenanceRowEnabled({id: 1, code: 'a', name: 'A', status: 'DRAFT', enabled: true}), true);
@@ -69,4 +71,72 @@ test('template drafts isolate margins and load the complete catalog without stal
   assert.match(source, /const pageSequence = \+\+templatePageRequestSequence/);
   assert.match(source, /pageSequence === templatePageRequestSequence/);
   assert.match(documentPlatformSource, /loadTemplates\(query, \{refreshCatalog: false\}\)/);
+});
+
+test('template drawer follows the maintenance form order and guards unsaved work', () => {
+  const drawerStart = documentPlatformSource.indexOf('<EmisDrawer\n      v-model="templateDrawerVisible"');
+  const drawerEnd = documentPlatformSource.indexOf('</EmisDrawer>', drawerStart);
+  const source = documentPlatformSource.slice(drawerStart, drawerEnd);
+  const labels = ['模板编码', '模板名称', '纸张', '方向', '上边距（mm）', '右边距（mm）', '下边距（mm）', '左边距（mm）'];
+  const positions = labels.map(label => source.indexOf(label));
+
+  assert.ok(drawerStart >= 0 && drawerEnd > drawerStart);
+  assert.equal(positions.every(position => position >= 0), true);
+  assert.equal(positions.every((position, index) => index === 0 || position > positions[index - 1]!), true);
+  assert.match(source, /:before-close="beforeCloseTemplateDrawer"/);
+  assert.match(source, /:show-actions="false"/);
+  assert.equal((source.match(/@click="saveCurrentTemplate"/g) || []).length, 1);
+  assert.equal((source.match(/@click="printCurrentTemplate"/g) || []).length, 1);
+  assert.match(documentPlatformSource, /hasUnsavedChanges = computed\(\(\) => isDirty\.value \|\| \(templateDrawerVisible\.value && templateDirty\.value\)\)/);
+});
+
+test('clinical context imports stay inside editable slots and receive unique instance ids', () => {
+  const editableStart = documentPlatformSource.indexOf('function documentPositionIsEditable');
+  const editableEnd = documentPlatformSource.indexOf('function closeContextMenu', editableStart);
+  const menuStart = documentPlatformSource.indexOf('function openDocumentContextMenu');
+  const menuEnd = documentPlatformSource.indexOf('function navigateContextMenu', menuStart);
+  const importStart = documentPlatformSource.indexOf('function insertSelectedPatientData');
+  const importEnd = documentPlatformSource.indexOf('function syncTemplateVisualHtml', importStart);
+  const editableSource = documentPlatformSource.slice(editableStart, editableEnd);
+  const menuSource = documentPlatformSource.slice(menuStart, menuEnd);
+  const importSource = documentPlatformSource.slice(importStart, importEnd);
+
+  assert.doesNotMatch(editableSource, /instance\.state\.selection/);
+  assert.match(menuSource, /target\.closest\('\[data-document-protected\], \[data-document-protected-note\]'\)/);
+  assert.match(menuSource, /documentPositionIsEditable\(instance, position\.pos\)/);
+  assert.match(menuSource, /instance\.state\.selection instanceof NodeSelection/);
+  assert.match(importSource, /documentPositionIsEditable\(instance, position\)/);
+  assert.match(importSource, /id: nextProtectedImportInstanceId\(importKind\.value\)/);
+  assert.match(importSource, /sourceId: item\.id/);
+});
+
+test('medical expressions are available in clinical, context-menu, and template insertion flows', () => {
+  assert.match(documentToolbarSource, />恒牙牙位图<\/ElButton>/);
+  assert.match(documentToolbarSource, />月经史<\/ElButton>/);
+  assert.match(documentToolbarSource, /emit\('insert-permanent-dentition'\)/);
+  assert.match(documentToolbarSource, /emit\('open-menstrual-history'\)/);
+  assert.equal((documentPlatformSource.match(/@insert-permanent-dentition=/g) || []).length, 2);
+  assert.equal((documentPlatformSource.match(/@open-menstrual-history=/g) || []).length, 2);
+  assert.match(documentPlatformSource, /<MenstrualHistoryDialog[^>]*@insert="insertMenstrualHistory"/);
+  assert.match(documentPlatformSource, /openPeriodontalChart\('document', 'permanent-dentition'\)/);
+  assert.match(documentPlatformSource, /openMenstrualHistory\('document'\)/);
+  assert.match(documentPlatformSource, /kind: isPermanentDentition \? 'permanent-dentition' : 'periodontal'/);
+  assert.match(documentPlatformSource, /kind: 'menstrual-history'/);
+});
+
+test('clinical A3 and A4 editors paginate the actual TipTap flow and allow tables to split', () => {
+  const paginationStart = documentPlatformSource.indexOf('function documentPaginationHost');
+  const paginationEnd = documentPlatformSource.indexOf('function scheduleDocumentPagination', paginationStart);
+  const paginationSource = documentPlatformSource.slice(paginationStart, paginationEnd);
+
+  assert.ok(paginationStart >= 0 && paginationEnd > paginationStart);
+  assert.match(paginationSource, /editor\.value\?\.view\.dom/);
+  assert.match(paginationSource, /editorDom\?\.isConnected \? editorDom : editorShellHost\.value/);
+  assert.match(documentPlatformSource, /\.editor-template-shell :deep\(\.ProseMirror\)[^{]*\{[^}]*column-width: var\(--document-content-width\)/);
+  assert.match(documentPlatformSource, /\.editor-template-shell :deep\(\.tableWrapper\)[^{]*\{[^}]*overflow: visible;[^}]*break-inside: auto/);
+  assert.match(documentPlatformSource, /\.document-page-deck\.is-label \.editor-template-shell :deep\(\.tableWrapper\)[^{]*\{[^}]*overflow-x: auto/);
+  assert.match(documentPlatformSource, /\.ProseMirror :where\(article, aside, blockquote, div, dl, fieldset, form, main, nav, ol, section, ul\):not\(figure \*\)[^{]*\{[^}]*height: auto !important;[^}]*overflow: visible !important/);
+  assert.match(documentPlatformSource, /figure\[data-periodontal-chart\][^{]*\{[^}]*break-inside: auto !important/);
+  assert.match(documentReadonlySource, /:where\(article, aside, blockquote, div, dl, fieldset, form, main, nav, ol, section, ul\):not\(figure \*\)[^{]*\{[^}]*height: auto !important;[^}]*overflow: visible !important/);
+  assert.match(documentReadonlySource, /figure\[data-periodontal-chart\][^{]*\{[^}]*break-inside: auto !important/);
 });

@@ -1,6 +1,8 @@
 import {periodontalToothVisual} from './periodontal-tooth-visual';
 
 export type PeriodontalSurfaceCode = 'P' | 'L' | 'B' | 'D' | 'O' | 'M';
+export type PeriodontalChartType = 'periodontal' | 'permanent-dentition';
+export type PeriodontalChartMode = PeriodontalChartType;
 
 export const PERIODONTAL_UPPER_TEETH = [
   '18', '17', '16', '15', '14', '13', '12', '11', '21', '22', '23', '24', '25', '26', '27', '28'
@@ -23,10 +25,15 @@ export const PERIODONTAL_SURFACES: ReadonlyArray<{code: PeriodontalSurfaceCode; 
 export type PeriodontalChartPayload = {
   schemaVersion: 1;
   type: 'periodontal-chart';
+  chartType?: PeriodontalChartType;
   teeth: Array<{tooth: PeriodontalToothCode; selected: boolean; surfaces: PeriodontalSurfaceCode[]}>;
 };
 
 const SURFACE_CODES = new Set<PeriodontalSurfaceCode>(PERIODONTAL_SURFACES.map(item => item.code));
+
+function normalizedChartType(value: unknown): PeriodontalChartType {
+  return value === 'permanent-dentition' ? 'permanent-dentition' : 'periodontal';
+}
 
 function normalizedSurfaces(value: unknown) {
   if (!Array.isArray(value)) return [];
@@ -37,12 +44,14 @@ function normalizedSurfaces(value: unknown) {
 
 export function createPeriodontalChartPayload(
   selections: Partial<Record<PeriodontalToothCode, readonly PeriodontalSurfaceCode[]>>,
-  selectedTeeth: readonly PeriodontalToothCode[] = []
+  selectedTeeth: readonly PeriodontalToothCode[] = [],
+  chartType: PeriodontalChartType = 'periodontal'
 ): PeriodontalChartPayload {
   const selected = new Set(selectedTeeth);
   return {
     schemaVersion: 1,
     type: 'periodontal-chart',
+    chartType: normalizedChartType(chartType),
     teeth: PERIODONTAL_TEETH.map(tooth => {
       const surfaces = normalizedSurfaces(selections[tooth]);
       return {tooth, selected: selected.has(tooth), surfaces};
@@ -67,6 +76,7 @@ export function decodePeriodontalChartPayload(encoded: string): PeriodontalChart
     source = undefined;
   }
   const record = source && typeof source === 'object' ? source as Record<string, unknown> : {};
+  const chartType = normalizedChartType(record.chartType ?? record.mode ?? record.type);
   const entries = Array.isArray(record.teeth) ? record.teeth : [];
   const selections: Partial<Record<PeriodontalToothCode, readonly PeriodontalSurfaceCode[]>> = {};
   const selectedTeeth: PeriodontalToothCode[] = [];
@@ -79,7 +89,7 @@ export function decodePeriodontalChartPayload(encoded: string): PeriodontalChart
     selections[tooth] = surfaces;
     if (item.selected === true || (typeof item.selected !== 'boolean' && surfaces.length > 0)) selectedTeeth.push(tooth);
   }
-  return createPeriodontalChartPayload(selections, selectedTeeth);
+  return createPeriodontalChartPayload(selections, selectedTeeth, chartType);
 }
 
 function printableTooth(
@@ -132,9 +142,11 @@ function printableArchDiagram(
 }
 
 export function renderPeriodontalChartHtml(payload: PeriodontalChartPayload) {
+  const chartType = normalizedChartType(payload.chartType);
   const normalized = createPeriodontalChartPayload(
     Object.fromEntries(payload.teeth.map(item => [item.tooth, item.surfaces])),
-    payload.teeth.filter(item => item.selected).map(item => item.tooth)
+    payload.teeth.filter(item => item.selected).map(item => item.tooth),
+    chartType
   );
   const encoded = encodePeriodontalChartPayload(normalized);
   const entries = new Map(normalized.teeth.map(item => [item.tooth, {
@@ -142,5 +154,6 @@ export function renderPeriodontalChartHtml(payload: PeriodontalChartPayload) {
     surfaces: new Set(item.surfaces)
   }] as const));
   const legend = PERIODONTAL_SURFACES.map(surface => `<span style="white-space:nowrap"><b>${surface.code}</b>${surface.label}</span>`).join('　');
-  return `<figure data-periodontal-chart="${encoded}" data-schema-version="1" class="document-periodontal-chart" contenteditable="false" style="width:100%;max-width:100%;margin:10px 0;break-inside:avoid;color:#1f2f39;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif"><figcaption style="margin:0 0 5px;font-size:13px;font-weight:700;text-align:center">牙周图</figcaption>${printableArchDiagram('上颌', PERIODONTAL_UPPER_TEETH, entries, {right: '第 1 象限', left: '第 2 象限'})}${printableArchDiagram('下颌', PERIODONTAL_LOWER_TEETH, entries, {right: '第 4 象限', left: '第 3 象限'})}<div style="margin-top:3px;color:#647781;font-size:8px;line-height:11px;text-align:center">牙面：${legend}</div></figure>`;
+  const title = chartType === 'permanent-dentition' ? '恒牙牙位图' : '牙周图';
+  return `<figure data-periodontal-chart="${encoded}" data-periodontal-chart-type="${chartType}" data-schema-version="1" class="document-periodontal-chart" contenteditable="false" style="width:100%;max-width:100%;margin:10px 0;break-inside:auto;color:#1f2f39;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif"><figcaption style="margin:0 0 5px;break-after:avoid;font-size:13px;font-weight:700;text-align:center">${title}</figcaption>${printableArchDiagram('上颌', PERIODONTAL_UPPER_TEETH, entries, {right: '第 1 象限', left: '第 2 象限'})}${printableArchDiagram('下颌', PERIODONTAL_LOWER_TEETH, entries, {right: '第 4 象限', left: '第 3 象限'})}<div style="margin-top:3px;break-before:avoid;color:#647781;font-size:8px;line-height:11px;text-align:center">牙面：${legend}</div></figure>`;
 }

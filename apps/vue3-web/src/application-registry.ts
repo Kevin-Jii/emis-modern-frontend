@@ -38,7 +38,8 @@ const InfusionLabelsPage = defineAsyncComponent(() => import('./modules/menu_wor
 const DocumentPlatformPage = defineAsyncComponent(() => import('./modules/document-center/DocumentPlatformPage.vue'));
 const BasicDeviceManagePage = defineAsyncComponent(() => import('./modules/menu-manage-basic/BasicDeviceManagePage.vue'));
 const BasicManageDictionaryPage = defineAsyncComponent(() => import('./modules/menu-basic-manage/BasicManageDictionaryPage.vue'));
-const PersonnelMaintainPage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/OrganizationConfigPage.vue'));
+const PersonnelMaintainPage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/PersonnelMaintainPage.vue'));
+const NurseSchedulingPage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/NurseSchedulingPage.vue'));
 const ApplicationCenterConfigPage = defineAsyncComponent(() => import('./modules/application-center/ApplicationCenterConfigPage.vue'));
 const DynamicFormDesignerPage = defineAsyncComponent(() => import('./modules/dynamic-form-designer/DynamicFormDesignerPage.vue'));
 const PreTriageRegistrationPage = defineAsyncComponent(() => import('./modules/pre-triage/PreTriageRegistrationPage.vue'));
@@ -127,6 +128,7 @@ const componentRegistry: Record<string, Component> = {
   'nursing-third-link': NursingThirdLinkPage,
   'observation-room': ObservationRoomPage,
   'personnel-maintenance': PersonnelMaintainPage,
+  'personnel-schedule': NurseSchedulingPage,
   'pre-triage-registration': PreTriageRegistrationPage
 };
 
@@ -170,7 +172,8 @@ export const applicationComponentOptions = [
   {key: 'nursing-records', label: '护理记录', permissionModule: 'NURSING_CONDITION_RECORD'},
   {key: 'nursing-third-link', label: '护理单链接', permissionModule: 'NURSING_EXTERNAL_LINK'},
   {key: 'observation-room', label: '床位卡', permissionModule: 'MENU_ROOM_OBSERVATION'},
-  {key: 'personnel-maintenance', label: '组织配置', permissionModule: 'PERSONNEL_BASIC_INFO'},
+  {key: 'personnel-maintenance', label: '人员维护', permissionModule: 'PERSONNEL_BASIC_INFO'},
+  {key: 'personnel-schedule', label: '护士排班', permissionModule: 'PERSONNEL_SCHEDULE'},
   {key: 'pre-triage-registration', label: '预检登记', permissionModule: 'PRE_TRIAGE'}
 ];
 

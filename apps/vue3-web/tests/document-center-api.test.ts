@@ -176,29 +176,55 @@ test('saveTemplate sends template maintenance metadata and open protected fields
   }
 });
 
-test('project departments normalize snake_case and camelCase admin rows', async () => {
+test('project departments use the registration department interface and normalize its legacy fields', async () => {
   const originalFetch = globalThis.fetch;
-  let requestedUrl = '';
+  const requestedUrls: string[] = [];
   let authorization = '';
   globalThis.fetch = (async (input, init) => {
-    requestedUrl = String(input);
+    requestedUrls.push(String(input));
     authorization = new Headers(init?.headers).get('Authorization') || '';
-    return jsonResponse({rows: [
-      {dept_id: 3, project_id: 42, parent_id: 0, dept_name: '急诊科', dept_code: 'ER', order_num: 1, status: '0'},
-      {departmentId: 4, projectId: 42, parentId: 3, departmentName: '抢救室', departmentCode: 'RESCUE', sortOrder: 2, status: 'ACTIVE'},
-      {deptId: 5, projectId: 42, parentId: 3, deptName: '留观室', deptCode: 'OBS', orderNum: 3, status: '0'}
-    ]});
+    return jsonResponse([
+      {id: 3, comno: 'ER', comcname: '急诊科'},
+      {id: 4, comno: 'RESCUE', comcname: '抢救室'},
+      {id: 5, comno: 'OBS', comcname: '留观室'}
+    ]);
   }) as typeof fetch;
 
   try {
     const departments = await listProjectDepartments(context);
-    assert.equal(requestedUrl, 'https://emis.example.test/v1/admin/departments?project_id=42');
+    assert.deepEqual(requestedUrls, [
+      'https://emis.example.test/v1/projects/42/registrations/base-org-depart-list-by-page?condition=&pageNum=1&pageSize=100'
+    ]);
     assert.equal(authorization, 'Bearer test-token');
     assert.deepEqual(departments, [
       {departmentId: 3, projectId: 42, parentId: 0, departmentName: '急诊科', departmentCode: 'ER', orderNum: 1, status: '0'},
-      {departmentId: 4, projectId: 42, parentId: 3, departmentName: '抢救室', departmentCode: 'RESCUE', orderNum: 2, status: 'ACTIVE'},
-      {departmentId: 5, projectId: 42, parentId: 3, departmentName: '留观室', departmentCode: 'OBS', orderNum: 3, status: '0'}
+      {departmentId: 4, projectId: 42, parentId: 0, departmentName: '抢救室', departmentCode: 'RESCUE', orderNum: 2, status: '0'},
+      {departmentId: 5, projectId: 42, parentId: 0, departmentName: '留观室', departmentCode: 'OBS', orderNum: 3, status: '0'}
     ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('project departments collect every interface page without duplicating department ids', async () => {
+  const originalFetch = globalThis.fetch;
+  const requestedUrls: string[] = [];
+  globalThis.fetch = (async input => {
+    const url = new URL(String(input));
+    requestedUrls.push(url.toString());
+    const pageNum = Number(url.searchParams.get('pageNum'));
+    const rows = pageNum === 1
+      ? Array.from({length: 100}, (_, index) => ({id: index + 1, comno: `D${index + 1}`, comcname: `科室 ${index + 1}`}))
+      : [{id: 100, comno: 'D100', comcname: '科室 100'}, {id: 101, comno: 'D101', comcname: '科室 101'}];
+    return jsonResponse(rows);
+  }) as typeof fetch;
+
+  try {
+    const departments = await listProjectDepartments(context);
+    assert.equal(requestedUrls.length, 2);
+    assert.match(requestedUrls[1] || '', /pageNum=2/);
+    assert.equal(departments.length, 101);
+    assert.equal(departments.at(-1)?.departmentName, '科室 101');
   } finally {
     globalThis.fetch = originalFetch;
   }

@@ -230,18 +230,36 @@ export async function listProjectRoles(context: DocumentCenterContext) {
 export async function listProjectDepartments(context: DocumentCenterContext) {
   const projectId = context.projectId.trim();
   if (!projectId) throw new DocumentCenterApiError(400, 'PROJECT_REQUIRED', '缺少项目上下文，无法加载科室列表。');
-  const params = new URLSearchParams({project_id: projectId});
-  const base = context.apiBaseUrl.replace(/\/$/, '');
-  const result = await requestUrl<unknown>(context, `${base}/v1/admin/departments?${params}`, {}, '科室列表');
-  return recordsFrom<Record<string, unknown>>(result).map(department => ({
-    departmentId: Number(department.department_id ?? department.departmentId ?? department.dept_id ?? department.deptId ?? department.id ?? 0),
-    projectId: Number(department.project_id ?? department.projectId ?? projectId),
-    parentId: Number(department.parent_id ?? department.parentId ?? 0),
-    departmentName: String(department.department_name ?? department.departmentName ?? department.dept_name ?? department.deptName ?? department.name ?? ''),
-    departmentCode: String(department.department_code ?? department.departmentCode ?? department.dept_code ?? department.deptCode ?? department.code ?? ''),
-    orderNum: Number(department.order_num ?? department.orderNum ?? department.sort_order ?? department.sortOrder ?? 0),
-    status: String(department.status ?? '')
-  })).filter(department => Number.isInteger(department.departmentId) && department.departmentId > 0);
+  const pageSize = 100;
+  const departments = new Map<number, DocumentCenterDepartment>();
+  for (let pageNum = 1; pageNum <= 100; pageNum += 1) {
+    const params = new URLSearchParams({condition: '', pageNum: String(pageNum), pageSize: String(pageSize)});
+    const result = await requestUrl<unknown>(
+      context,
+      projectApiUrl(context, `/registrations/base-org-depart-list-by-page?${params}`),
+      {},
+      '科室列表'
+    );
+    const pageRows = recordsFrom<Record<string, unknown>>(result);
+    let added = 0;
+    pageRows.forEach(department => {
+      const departmentId = Number(department.id ?? department.department_id ?? department.departmentId ?? department.dept_id ?? department.deptId ?? 0);
+      const departmentName = String(department.comcname ?? department.department_name ?? department.departmentName ?? department.dept_name ?? department.deptName ?? department.name ?? '').trim();
+      if (!Number.isInteger(departmentId) || departmentId <= 0 || !departmentName || departments.has(departmentId)) return;
+      departments.set(departmentId, {
+        departmentId,
+        projectId: Number(department.project_id ?? department.projectId ?? projectId),
+        parentId: Number(department.parent_id ?? department.parentId ?? 0),
+        departmentName,
+        departmentCode: String(department.comno ?? department.department_code ?? department.departmentCode ?? department.dept_code ?? department.deptCode ?? department.code ?? ''),
+        orderNum: Number(department.order_num ?? department.orderNum ?? department.sort_order ?? department.sortOrder ?? departments.size + 1),
+        status: String(department.status ?? '0')
+      });
+      added += 1;
+    });
+    if (pageRows.length < pageSize || added === 0) break;
+  }
+  return Array.from(departments.values());
 }
 
 function patientSequence(value: string | number) {

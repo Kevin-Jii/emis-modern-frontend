@@ -482,6 +482,8 @@ function normalizeScoreConfig(config?: Partial<DynamicFormScoreConfig> | null): 
 }
 
 function normalizeSearchConfig(config?: Partial<DynamicFormSearchConfig> | null): DynamicFormSearchConfig {
+  const minChars = Number(config?.minChars);
+  const debounceMs = Number(config?.debounceMs);
   return {
     url: String(config?.url || ''),
     method: config?.method === 'POST' ? 'POST' : 'GET',
@@ -489,8 +491,8 @@ function normalizeSearchConfig(config?: Partial<DynamicFormSearchConfig> | null)
     resultPath: String(config?.resultPath || DEFAULT_SEARCH_CONFIG.resultPath),
     labelField: String(config?.labelField || DEFAULT_SEARCH_CONFIG.labelField),
     valueField: String(config?.valueField || DEFAULT_SEARCH_CONFIG.valueField),
-    minChars: Math.min(10, Math.max(0, Number(config?.minChars) || DEFAULT_SEARCH_CONFIG.minChars)),
-    debounceMs: Math.min(2000, Math.max(0, Number(config?.debounceMs) || DEFAULT_SEARCH_CONFIG.debounceMs))
+    minChars: Math.min(10, Math.max(0, Number.isFinite(minChars) ? minChars : DEFAULT_SEARCH_CONFIG.minChars)),
+    debounceMs: Math.min(2000, Math.max(0, Number.isFinite(debounceMs) ? debounceMs : DEFAULT_SEARCH_CONFIG.debounceMs))
   };
 }
 

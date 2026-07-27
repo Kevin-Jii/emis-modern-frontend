@@ -257,6 +257,46 @@ onBeforeUnmount(() => {
   orphans: 2;
   widows: 2;
 }
+.document-readonly-deck:not(.is-label) .document-readonly-body :deep(:where(article, aside, blockquote, div, dl, fieldset, form, main, nav, ol, section, ul):not(figure *)) {
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+.document-readonly-body :deep(.tableWrapper) {
+  max-width: 100%;
+  overflow: visible;
+  break-inside: auto;
+}
+.document-readonly-body :deep(.document-protected-block) {
+  break-inside: auto;
+}
+.document-readonly-deck:not(.is-label) .document-readonly-body :deep(figure[data-periodontal-chart]) {
+  break-inside: auto !important;
+}
+.document-readonly-body :deep(.document-inline-entry) {
+  display: grid;
+  grid-template-columns: max-content minmax(8em, 1fr);
+  align-items: stretch;
+  column-gap: 12px;
+  min-width: 0;
+  break-inside: avoid;
+}
+.document-readonly-body :deep(.document-inline-entry > .document-protected-block) {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.document-readonly-body :deep(.document-inline-entry > .document-protected-block > :first-child),
+.document-readonly-body :deep(.document-inline-entry-content) {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+.document-readonly-body :deep(.document-inline-entry-content) {
+  min-width: 8em;
+  min-height: 1.75em;
+}
 .document-readonly-body :deep(.document-fillable-underline) {
   display: inline-block;
   min-width: 6em;

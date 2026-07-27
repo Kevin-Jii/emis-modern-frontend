@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed, onMounted, reactive, ref, watch} from 'vue';
-import {useRoute} from 'vue-router';
+import {useRoute, useRouter} from 'vue-router';
 import type {BusinessApplicationProps} from '@emis/runtime-contract';
 import {
   ElAlert, ElButton, ElDatePicker, ElEmpty, ElForm, ElFormItem, ElInput, ElInputNumber,
@@ -25,6 +25,7 @@ type DisplayRow = DoctorRecord & Record<string, unknown>;
 
 const props = defineProps<Props>();
 const route = useRoute();
+const router = useRouter();
 const vLoading = ElLoading.directive;
 const context = computed<DoctorWorkstationApiContext>(() => ({
   apiBaseUrl: props.apiBaseUrl, projectId: props.projectId, accessToken: props.accessToken
@@ -270,19 +271,23 @@ function resetFilters() {
 }
 
 function openCreateOrder() {
-  if (!selectedPatient.value) {
+  const patient = selectedPatient.value;
+  if (!patient?.emgSeq) {
     ElMessage.warning('请先选择患者');
     return;
   }
-  orderMode.value = 'create';
-  editingOrder.value = undefined;
-  Object.assign(orderForm, {
-    orderName: '', orderFlag: '5', yzlx: '0', ypgg: '', drugQuan: 1, zxdw: '',
-    frequName: '', supplyCode: '', supplyName: '', tianshu: 1, startTime: nowText(), yizhums: '', physicianInstruction: ''
-  });
-  supplySelectionError.value = '';
-  orderDialogVisible.value = true;
-  if (!supplyOptions.value.length && !supplyLoading.value) void loadSupplyDictionary();
+  const href = router.resolve({
+    path: '/doctor/order-entry',
+    query: {
+      ...route.query,
+      emgSeq: String(patient.emgSeq),
+      patientId: patient.patientId === undefined ? undefined : String(patient.patientId),
+      patientName: patient.cstNam || undefined,
+      vstCad: patient.vstCad || undefined,
+      returnTo: route.path
+    }
+  }).href;
+  window.open(href, '_blank', 'noopener,noreferrer');
 }
 
 function openEditOrder(source: unknown) {

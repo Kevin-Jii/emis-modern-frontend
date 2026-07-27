@@ -39,7 +39,8 @@ import {
   ElTableColumn,
   ElTabs,
   ElTag,
-  ElTooltip
+  ElTooltip,
+  vLoading
 } from 'element-plus';
 import DynamicFormCanvasNode from './DynamicFormCanvasNode.vue';
 import DynamicFormPreview from './DynamicFormPreview.vue';
@@ -60,6 +61,7 @@ import {
   type DynamicFormField,
   type DynamicFormFieldType,
   type DynamicFormStatus,
+  type DynamicFormTableColumn,
   type DynamicFormVersion
 } from './dynamic-form-types';
 
@@ -243,6 +245,19 @@ function validateCurrentForm() {
     const values = field.options.map(option => option.value.trim());
     if (values.some(value => !value)) return `${field.label}存在空的选项值`;
     if (new Set(values).size !== values.length) return `${field.label}的选项值不能重复`;
+  }
+  for (const field of allFields.filter(item => item.type === 'search-input')) {
+    if (!field.search?.url.trim()) return `${field.label}需要配置检索接口地址`;
+    if (!field.search.labelField.trim() || !field.search.valueField.trim()) return `${field.label}需要配置显示字段和值字段`;
+  }
+  for (const field of allFields.filter(item => item.type === 'table')) {
+    const columns = field.table?.columns || [];
+    if (!columns.length) return `${field.label}至少需要一列`;
+    if (columns.some(column => !column.label.trim() || !/^[A-Za-z][A-Za-z0-9_]*$/.test(column.key))) {
+      return `${field.label}的列名称不能为空，列标识必须使用字母、数字和下划线`;
+    }
+    if (new Set(columns.map(column => column.key)).size !== columns.length) return `${field.label}的列标识不能重复`;
+    if (columns.some(column => column.type === 'select' && !column.options.length)) return `${field.label}的下拉列至少需要一个选项`;
   }
   return '';
 }
@@ -482,6 +497,13 @@ function rekeyFieldTree(field: DynamicFormField) {
   field.id = createId('field');
   field.options = field.options.map(option => ({...option, id: createId('option')}));
   field.events = field.events.map(event => ({...event, id: createId('event')}));
+  if (field.table) {
+    field.table.columns = field.table.columns.map(column => ({
+      ...column,
+      id: createId('table_column'),
+      options: column.options.map(option => ({...option, id: createId('option')}))
+    }));
+  }
   if (!isLayoutField(field)) return;
   for (const column of field.layout!.columns) {
     column.id = createId('column');
@@ -533,6 +555,39 @@ function addOption(field: DynamicFormField) {
 
 function removeOption(field: DynamicFormField, optionId: string) {
   field.options = field.options.filter(option => option.id !== optionId);
+  checkpoint();
+}
+
+function addTableColumn(field: DynamicFormField) {
+  if (!field.table || field.table.columns.length >= 20) return;
+  const number = field.table.columns.length + 1;
+  field.table.columns.push({
+    id: createId('table_column'),
+    key: `column_${number}`,
+    label: `列 ${number}`,
+    type: 'text',
+    width: 160,
+    required: false,
+    placeholder: '',
+    options: []
+  });
+  checkpoint();
+}
+
+function removeTableColumn(field: DynamicFormField, columnId: string) {
+  if (!field.table || field.table.columns.length <= 1) return;
+  field.table.columns = field.table.columns.filter(column => column.id !== columnId);
+  checkpoint();
+}
+
+function addTableColumnOption(column: DynamicFormTableColumn) {
+  const number = column.options.length + 1;
+  column.options.push({id: createId('option'), label: `选项${number}`, value: `option_${number}`});
+  checkpoint();
+}
+
+function removeTableColumnOption(column: DynamicFormTableColumn, optionId: string) {
+  column.options = column.options.filter(option => option.id !== optionId);
   checkpoint();
 }
 
@@ -879,6 +934,57 @@ function rowStatus(row: unknown) {
                     <label><span>允许格式</span><ElInput v-model="selectedField.image.accept" placeholder="image/jpeg,image/png,image/webp" @change="checkpoint" /></label>
                     <label><span>图片适配</span><ElSelect v-model="selectedField.image.fit" @change="checkpoint"><ElOption label="裁切填充" value="cover" /><ElOption label="完整显示" value="contain" /></ElSelect></label>
                   </section>
+                  <section v-if="selectedField.type === 'search-input' && selectedField.search" class="advanced-config-editor">
+                    <label><span>接口地址</span><ElInput v-model="selectedField.search.url" placeholder="/v1/projects/{projectId}/patients/search" @change="checkpoint" /></label>
+                    <div class="two-column-inputs">
+                      <label><span>请求方式</span><ElSelect v-model="selectedField.search.method" @change="checkpoint"><ElOption label="GET" value="GET" /><ElOption label="POST" value="POST" /></ElSelect></label>
+                      <label><span>检索参数</span><ElInput v-model="selectedField.search.queryParam" placeholder="keyword" @change="checkpoint" /></label>
+                    </div>
+                    <label><span>结果数组路径</span><ElInput v-model="selectedField.search.resultPath" placeholder="data.rows" @change="checkpoint" /></label>
+                    <div class="two-column-inputs">
+                      <label><span>显示字段</span><ElInput v-model="selectedField.search.labelField" placeholder="name" @change="checkpoint" /></label>
+                      <label><span>值字段</span><ElInput v-model="selectedField.search.valueField" placeholder="id" @change="checkpoint" /></label>
+                    </div>
+                    <div class="two-column-inputs">
+                      <label><span>最少字符</span><ElInputNumber v-model="selectedField.search.minChars" :min="0" :max="10" controls-position="right" @change="checkpoint" /></label>
+                      <label><span>防抖毫秒</span><ElInputNumber v-model="selectedField.search.debounceMs" :min="0" :max="2000" :step="100" controls-position="right" @change="checkpoint" /></label>
+                    </div>
+                  </section>
+                  <section v-if="(selectedField.type === 'score' || selectedField.type === 'face-score') && selectedField.score" class="advanced-config-editor">
+                    <label><span>最高分</span><ElInputNumber v-model="selectedField.score.max" :min="1" :max="10" controls-position="right" @change="checkpoint" /></label>
+                    <div class="switch-row"><span>显示当前分值</span><ElSwitch v-model="selectedField.score.showValue" @change="checkpoint" /></div>
+                  </section>
+                  <section v-if="selectedField.type === 'table' && selectedField.table" class="table-config-editor">
+                    <div class="two-column-inputs">
+                      <label><span>最少行数</span><ElInputNumber v-model="selectedField.table.minRows" :min="0" :max="20" controls-position="right" @change="checkpoint" /></label>
+                      <label><span>最多行数</span><ElInputNumber v-model="selectedField.table.maxRows" :min="1" :max="100" controls-position="right" @change="checkpoint" /></label>
+                    </div>
+                    <div class="switch-row"><span>显示序号</span><ElSwitch v-model="selectedField.table.showIndex" @change="checkpoint" /></div>
+                    <div class="switch-row"><span>允许新增行</span><ElSwitch v-model="selectedField.table.allowAdd" @change="checkpoint" /></div>
+                    <div class="switch-row"><span>允许删除行</span><ElSwitch v-model="selectedField.table.allowDelete" @change="checkpoint" /></div>
+                    <header><span>表格列</span><ElButton link type="primary" :icon="CirclePlus" @click="addTableColumn(selectedField)">添加列</ElButton></header>
+                    <article v-for="column in selectedField.table.columns" :key="column.id" class="table-column-editor">
+                      <header><strong>{{ column.label || '未命名列' }}</strong><button type="button" title="删除列" :disabled="selectedField.table.columns.length <= 1" @click="removeTableColumn(selectedField, column.id)"><Delete /></button></header>
+                      <div class="two-column-inputs">
+                        <label><span>列名称</span><ElInput v-model="column.label" @change="checkpoint" /></label>
+                        <label><span>列标识</span><ElInput v-model="column.key" @change="checkpoint" /></label>
+                      </div>
+                      <div class="two-column-inputs">
+                        <label><span>数据类型</span><ElSelect v-model="column.type" @change="checkpoint"><ElOption label="文本" value="text" /><ElOption label="数字" value="number" /><ElOption label="下拉选择" value="select" /><ElOption label="日期" value="date" /></ElSelect></label>
+                        <label><span>最小宽度</span><ElInputNumber v-model="column.width" :min="100" :max="600" :step="20" controls-position="right" @change="checkpoint" /></label>
+                      </div>
+                      <label><span>提示文字</span><ElInput v-model="column.placeholder" @change="checkpoint" /></label>
+                      <div class="switch-row"><span>单元格必填</span><ElSwitch v-model="column.required" @change="checkpoint" /></div>
+                      <section v-if="column.type === 'select'" class="table-column-options">
+                        <header><span>下拉选项</span><ElButton link type="primary" @click="addTableColumnOption(column)">添加</ElButton></header>
+                        <div v-for="option in column.options" :key="option.id" class="table-option-row">
+                          <ElInput v-model="option.label" placeholder="显示文本" @change="checkpoint" />
+                          <ElInput v-model="option.value" placeholder="选项值" @change="checkpoint" />
+                          <button type="button" title="删除选项" @click="removeTableColumnOption(column, option.id)"><Delete /></button>
+                        </div>
+                      </section>
+                    </article>
+                  </section>
                 </div>
               </ElTabPane>
               <ElTabPane label="校验" name="validation" :disabled="isStructuralField(selectedField)">
@@ -1115,9 +1221,29 @@ button { font: inherit; }
 .two-column-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
 .inspector-separator { height: 1px; margin: 2px 0; background: #e4e9ee; }
 .option-editor { display: grid; gap: 6px; padding-top: 5px; border-top: 1px solid #e4e9ee; }
-.image-config-editor { display: grid; gap: 12px; padding-top: 10px; border-top: 1px solid #e4e9ee; }
-.image-config-editor > label { display: grid; min-width: 0; gap: 5px; }
-.image-config-editor label > span { color: #536171; font-size: 10px; font-weight: 600; }
+.image-config-editor,
+.advanced-config-editor,
+.table-config-editor { display: grid; gap: 12px; padding-top: 10px; border-top: 1px solid #e4e9ee; }
+.image-config-editor > label,
+.advanced-config-editor > label,
+.table-config-editor > label,
+.table-column-editor > label { display: grid; min-width: 0; gap: 5px; }
+.image-config-editor label > span,
+.advanced-config-editor label > span,
+.table-config-editor label > span,
+.table-column-editor label > span { color: #536171; font-size: 10px; font-weight: 600; }
+.table-config-editor > header,
+.table-column-options > header { display: flex; align-items: center; justify-content: space-between; color: #536171; font-size: 10px; font-weight: 650; }
+.table-column-editor { display: grid; gap: 9px; padding: 10px; border: 1px solid #dce4eb; border-radius: 5px; background: #fafbfd; }
+.table-column-editor > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.table-column-editor > header strong { overflow: hidden; color: #344054; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.table-column-editor > header button,
+.table-option-row > button { display: grid; width: 24px; height: 24px; flex: 0 0 24px; place-items: center; padding: 0; border: 0; color: #c13d3d; background: transparent; cursor: pointer; }
+.table-column-editor > header button:disabled { color: #bdc5ce; cursor: not-allowed; }
+.table-column-editor > header svg,
+.table-option-row svg { width: 13px; }
+.table-column-options { display: grid; gap: 6px; padding-top: 7px; border-top: 1px solid #e3e8ed; }
+.table-option-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .9fr) 24px; align-items: center; gap: 4px; }
 .option-editor header,
 .event-item header { display: flex; align-items: center; justify-content: space-between; color: #536171; font-size: 10px; font-weight: 650; }
 .option-row { display: grid; grid-template-columns: 14px minmax(0, 1fr) minmax(0, .9fr) 24px; align-items: center; gap: 4px; }

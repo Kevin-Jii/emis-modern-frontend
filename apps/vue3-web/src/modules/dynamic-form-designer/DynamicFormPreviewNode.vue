@@ -13,6 +13,9 @@ import {
   ElSelect,
   ElSwitch
 } from 'element-plus';
+import DynamicFormScoreInput from './DynamicFormScoreInput.vue';
+import DynamicFormSearchInput from './DynamicFormSearchInput.vue';
+import DynamicFormTableInput from './DynamicFormTableInput.vue';
 import {
   DEFAULT_IMAGE_CONFIG,
   isLayoutField,
@@ -34,6 +37,9 @@ const props = defineProps<{
   dictionaryOptions: Record<string, DynamicFormOption[]>;
   dictionaryErrors: Record<string, string>;
   dictionaryLoadingCodes: Set<string>;
+  projectId: string;
+  apiBaseUrl: string;
+  accessToken?: string;
 }>();
 
 const emit = defineEmits<{
@@ -53,9 +59,9 @@ function numberValue() {
   return typeof value === 'number' ? value : undefined;
 }
 
-function checkedValues() {
+function checkedValues(): string[] {
   const value = props.values[props.field.key];
-  return Array.isArray(value) ? value : [];
+  return Array.isArray(value) ? value.filter(item => typeof item === 'string') : [];
 }
 
 function availableOptions() {
@@ -97,9 +103,9 @@ function switchValueLabel() {
   return availableOptions().find(option => option.value === value)?.label || '';
 }
 
-function imageValues() {
+function imageValues(): string[] {
   const value = props.values[props.field.key];
-  return Array.isArray(value) ? value : [];
+  return Array.isArray(value) ? value.filter(item => typeof item === 'string') : [];
 }
 
 function imageConfig() {
@@ -205,6 +211,9 @@ function bubbleAction(field: DynamicFormField, event: 'focus' | 'blur') {
           :dictionary-options="dictionaryOptions"
           :dictionary-errors="dictionaryErrors"
           :dictionary-loading-codes="dictionaryLoadingCodes"
+          :project-id="projectId"
+          :api-base-url="apiBaseUrl"
+          :access-token="accessToken"
           nested
           @update="bubbleUpdate"
           @action="bubbleAction"
@@ -268,6 +277,17 @@ function bubbleAction(field: DynamicFormField, event: 'focus' | 'blur') {
         @update:model-value="value => emit('update', field, value ?? null, 'input')"
         @change="value => emit('update', field, value ?? null, 'change')"
       />
+      <DynamicFormSearchInput
+        v-if="field.type === 'search-input'"
+        :field="field"
+        :model-value="values[field.key]"
+        :project-id="projectId"
+        :api-base-url="apiBaseUrl"
+        :access-token="accessToken"
+        @focus="emit('action', field, 'focus')"
+        @blur="emit('action', field, 'blur')"
+        @change="value => emit('update', field, value, 'change')"
+      />
       <ElSelect
         v-if="field.type === 'select'"
         :id="field.id"
@@ -320,6 +340,18 @@ function bubbleAction(field: DynamicFormField, event: 'focus' | 'blur') {
         @update:model-value="value => emit('update', field, value, 'change')"
       />
       <span v-if="field.type === 'switch' && switchValueLabel()" class="switch-value-label">{{ switchValueLabel() }}</span>
+      <DynamicFormTableInput
+        v-if="field.type === 'table'"
+        :field="field"
+        :model-value="values[field.key]"
+        @change="value => emit('update', field, value, 'change')"
+      />
+      <DynamicFormScoreInput
+        v-if="field.type === 'score' || field.type === 'face-score'"
+        :field="field"
+        :model-value="values[field.key]"
+        @change="value => emit('update', field, value, 'change')"
+      />
       <div v-if="field.type === 'image'" class="image-upload-control">
         <div v-if="imageValues().length" class="image-preview-list">
           <figure v-for="(url, index) in imageValues()" :key="`${field.id}:${index}`" class="image-preview-item">

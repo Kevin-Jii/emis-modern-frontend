@@ -1,4 +1,5 @@
 import type {Component} from 'vue';
+import NurseSchedulingPage from './NurseSchedulingPage.vue';
 import OrganizationConfigPage from './OrganizationConfigPage.vue';
 import PersonnelMaintainUnavailablePage from './PersonnelMaintainUnavailablePage.vue';
 import {personnelMaintainPageContracts} from './personnel-maintain-contract';
@@ -10,7 +11,11 @@ import {personnelMaintainPageContracts} from './personnel-maintain-contract';
  */
 export const personnelMaintainRouteEntries: Record<string, Component> = Object.fromEntries(
   personnelMaintainPageContracts.flatMap((page) => {
-    const component = page.key === 'maintain-basic-info' ? OrganizationConfigPage : PersonnelMaintainUnavailablePage;
+    const component = page.key === 'maintain-basic-info'
+      ? OrganizationConfigPage
+      : page.key === 'maintain-scheduling'
+        ? NurseSchedulingPage
+        : PersonnelMaintainUnavailablePage;
     return [
       [page.routePath, component],
       [`/${page.legacyRouteName}`, component],

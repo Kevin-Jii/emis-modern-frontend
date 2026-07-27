@@ -29,6 +29,7 @@ const route = useRoute();
 const router = useRouter();
 const loading = useEmisLoading();
 const apiBaseUrl = (import.meta.env.VITE_EMIS_API_BASE_URL || '/api').replace(/\/$/, '');
+const notificationStreamUrl = import.meta.env.VITE_EMIS_NOTIFICATION_STREAM_URL || '';
 const query = new URLSearchParams(window.location.search);
 const systemId = import.meta.env.VITE_EMIS_SYSTEM_ID || query.get('systemid') || query.get('systemId') || '';
 const queryProjectId = query.get('projectId') || query.get('projectid') || '';
@@ -138,7 +139,8 @@ async function loadApplicationCatalog() {
 }
 
 function openApplication(application: BusinessApplication) {
-  const menu = application.menus.find(item => item.path === application.defaultPath) || application.menus[0];
+  const pageMenus = application.menus.filter(item => item.nodeType === 'PAGE' && item.navigationVisible && item.path);
+  const menu = pageMenus[0];
   if (menu) navigate(menu);
 }
 
@@ -155,6 +157,16 @@ function navigate(menu: ApplicationMenu) {
       return;
     }
     window.open(result.url, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  if (menu.componentKey === 'doctor-order-entry') {
+    const emgSeq = String(route.query.emgSeq || '').trim();
+    if (!emgSeq) {
+      ElMessage.warning('请先在医生患者列表中选择患者后开设医嘱');
+      return;
+    }
+    const href = router.resolve({path: menu.path, query: route.query}).href;
+    window.open(href, '_blank', 'noopener,noreferrer');
     return;
   }
   if (route.path !== menu.path) void router.push({path: menu.path, query: route.query});
@@ -278,9 +290,13 @@ onBeforeUnmount(() => {
     <BusinessApplicationShell
       v-else-if="currentApplication && currentMenu"
       :application="currentApplication"
-      :active-path="route.path"
+      :active-menu="currentMenu"
       :user-name="userName"
       :department-name="departmentName"
+      :api-base-url="apiBaseUrl"
+      :access-token="authSnapshot.token"
+      :notification-stream-url="notificationStreamUrl"
+      :show-navigation="currentMenu.componentKey !== 'doctor-order-entry'"
       @home="goHome"
       @navigate="navigate"
       @logout="logout"

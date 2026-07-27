@@ -21,7 +21,7 @@ function handleAction(request: {
   const patient = request.patient;
   if (request.action === 'order-entry') {
     if (!patient.emgSeq) return;
-    void router.push({
+    const href = router.resolve({
       path: '/doctor/order-entry',
       query: {
         ...route.query,
@@ -31,7 +31,8 @@ function handleAction(request: {
         vstCad: patient.vstCad || undefined,
         returnTo: route.path
       }
-    });
+    }).href;
+    window.open(href, '_blank', 'noopener,noreferrer');
     return;
   }
   if (request.action === 'nursing-management') {

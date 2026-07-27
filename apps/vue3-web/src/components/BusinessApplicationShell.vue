@@ -3,13 +3,22 @@ import {SwitchButton, TopRight} from '@element-plus/icons-vue';
 import {ElMenu, ElMenuItem, ElSubMenu, ElTooltip} from 'element-plus';
 import {computed} from 'vue';
 import type {ApplicationMenu, BusinessApplication} from '../application-registry';
+import GlobalNotificationCenter from './GlobalNotificationCenter.vue';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   application: BusinessApplication;
-  activePath: string;
+  activeMenu: ApplicationMenu;
   userName: string;
   departmentName: string;
-}>();
+  apiBaseUrl: string;
+  accessToken?: string;
+  notificationStreamUrl?: string;
+  showNavigation?: boolean;
+}>(), {
+  accessToken: '',
+  notificationStreamUrl: '',
+  showNavigation: true
+});
 
 const emit = defineEmits<{
   home: [];
@@ -42,11 +51,11 @@ const groupedMenus = computed(() => {
   return result;
 });
 const defaultOpeneds = computed(() => groupedMenus.value
-  .filter(group => !group.singleMenu && group.menus.some(menu => menu.path === props.activePath))
+  .filter(group => !group.singleMenu && group.menus.some(menu => menu.menuId === props.activeMenu.menuId))
   .map(group => group.key));
 
-function handleMenuSelect(path: string) {
-  const menu = props.application.menus.find(item => item.path === path);
+function handleMenuSelect(menuId: string) {
+  const menu = props.application.menus.find(item => String(item.menuId) === menuId);
   if (menu) emit('navigate', menu);
 }
 </script>
@@ -61,8 +70,14 @@ function handleMenuSelect(path: string) {
         <button class="business-breadcrumb" type="button" title="返回工作台" aria-label="返回工作台" @click="emit('home')">
           <img class="business-suite-logo" src="/favicon.svg" alt="" />
           <span>{{ application.name }}</span>
-          <strong>{{ application.menus.find(menu => menu.path === activePath)?.title || '工作台' }}</strong>
+          <strong>{{ activeMenu.title }}</strong>
         </button>
+        <div id="business-navbar-context" class="business-navbar-context" aria-live="polite"></div>
+        <GlobalNotificationCenter
+          :api-base-url="apiBaseUrl"
+          :access-token="accessToken"
+          :stream-url="notificationStreamUrl"
+        />
         <div class="business-account">
           <span class="business-account-copy">
             <strong>{{ userName }}</strong>
@@ -73,18 +88,19 @@ function handleMenuSelect(path: string) {
         </div>
       </header>
 
-      <div class="business-workspace">
-        <nav class="business-side-navigation" :aria-label="`${application.name}菜单`">
+      <div class="business-workspace" :class="{'navigation-hidden': !showNavigation}">
+        <nav v-if="showNavigation" class="business-side-navigation" :aria-label="`${application.name}菜单`">
           <ElMenu
+            :key="application.applicationId"
             class="business-vertical-menu"
-            :default-active="activePath"
+            :default-active="String(activeMenu.menuId)"
             :default-openeds="defaultOpeneds"
             @select="handleMenuSelect"
           >
             <template v-for="group in groupedMenus" :key="group.key">
               <ElMenuItem
                 v-if="group.singleMenu"
-                :index="group.singleMenu.path"
+                :index="String(group.singleMenu.menuId)"
                 :disabled="group.singleMenu.external && !group.singleMenu.externalConfigured"
               >
                 <ElTooltip
@@ -104,7 +120,7 @@ function handleMenuSelect(path: string) {
                   <span class="business-menu-icon" aria-hidden="true"><component :is="group.directoryMenu?.icon" /></span>
                   <span>{{ group.name }}</span>
                 </template>
-                <ElMenuItem v-for="menu in group.menus" :key="menu.id" :index="menu.path" :disabled="menu.external && !menu.externalConfigured">
+                <ElMenuItem v-for="menu in group.menus" :key="menu.id" :index="String(menu.menuId)" :disabled="menu.external && !menu.externalConfigured">
                   <ElTooltip
                     :disabled="!menu.external"
                     :content="menu.externalConfigured ? '在新页面打开' : '未配置跳转参数，暂不可用'"
@@ -185,6 +201,7 @@ function handleMenuSelect(path: string) {
 .business-account button svg { width: 17px; height: 17px; }
 .business-breadcrumb strong { overflow: hidden; color: #fff; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .business-breadcrumb strong::before { content: '/'; margin-right: 9px; color: rgb(255 255 255 / 42%); font-weight: 400; }
+.business-navbar-context { display: flex; min-width: 0; flex: 1 1 auto; align-items: center; overflow: hidden; }
 
 .business-account { gap: 9px; }
 .business-account-copy { display: grid; justify-items: end; gap: 1px; }
@@ -204,6 +221,7 @@ function handleMenuSelect(path: string) {
 }
 
 .business-workspace { display: grid; min-width: 0; min-height: 0; grid-template-columns: 192px minmax(0, 1fr); overflow: hidden; }
+.business-workspace.navigation-hidden { grid-template-columns: minmax(0, 1fr); }
 .business-side-navigation { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; border-right: 1px solid #dfe5eb; background: #fff; scrollbar-gutter: stable; }
 .business-vertical-menu {
   min-height: 100%;
@@ -234,8 +252,11 @@ function handleMenuSelect(path: string) {
 }
 
 @media (max-width: 760px) {
-  .business-topbar { padding: 0 12px; }
+  .business-topbar { gap: 8px; padding: 0 12px; }
   .business-breadcrumb > span { display: none; }
+  .business-breadcrumb strong { max-width: 92px; }
+  .business-account { gap: 6px; }
+  .business-account-copy { display: none; }
   .business-workspace { grid-template-columns: 164px minmax(0, 1fr); }
   .business-vertical-menu :deep(.el-menu-item),
   .business-vertical-menu :deep(.el-sub-menu__title) { padding-right: 8px; }

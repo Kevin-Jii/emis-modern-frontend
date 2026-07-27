@@ -28,6 +28,7 @@ const CONTROLLED_PAGE_RULE_END = '/* EMIS_TEMPLATE_PAGE_RULE_END */';
 export const MAX_TEMPLATE_PAGE_COUNT = 100;
 export const DOCUMENT_HEADER_HEIGHT_MM = 14;
 export const DOCUMENT_FOOTER_HEIGHT_MM = 10;
+const PAGINATION_ROUNDING_TOLERANCE_PX = 3;
 const ROOT_LAYOUT_PROPERTIES = new Set([
   'color', 'direction', 'font', 'font-family', 'font-feature-settings', 'font-kerning', 'font-optical-sizing',
   'font-size', 'font-stretch', 'font-style', 'font-variant', 'font-variation-settings', 'font-weight', 'hyphens',
@@ -66,6 +67,39 @@ export function resolveTemplatePaperLayout(
   };
 }
 
+export function flowPageCountFromScrollWidth(scrollWidth: number, columnWidth: number, columnGap: number) {
+  const width = Number.isFinite(columnWidth) ? Math.max(0, columnWidth) : 0;
+  if (width <= 0) return 1;
+  const gap = Number.isFinite(columnGap) ? Math.max(0, columnGap) : 0;
+  const flowWidth = Number.isFinite(scrollWidth) ? Math.max(width, scrollWidth) : width;
+  const columnStride = width + gap;
+  const pageCount = Math.max(1, Math.round((flowWidth + gap) / columnStride));
+  const expectedFlowWidth = pageCount * width + (pageCount - 1) * gap;
+  return Math.abs(flowWidth - expectedFlowWidth) <= PAGINATION_ROUNDING_TOLERANCE_PX ? pageCount : 1;
+}
+
+export function paginationRectOverflowsColumn(
+  rectLeft: number,
+  rectWidth: number,
+  hostLeft: number,
+  columnWidth: number,
+  columnGap: number
+) {
+  const width = Number.isFinite(columnWidth) ? Math.max(0, columnWidth) : 0;
+  if (width <= 0) return false;
+  const gap = Number.isFinite(columnGap) ? Math.max(0, columnGap) : 0;
+  const left = Number.isFinite(rectLeft) ? rectLeft : hostLeft;
+  const itemWidth = Number.isFinite(rectWidth) ? Math.max(0, rectWidth) : 0;
+  const offset = left - hostLeft;
+  if (offset < -PAGINATION_ROUNDING_TOLERANCE_PX) return true;
+  const columnStride = width + gap;
+  const columnIndex = Math.max(0, Math.floor((Math.max(0, offset) + PAGINATION_ROUNDING_TOLERANCE_PX) / columnStride));
+  const localLeft = left - (hostLeft + columnIndex * columnStride);
+  return localLeft < -PAGINATION_ROUNDING_TOLERANCE_PX
+    || itemWidth > width + PAGINATION_ROUNDING_TOLERANCE_PX
+    || localLeft + itemWidth > width + PAGINATION_ROUNDING_TOLERANCE_PX;
+}
+
 export function measureTemplatePagination(host: HTMLElement): TemplatePaginationMeasurement {
   const hostRect = host.getBoundingClientRect();
   const columnWidth = hostRect.width;
@@ -89,11 +123,22 @@ export function measureTemplatePagination(host: HTMLElement): TemplatePagination
   };
   let detectedPageCount = 1;
   let hasVerticalOverflow = false;
+  let hasIntrinsicHorizontalOverflow = false;
   const inspectRect = (rect: DOMRect) => {
     if (rect.width <= 0 && rect.height <= 0) return;
+    if (paginationRectOverflowsColumn(rect.left, rect.width, hostRect.left, columnWidth, columnGap)) {
+      hasIntrinsicHorizontalOverflow = true;
+      return;
+    }
     const horizontalOffset = Math.max(0, rect.left - hostRect.left + 0.5);
     detectedPageCount = Math.max(detectedPageCount, 1 + Math.floor(horizontalOffset / Math.max(1, columnStride)));
     if (rect.top < hostRect.top - 2 || rect.bottom > hostRect.bottom + 2) hasVerticalOverflow = true;
+  };
+  const inspectOutOfFlowRect = (rect: DOMRect) => {
+    if (rect.left < hostRect.left - PAGINATION_ROUNDING_TOLERANCE_PX
+      || rect.right > hostRect.right + PAGINATION_ROUNDING_TOLERANCE_PX) {
+      hasIntrinsicHorizontalOverflow = true;
+    }
   };
   const range = host.ownerDocument.createRange();
   const walker = host.ownerDocument.createTreeWalker(host, 4);
@@ -108,15 +153,23 @@ export function measureTemplatePagination(host: HTMLElement): TemplatePagination
   }
   // Element fragments cover empty height blocks, replaced elements and pseudo-element-driven layout.
   host.querySelectorAll('*').forEach(element => {
-    if (isVisuallyOutOfFlow(element)) return;
-    Array.from(element.getClientRects()).forEach(inspectRect);
+    const rects = Array.from(element.getClientRects());
+    if (isVisuallyOutOfFlow(element)) {
+      rects.forEach(inspectOutOfFlowRect);
+      return;
+    }
+    rects.forEach(inspectRect);
   });
+  detectedPageCount = Math.max(
+    detectedPageCount,
+    hasIntrinsicHorizontalOverflow ? 1 : flowPageCountFromScrollWidth(host.scrollWidth, columnWidth, columnGap)
+  );
   const isPageLimitReached = detectedPageCount > MAX_TEMPLATE_PAGE_COUNT;
   const pageCount = Math.min(MAX_TEMPLATE_PAGE_COUNT, detectedPageCount);
   const expectedFlowWidth = pageCount * columnWidth + (pageCount - 1) * columnGap;
   return {
     pageCount,
-    hasHorizontalOverflow: host.scrollWidth > expectedFlowWidth + 3,
+    hasHorizontalOverflow: hasIntrinsicHorizontalOverflow || host.scrollWidth > expectedFlowWidth + PAGINATION_ROUNDING_TOLERANCE_PX,
     hasVerticalOverflow,
     isPageLimitReached
   };

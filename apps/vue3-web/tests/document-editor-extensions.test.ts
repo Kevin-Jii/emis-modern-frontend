@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {Editor} from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
+import {DOMParser as ProseMirrorDOMParser} from '@tiptap/pm/model';
 import {DOMParser as LinkedomDOMParser} from 'linkedom';
 import {
   createDocumentFormattingExtensions,
@@ -9,6 +10,8 @@ import {
   DocumentCheckboxNode,
   DocumentImageNode,
   DocumentKnowledgeParagraphAttributes,
+  MenstrualHistoryNode,
+  PeriodontalChartNode,
   DocumentProtectedBlockNode,
   DocumentProtectedContentGuard,
   DocumentProtectedNoteNode,
@@ -17,11 +20,15 @@ import {
   DocumentTemplateStructureAttributes,
   DocumentTextBoxMark
 } from '../src/modules/document-center/document-editor-extensions.ts';
+import {createMenstrualHistoryPayload, renderMenstrualHistoryHtml} from '../src/modules/document-center/menstrual-history.ts';
+import {createPeriodontalChartPayload, renderPeriodontalChartHtml} from '../src/modules/document-center/periodontal-chart.ts';
 import {
   composeDocumentTemplateBodyHtml,
   createProtectedImportHtml,
   isLegacyWholePageDocumentHtml,
+  protectLegacyImportedContentHtml,
   protectTemplatePresetHtml,
+  upgradeComposedDocumentTemplateHtml,
   upgradeLegacyWholePageDocumentHtml
 } from '../src/modules/document-center/document-protected-content.ts';
 
@@ -40,7 +47,7 @@ function parsedTestBody(source: string) {
   return new BrowserLikeDOMParser().parseFromString(source, 'text/html').body;
 }
 
-test('document editor registers highlighting, tables, and periodontal chart nodes', () => {
+test('document editor registers highlighting, tables, and medical expression nodes', () => {
   const extensions = createDocumentFormattingExtensions();
   const byName = new Map(extensions.map(extension => [extension.name, extension]));
 
@@ -56,6 +63,59 @@ test('document editor registers highlighting, tables, and periodontal chart node
   assert.equal(byName.has('documentProtectedNote'), true);
   assert.equal(byName.has('documentProtectedContentGuard'), true);
   assert.equal(byName.has('periodontalChart'), true);
+  assert.equal(byName.has('menstrualHistory'), true);
+});
+
+test('medical expression nodes round trip menstrual history and permanent dentition metadata', () => {
+  const menstrual = createMenstrualHistoryPayload({
+    top: '13岁',
+    left: '5天',
+    right: '28天',
+    bottom: '2026-07-27'
+  });
+  const permanentDentition = createPeriodontalChartPayload({18: ['P', 'B']}, ['18'], 'permanent-dentition');
+  const editor = new Editor({
+    extensions: [StarterKit, ...createDocumentFormattingExtensions()],
+    content: {type: 'doc', content: [{type: 'paragraph'}]}
+  });
+  try {
+    const parsed = ProseMirrorDOMParser.fromSchema(editor.schema).parse(parsedTestBody(
+      `${renderMenstrualHistoryHtml(menstrual)}${renderPeriodontalChartHtml(permanentDentition)}`
+    ));
+    assert.equal(parsed.child(0).type.name, 'menstrualHistory');
+    assert.equal(parsed.child(1).type.name, 'periodontalChart');
+    assert.match(String(parsed.child(0).attrs.payload || ''), /^[A-Za-z0-9+/]+={0,2}$/);
+    assert.match(String(parsed.child(1).attrs.payload || ''), /permanent-dentition/);
+  } finally {
+    editor.destroy();
+  }
+
+  const renderMenstrual = MenstrualHistoryNode.config.renderText;
+  const renderDental = PeriodontalChartNode.config.renderText;
+  assert.ok(renderMenstrual);
+  assert.ok(renderDental);
+  assert.equal(renderMenstrual.call(MenstrualHistoryNode, {node: {attrs: {payload: ''}}} as never), '月经史');
+  assert.equal(renderDental.call(PeriodontalChartNode, {
+    node: {attrs: {payload: encodeURIComponent(JSON.stringify(permanentDentition))}}
+  } as never), '恒牙牙位图');
+});
+
+test('medical expression imports keep dedicated protection kinds and editable notes', () => {
+  const menstrual = renderMenstrualHistoryHtml(createMenstrualHistoryPayload({top: '13岁'}));
+  const permanentDentition = renderPeriodontalChartHtml(
+    createPeriodontalChartPayload({11: ['M']}, ['11'], 'permanent-dentition')
+  );
+  const upgraded = protectLegacyImportedContentHtml(`${menstrual}${permanentDentition}`);
+  const body = parsedTestBody(upgraded);
+  const protectedBlocks = Array.from(body.querySelectorAll('[data-document-protected="import"]'));
+  const notes = Array.from(body.querySelectorAll('[data-document-protected-note]'));
+
+  assert.deepEqual(protectedBlocks.map(item => item.getAttribute('data-document-source-kind')), [
+    'menstrual-history',
+    'permanent-dentition'
+  ]);
+  assert.equal(notes.length, 2);
+  assert.equal(notes.every(note => note.querySelector('[data-document-note-content]') !== null), true);
 });
 
 test('protected import HTML persists source metadata and a printable editable note', () => {
@@ -191,6 +251,105 @@ test('legacy page blank blocks remain editable instead of causing the whole arti
   assert.equal(article.querySelector('h2')?.closest('[data-document-protected]')?.getAttribute('data-document-protected'), 'template');
 });
 
+test('protected section headings keep a same-row editable tail without changing adjacent lists', () => {
+  const html = composeDocumentTemplateBodyHtml(
+    '<article><h2 data-template-fixed-field="auxiliary-exam">辅助检查</h2><ol start="3"><li>血常规</li><li>影像检查</li></ol></article>',
+    {},
+    {templateId: 'section-heading-entry'}
+  );
+  const body = parsedTestBody(html);
+  const row = body.querySelector('.document-inline-entry');
+  const heading = row?.querySelector('h2');
+  const editableTail = row?.querySelector('p.document-inline-entry-content[data-document-editable="true"]');
+  const orderedList = body.querySelector('ol');
+
+  assert.ok(row);
+  assert.ok(heading);
+  assert.equal(heading.textContent, '辅助检查');
+  assert.equal(heading.closest('[data-document-protected="template"]')?.parentElement, row);
+  assert.ok(editableTail);
+  assert.equal(editableTail.getAttribute('contenteditable'), 'true');
+  assert.equal(editableTail.closest('[data-document-protected]'), null);
+  assert.ok(orderedList);
+  assert.equal(orderedList.getAttribute('start'), '3');
+  assert.deepEqual(Array.from(orderedList.children).map(item => item.textContent), ['血常规', '影像检查']);
+  assert.equal(orderedList.closest('[data-document-protected="template"]') !== null, true);
+
+  const parserEditor = new Editor({
+    extensions: [
+      StarterKit,
+      ...createDocumentFormattingExtensions({preserveTemplateStructure: true, protectTemplateFields: true})
+    ],
+    content: {type: 'doc', content: [{type: 'paragraph'}]}
+  });
+  const parsed = ProseMirrorDOMParser.fromSchema(parserEditor.schema).parse(body);
+  parserEditor.destroy();
+
+  const editor = new Editor({
+    extensions: [
+      StarterKit,
+      ...createDocumentFormattingExtensions({preserveTemplateStructure: true, protectTemplateFields: true})
+    ],
+    content: parsed.toJSON()
+  });
+  try {
+    let editablePosition = -1;
+    let headingTextPosition = -1;
+    let listBefore: ReturnType<ProseMirrorNode['toJSON']> | undefined;
+    editor.state.doc.descendants((node, position) => {
+      if (node.type.name === 'paragraph' && node.attrs.documentEditable === 'true' && String(node.attrs.htmlClass || '').includes('document-inline-entry-content')) {
+        editablePosition = position;
+      }
+      if (node.isText && node.text === '辅助检查') headingTextPosition = position;
+      if (node.type.name === 'orderedList') listBefore = node.toJSON();
+    });
+    assert.ok(editablePosition >= 0);
+    assert.ok(headingTextPosition >= 0);
+    assert.ok(listBefore);
+    assert.equal(
+      documentTransactionPreservesProtectedContent(
+        editor.state.tr.insertText('修改', headingTextPosition, headingTextPosition + 2),
+        editor.state,
+        true
+      ),
+      false
+    );
+    assert.equal(editor.commands.setTextSelection(editablePosition + 1), true);
+    assert.equal(editor.commands.insertContent({type: 'text', text: '未见明显异常'}), true);
+
+    let editableText = '';
+    let headingText = '';
+    let listAfter: ReturnType<ProseMirrorNode['toJSON']> | undefined;
+    editor.state.doc.descendants(node => {
+      if (node.type.name === 'paragraph' && node.attrs.documentEditable === 'true' && String(node.attrs.htmlClass || '').includes('document-inline-entry-content')) {
+        editableText = node.textContent;
+      }
+      if (node.type.name === 'heading' && node.attrs.templateFixedField === 'auxiliary-exam') headingText = node.textContent;
+      if (node.type.name === 'orderedList') listAfter = node.toJSON();
+    });
+    assert.equal(editableText, '未见明显异常');
+    assert.equal(headingText, '辅助检查');
+    assert.deepEqual(listAfter, listBefore);
+  } finally {
+    editor.destroy();
+  }
+});
+
+test('saved composed documents upgrade whole-row protected headings only once', () => {
+  const legacy = '<div data-document-composed-template="true" data-document-template-id="legacy-heading"><article><section data-document-protected="template" data-document-protected-id="legacy-auxiliary" data-document-source-kind="template" contenteditable="false"><h2 data-template-fixed-field="auxiliary-exam">辅助检查</h2></section><p data-document-editable="true">原有正文</p></article></div>';
+  const upgraded = upgradeComposedDocumentTemplateHtml(legacy);
+  const upgradedAgain = upgradeComposedDocumentTemplateHtml(upgraded);
+  const body = parsedTestBody(upgradedAgain);
+
+  assert.notEqual(upgraded, legacy);
+  assert.equal(upgradedAgain, upgraded);
+  assert.equal(body.querySelectorAll('.document-inline-entry').length, 1);
+  assert.equal(body.querySelectorAll('.document-inline-entry-content[data-document-editable="true"]').length, 1);
+  assert.equal(body.querySelector('.document-inline-entry h2')?.textContent, '辅助检查');
+  assert.equal(body.querySelector('.document-inline-entry h2')?.closest('[data-document-protected="template"]')?.getAttribute('data-document-protected-id'), 'legacy-auxiliary');
+  assert.equal(body.textContent?.includes('原有正文'), true);
+});
+
 function createProtectedContentEditor() {
   return new Editor({
     extensions: [StarterKit, ...createDocumentFormattingExtensions()],
@@ -264,7 +423,7 @@ test('template structure survives visual editor HTML round trips', () => {
           },
           {
             type: 'documentTemplateContainer',
-            attrs: {tag: 'div', documentEditable: 'true'},
+            attrs: {tag: 'div', documentEditable: 'true', documentContentSlot: 'true'},
             content: [{type: 'paragraph'}]
           }
         ]
@@ -282,6 +441,7 @@ test('template structure survives visual editor HTML round trips', () => {
     assert.equal(container.attrs.templateRoot, 'true');
     assert.equal(container.child(0).attrs.templateFixedField, 'document-title');
     assert.equal(container.child(1).attrs.documentEditable, 'true');
+    assert.equal(container.child(1).attrs.documentContentSlot, 'true');
 
     const renderContainer = container.type.spec.toDOM;
     assert.ok(renderContainer);
@@ -294,6 +454,11 @@ test('template structure survives visual editor HTML round trips', () => {
     assert.ok(renderHeading);
     const headingSpec = renderHeading(heading) as unknown[];
     assert.equal((headingSpec[1] as Record<string, string>)['data-template-fixed-field'], 'document-title');
+    const editable = container.child(1);
+    const renderEditable = editable.type.spec.toDOM;
+    assert.ok(renderEditable);
+    const editableSpec = renderEditable(editable) as unknown[];
+    assert.equal((editableSpec[1] as Record<string, string>)['data-document-content-slot'], 'true');
   } finally {
     editor.destroy();
   }
@@ -324,7 +489,7 @@ test('clinical editor protects fixed template fields while leaving editable regi
           },
           {
             type: 'documentTemplateContainer',
-            attrs: {tag: 'div', documentEditable: 'true'},
+            attrs: {tag: 'div', documentEditable: 'true', documentContentSlot: 'true'},
             content: [{type: 'paragraph', content: [{type: 'text', text: '可编辑正文'}]}]
           }
         ]
@@ -333,12 +498,19 @@ test('clinical editor protects fixed template fields while leaving editable regi
   });
   try {
     let headingPosition = -1;
+    let editableContainerPosition = -1;
+    let editableContainerSize = 0;
     let editableTextPosition = -1;
     editor.state.doc.descendants((node, position) => {
       if (node.type.name === 'heading') headingPosition = position;
+      if (node.type.name === 'documentTemplateContainer' && node.attrs.documentContentSlot === 'true') {
+        editableContainerPosition = position;
+        editableContainerSize = node.nodeSize;
+      }
       if (node.isText && node.text === '可编辑正文') editableTextPosition = position;
     });
     assert.ok(headingPosition >= 0);
+    assert.ok(editableContainerPosition >= 0);
     assert.ok(editableTextPosition >= 0);
 
     const fixedTextPosition = headingPosition + 1;
@@ -358,6 +530,14 @@ test('clinical editor protects fixed template fields while leaving editable regi
       ),
       true
     );
+    assert.equal(
+      documentTransactionPreservesProtectedContent(
+        editor.state.tr.delete(editableContainerPosition, editableContainerPosition + editableContainerSize),
+        editor.state,
+        true
+      ),
+      false
+    );
   } finally {
     editor.destroy();
   }
@@ -369,6 +549,14 @@ test('notes after protected imports remain editable and printable', () => {
     const protectedBlock = editor.state.doc.firstChild;
     assert.ok(protectedBlock);
     const notePosition = protectedBlock.nodeSize;
+    const note = editor.state.doc.child(1);
+    assert.equal(
+      documentTransactionPreservesProtectedContent(
+        editor.state.tr.delete(notePosition, notePosition + note.nodeSize),
+        editor.state
+      ),
+      false
+    );
     assert.equal(editor.commands.setTextSelection(notePosition + 1), true);
     assert.equal(editor.commands.insertContent({type: 'text', text: '患者已知晓'}), true);
     assert.equal(editor.state.doc.child(1).textContent, '患者已知晓');
@@ -394,14 +582,15 @@ test('protected import HTML keeps an editable note when parsed by the clinical e
   });
   const editor = new Editor({
     extensions: [StarterKit, ...createDocumentFormattingExtensions()],
-    content: html
+    content: {type: 'doc', content: [{type: 'paragraph'}]}
   });
   try {
-    assert.equal(editor.state.doc.childCount, 2);
-    assert.equal(editor.state.doc.child(0).type.name, 'documentProtectedBlock');
-    assert.equal(editor.state.doc.child(1).type.name, 'documentProtectedNote');
-    assert.match(editor.getHTML(), /data-document-protected-note="true"/);
-    assert.match(editor.getHTML(), /data-document-note-content="true"/);
+    const parsed = ProseMirrorDOMParser.fromSchema(editor.schema).parse(parsedTestBody(html));
+    const childTypes = Array.from({length: parsed.childCount}, (_, index) => parsed.child(index).type.name);
+    assert.deepEqual(childTypes, ['documentProtectedBlock', 'documentProtectedNote']);
+    assert.equal(parsed.child(0).attrs.protectedId, 'exam-note-round-trip');
+    assert.equal(parsed.child(1).attrs.protectedId, 'exam-note-round-trip');
+    assert.equal(parsed.child(1).attrs.sourceKind, 'exam');
   } finally {
     editor.destroy();
   }

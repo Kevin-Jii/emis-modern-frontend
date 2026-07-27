@@ -20,8 +20,10 @@
 
 ## 当前状态
 
-Go 后端 `docs/backend-migration-status.md` 将人员维护标记为 `ANALYZED`：平台用户、角色和部门已存在，但排班、交接和人员维护业务资源尚未迁移；服务路由中也没有 `/api/v1/projects/{projectId}/personnel/*` handler。
+- `/personnel/basic-information` 已接入项目级组织人员查询、分配、编辑和移除接口。
+- `/personnel/schedules` 已实现护士周排班页面，调用 `GET /api/v1/projects/{projectId}/personnel/pai-ban-by-date` 与 `PUT /api/v1/projects/{projectId}/personnel/update-pai-ban-by-date`。页面支持周切换、筛选、单人编辑、批量填班、复制上周、并发冲突提示和未保存保护。
+- 其余七个页面继续显示迁移状态，不调用 legacy `.json` 接口，也不展示 mock 业务数据。
 
-因此当前 Vue 3 模块只登记真实旧契约并显示迁移状态页，不发送根据旧接口推断出的 URL，不调用 legacy `.json` 接口，也不展示 mock 业务数据。待后端补齐 REST、OpenAPI、项目隔离、操作权限位和审计后，再按同一契约清单逐页切换为真实页面。
+`PersonnelMaintainPage.vue` 根据正式路径、旧动态路由名和旧组件路径分发组织配置、护士排班或迁移状态页。`personnel-maintain-routes.ts` 同步提供九个页面的显式组件映射；后端也可以将排班菜单的组件键直接配置为 `personnel-schedule`。
 
-`personnel-maintain-routes.ts` 已提供九个正式路径、旧动态路由名和旧组件路径的显式映射。共享 `route-whitelist.ts` 的 import/spread 由主会话统一整合，本模块不修改共享路由文件。
+排班页面只消费后端返回的人员、班次字典、排班记录、权限和版本。后端资源未注册、无权限或发生版本冲突时，页面显示真实错误并停止写操作。

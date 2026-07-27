@@ -5,6 +5,7 @@ import TextAlign from '@tiptap/extension-text-align';
 import {Color, FontSize, LineHeight, TextStyle} from '@tiptap/extension-text-style';
 import type {Node as ProseMirrorNode} from '@tiptap/pm/model';
 import {NodeSelection, Plugin, PluginKey, type EditorState, type Transaction} from '@tiptap/pm/state';
+import {decodeMenstrualHistoryPayload, renderMenstrualHistoryHtml} from './menstrual-history';
 import {decodePeriodontalChartPayload, renderPeriodontalChartHtml} from './periodontal-chart';
 import {
   createProtectedImportHtml,
@@ -146,6 +147,7 @@ function renderedDataAttribute(name: string, value: unknown) {
 }
 
 const DOCUMENT_PROTECTED_NODE = 'documentProtectedBlock';
+const DOCUMENT_PROTECTED_NOTE_NODE = 'documentProtectedNote';
 const protectedContentGuardKey = new PluginKey('documentProtectedContentGuard');
 
 type DocumentFormattingExtensionOptions = {
@@ -155,21 +157,79 @@ type DocumentFormattingExtensionOptions = {
 
 type ProtectedNodeSnapshot = {
   id: string;
-  node: ProseMirrorNode;
+  kind: 'content' | 'note';
+  node?: ProseMirrorNode;
+  shell?: string;
 };
 
 function protectedNodeSnapshots(documentNode: ProseMirrorNode, protectTemplateFields = false) {
   const snapshots: ProtectedNodeSnapshot[] = [];
   documentNode.descendants(node => {
     if (node.type.name === DOCUMENT_PROTECTED_NODE) {
-      snapshots.push({id: `protected:${String(node.attrs.protectedId || '')}`, node});
+      snapshots.push({id: `protected:${String(node.attrs.protectedId || '')}`, kind: 'content', node});
+      return false;
+    }
+    if (node.type.name === DOCUMENT_PROTECTED_NOTE_NODE) {
+      snapshots.push({
+        id: `note:${String(node.attrs.protectedId || '')}`,
+        kind: 'note',
+        shell: JSON.stringify({protectedId: node.attrs.protectedId || '', sourceKind: node.attrs.sourceKind || 'other'})
+      });
       return false;
     }
     const fixedField = protectTemplateFields ? String(node.attrs.templateFixedField || '') : '';
-    if (fixedField) snapshots.push({id: `template:${fixedField}`, node});
+    if (fixedField) snapshots.push({id: `template:${fixedField}`, kind: 'content', node});
     return true;
   });
   return snapshots;
+}
+
+const templateSkeletonAttributeNames = [
+  'composedTemplate', 'documentContentSlot', 'documentEditable', 'htmlClass', 'htmlId', 'htmlStyle',
+  'templateFixedField', 'templateRoot', 'tag'
+] as const;
+
+function templateSkeletonNode(node: ProseMirrorNode, root = false): Record<string, unknown> | undefined {
+  if (node.type.name === DOCUMENT_PROTECTED_NODE) {
+    if (node.attrs.protection !== 'template') return undefined;
+    return {type: node.type.name, protectedId: String(node.attrs.protectedId || '')};
+  }
+  if (node.type.name === DOCUMENT_PROTECTED_NOTE_NODE) return undefined;
+
+  const attrs: Record<string, unknown> = {};
+  templateSkeletonAttributeNames.forEach(name => {
+    const value = node.attrs[name];
+    if (value !== undefined && value !== null && value !== '') attrs[name] = value;
+  });
+  const children: Record<string, unknown>[] = [];
+  node.forEach(child => {
+    const snapshot = templateSkeletonNode(child);
+    if (snapshot) children.push(snapshot);
+  });
+  if (!root && !Object.keys(attrs).length && !children.length) return undefined;
+  return {type: node.type.name, attrs, children};
+}
+
+function templateSkeleton(documentNode: ProseMirrorNode) {
+  return JSON.stringify(templateSkeletonNode(documentNode, true));
+}
+
+function protectedImportNotesAreValid(node: ProseMirrorNode): boolean {
+  const children: ProseMirrorNode[] = [];
+  node.forEach(child => children.push(child));
+  for (let index = 0; index < children.length; index += 1) {
+    const child = children[index]!;
+    if (child.type.name === DOCUMENT_PROTECTED_NODE && child.attrs.protection === 'import') {
+      const note = children[index + 1];
+      if (note?.type.name !== DOCUMENT_PROTECTED_NOTE_NODE || note.attrs.protectedId !== child.attrs.protectedId) return false;
+    }
+    if (child.type.name === DOCUMENT_PROTECTED_NOTE_NODE) {
+      const protectedBlock = children[index - 1];
+      if (protectedBlock?.type.name !== DOCUMENT_PROTECTED_NODE || protectedBlock.attrs.protectedId !== child.attrs.protectedId) return false;
+    }
+    if (child.type.name !== DOCUMENT_PROTECTED_NODE && !protectedImportNotesAreValid(child)) return false;
+  }
+  return true;
 }
 
 export function documentTransactionPreservesProtectedContent(
@@ -179,11 +239,18 @@ export function documentTransactionPreservesProtectedContent(
 ) {
   if (!transaction.docChanged || transaction.getMeta('preventUpdate') === true) return true;
   const previous = protectedNodeSnapshots(state.doc, protectTemplateFields);
-  if (!previous.length) return true;
   const protectedIds = new Set(previous.map(entry => entry.id));
   const next = protectedNodeSnapshots(transaction.doc, protectTemplateFields).filter(entry => protectedIds.has(entry.id));
   if (next.length !== previous.length) return false;
-  return previous.every((entry, index) => entry.id === next[index]?.id && entry.node.eq(next[index]!.node));
+  const protectedContentMatches = previous.every((entry, index) => {
+    const nextEntry = next[index];
+    if (!nextEntry || entry.id !== nextEntry.id || entry.kind !== nextEntry.kind) return false;
+    if (entry.kind === 'note') return entry.shell === nextEntry.shell;
+    return Boolean(entry.node && nextEntry.node && entry.node.eq(nextEntry.node));
+  });
+  if (!protectedContentMatches) return false;
+  if (protectTemplateFields && templateSkeleton(state.doc) !== templateSkeleton(transaction.doc)) return false;
+  return protectedImportNotesAreValid(transaction.doc);
 }
 
 function protectedTemplateField(node: ProseMirrorNode | null | undefined) {
@@ -198,12 +265,13 @@ function selectionTouchesProtectedContent(
   const {selection} = state;
   if (selection instanceof NodeSelection && (
     selection.node.type.name === DOCUMENT_PROTECTED_NODE
+    || selection.node.type.name === DOCUMENT_PROTECTED_NOTE_NODE
     || (protectTemplateFields && protectedTemplateField(selection.node))
   )) return true;
   if (!selection.empty) {
     let touchesProtected = false;
     state.doc.nodesBetween(selection.from, selection.to, node => {
-      if (node.type.name === DOCUMENT_PROTECTED_NODE || (protectTemplateFields && protectedTemplateField(node))) {
+      if (node.type.name === DOCUMENT_PROTECTED_NODE || node.type.name === DOCUMENT_PROTECTED_NOTE_NODE || (protectTemplateFields && protectedTemplateField(node))) {
         touchesProtected = true;
         return false;
       }
@@ -213,6 +281,7 @@ function selectionTouchesProtectedContent(
   }
   const adjacent = direction === 'backward' ? selection.$from.nodeBefore : selection.$from.nodeAfter;
   return adjacent?.type.name === DOCUMENT_PROTECTED_NODE
+    || adjacent?.type.name === DOCUMENT_PROTECTED_NOTE_NODE
     || (protectTemplateFields && protectedTemplateField(adjacent));
 }
 
@@ -240,6 +309,14 @@ const templateStructureAttributes = {
     renderHTML: (attributes: Record<string, unknown>) => renderedHtmlAttribute(
       'data-document-editable',
       attributes.documentEditable
+    )
+  },
+  documentContentSlot: {
+    default: null,
+    parseHTML: (element: HTMLElement) => parsedHtmlAttribute(element, 'data-document-content-slot'),
+    renderHTML: (attributes: Record<string, unknown>) => renderedHtmlAttribute(
+      'data-document-content-slot',
+      attributes.documentContentSlot
     )
   },
   htmlClass: {
@@ -427,7 +504,7 @@ function parsedProtectionKind(element: HTMLElement) {
 
 function parsedProtectedSourceKind(element: HTMLElement): DocumentProtectedSourceKind {
   const kind = element.getAttribute('data-document-source-kind') || '';
-  return ['exam', 'imaging', 'knowledge', 'nrs-face', 'periodontal', 'score', 'template', 'vitals'].includes(kind)
+  return ['exam', 'imaging', 'knowledge', 'menstrual-history', 'nrs-face', 'permanent-dentition', 'periodontal', 'score', 'template', 'vitals'].includes(kind)
     ? kind as DocumentProtectedSourceKind
     : 'other';
 }
@@ -518,7 +595,8 @@ export const DocumentProtectedBlockNode = TiptapNode.create({
 });
 
 export const DocumentProtectedNoteNode = TiptapNode.create({
-  name: 'documentProtectedNote',
+  name: DOCUMENT_PROTECTED_NOTE_NODE,
+  priority: 1000,
   group: 'block',
   content: 'inline*',
   defining: true,
@@ -540,8 +618,8 @@ export const DocumentProtectedNoteNode = TiptapNode.create({
 
   parseHTML() {
     return [
-      {tag: 'p[data-document-protected-note]', contentElement: '[data-document-note-content]'},
-      {tag: 'div[data-document-protected-note]', contentElement: '[data-document-note-content]'}
+      {tag: 'p[data-document-protected-note]', contentElement: '[data-document-note-content]', priority: 1000},
+      {tag: 'div[data-document-protected-note]', contentElement: '[data-document-note-content]', priority: 1000}
     ];
   },
 
@@ -827,8 +905,43 @@ export const PeriodontalChartNode = TiptapNode.create({
     return parsed.body.firstElementChild as HTMLElement;
   },
 
+  renderText({node}) {
+    const payload = decodePeriodontalChartPayload(String(node.attrs.payload || ''));
+    return payload.chartType === 'permanent-dentition' ? '恒牙牙位图' : '牙周图';
+  }
+});
+
+export const MenstrualHistoryNode = TiptapNode.create({
+  name: 'menstrualHistory',
+  group: 'block',
+  atom: true,
+  selectable: true,
+
+  addAttributes() {
+    return {
+      payload: {
+        default: '',
+        parseHTML: element => element.getAttribute('data-menstrual-history') || '',
+        renderHTML: attributes => attributes.payload ? {
+          'data-menstrual-history': attributes.payload,
+          'data-schema-version': '1'
+        } : {}
+      }
+    };
+  },
+
+  parseHTML() {
+    return [{tag: 'figure[data-menstrual-history]'}];
+  },
+
+  renderHTML({node}) {
+    const payload = decodeMenstrualHistoryPayload(String(node.attrs.payload || ''));
+    const parsed = new DOMParser().parseFromString(renderMenstrualHistoryHtml(payload), 'text/html');
+    return parsed.body.firstElementChild as HTMLElement;
+  },
+
   renderText() {
-    return '牙周图';
+    return '月经史';
   }
 });
 
@@ -850,7 +963,8 @@ export function createDocumentFormattingExtensions(options: DocumentFormattingEx
     DocumentCheckboxNode,
     DocumentRadioNode,
     DocumentImageNode,
-    PeriodontalChartNode
+    PeriodontalChartNode,
+    MenstrualHistoryNode
   ];
   if (options.preserveTemplateStructure) {
     extensions.splice(11, 0, DocumentTemplateStructureAttributes, DocumentTemplateContainerNode);

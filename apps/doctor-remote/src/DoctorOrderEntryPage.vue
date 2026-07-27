@@ -2,7 +2,6 @@
 import {computed, onMounted, reactive, ref, watch} from 'vue';
 import {useRoute, useRouter} from 'vue-router';
 import type {BusinessApplicationProps} from '@emis/runtime-contract';
-import {WorkstationPatientList, type WorkstationPatient} from '@emis/ui-vue';
 import {
   ElAlert,
   ElButton,
@@ -24,13 +23,12 @@ import {
   ElTableColumn,
   ElTag
 } from 'element-plus';
-import {Back, Check, CopyDocument, Delete, Edit, Plus, Printer, Refresh} from '@element-plus/icons-vue';
+import {Check, CopyDocument, Delete, Edit, Plus, Printer, Refresh} from '@element-plus/icons-vue';
 import {
   createDoctorOrder,
   deleteDoctorOrder,
   getDoctorOrderEntryOptions,
   getDoctorOrderEntryPatient,
-  listDoctorPatients,
   listDoctorOrderEntryItems,
   listDoctorParentOrders,
   listDoctorRecords,
@@ -76,9 +74,7 @@ const batchSaving = ref(false);
 const errorMessage = ref('');
 const optionMessage = ref('');
 const patient = ref<DoctorPatient>();
-const patients = ref<DoctorPatient[]>([]);
-const patientSearch = ref('');
-const loadingPatients = ref(false);
+const navbarContextTarget = ref<HTMLElement | null>(null);
 const orders = ref<DisplayOrder[]>([]);
 const permissions = ref<DoctorPermissionSet>({query: false, create: false, update: false, delete: false, export: false});
 const selectedOrders = ref<DisplayOrder[]>([]);
@@ -137,7 +133,6 @@ const canSubmitSelection = computed(() => selectedOrders.value.some(order => ord
 const canStopSelection = computed(() => selectedOrders.value.some(order => ['PENDING', 'ACTIVE', 'SPLIT'].includes(order.state)));
 const canDeleteSelection = computed(() => selectedOrders.value.some(order => order.state === 'PENDING'));
 const hasDiagnosis = computed(() => Boolean(textValue(patient.value?.jbzdDes || patient.value?.hisYsZd || patient.value?.preDgnCod).trim()));
-const selectedPatientArea = computed(() => patientArea(patient.value));
 
 function nowText() {
   const date = new Date();
@@ -201,63 +196,9 @@ function patientBed() {
   return textValue(source?.bedNum || source?.bedNumber || source?.lqBedNam || source?.lgBedNam || source?.fssBedNam || source?.frlgBedNam || source?.cyBed) || '-';
 }
 
-function patientArea(source: DoctorPatient | undefined): '290' | '291' | '292' {
-  if (!source) return '290';
-  const explicit = textValue(source.bedPlace || source.type);
-  if (explicit === '290' || explicit === '291' || explicit === '292') return explicit;
-  const bed = textValue(source.bedNum || source.bedNumber);
-  const prefix = bed.match(/(?:^|[-_])(290|291|292)(?:[-_]|$)/)?.[1];
-  if (prefix === '290' || prefix === '291' || prefix === '292') return prefix;
-  if (source.lqBedNam) return '291';
-  if (source.fssBedNam || source.frlgBedNam) return '292';
-  return '290';
-}
-
 async function loadPatient() {
+  patient.value = patientFallback();
   patient.value = await getDoctorOrderEntryPatient(context.value, emgSeq.value);
-}
-
-async function loadPatients() {
-  loadingPatients.value = true;
-  try {
-    const pageSize = 100;
-    const result = await listDoctorPatients(context.value, 'DOCTOR_ORDER', {pageNum: 1, pageSize});
-    const rows = [...result.rows];
-    let pageNum = 2;
-    while (rows.length < result.total && pageNum <= 100) {
-      const next = await listDoctorPatients(context.value, 'DOCTOR_ORDER', {pageNum, pageSize});
-      rows.push(...next.rows);
-      if (!next.rows.length) break;
-      pageNum += 1;
-    }
-    patients.value = rows;
-  } catch {
-    patients.value = [];
-  } finally {
-    loadingPatients.value = false;
-  }
-}
-
-function ensureSelectedPatientInList() {
-  if (!patient.value) return;
-  if (!patients.value.some(item => Number(item.emgSeq) === Number(patient.value?.emgSeq))) {
-    patients.value.unshift(patient.value);
-  }
-}
-
-function selectPatient(source: WorkstationPatient) {
-  const nextEmgSeq = numberValue(source.emgSeq);
-  if (!nextEmgSeq || nextEmgSeq === emgSeq.value) return;
-  void router.replace({
-    path: route.path,
-    query: {
-      ...route.query,
-      emgSeq: String(nextEmgSeq),
-      patientId: source.patientId ? String(source.patientId) : undefined,
-      patientName: textValue(source.cstNam) || undefined,
-      vstCad: textValue(source.vstCad) || undefined
-    }
-  });
 }
 
 async function loadOrders() {
@@ -313,8 +254,7 @@ async function loadPage() {
   loading.value = true;
   errorMessage.value = '';
   try {
-    await Promise.all([loadPatient(), loadPatients(), loadOrders(), loadOptions()]);
-    ensureSelectedPatientInList();
+    await Promise.all([loadPatient(), loadOrders(), loadOptions()]);
     await Promise.all([loadParentOrders(), searchCatalogNow('')]);
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '医嘱开设页面加载失败';
@@ -710,15 +650,6 @@ function printOrders() {
   popup.print();
 }
 
-function goBack() {
-  const returnTo = textValue(route.query.returnTo);
-  if (returnTo.startsWith('/')) {
-    void router.push({path: returnTo, query: {...route.query, returnTo: undefined}});
-    return;
-  }
-  router.back();
-}
-
 function openPatientDocument() {
   void router.push({
     path: '/documents/records',
@@ -736,36 +667,27 @@ function openPatientDocument() {
 
 watch(() => [form.dosage, form.days, form.frequencyCode], recalculateQuantity);
 watch(() => route.query.emgSeq, () => void loadPage());
-onMounted(loadPage);
+onMounted(() => {
+  navbarContextTarget.value = document.getElementById('business-navbar-context');
+  void loadPage();
+});
 </script>
 
 <template>
   <section v-loading="loading" class="doctor-order-entry-page" aria-label="开设医嘱">
-    <WorkstationPatientList
-      v-model:search="patientSearch"
-      :patients="patients"
-      :selected-emg-seq="emgSeq"
-      :default-area="selectedPatientArea"
-      :loading="loadingPatients"
-      :show-header="false"
-      :show-search="false"
-      title="在床患者"
-      @patient-selected="selectPatient"
-      @refresh="loadPage"
-    />
-
     <main class="order-entry-main">
-      <header v-if="patient" class="patient-context-band">
-        <ElButton text :icon="Back" title="返回患者列表" class="back-button" @click="goBack">返回</ElButton>
-        <strong class="patient-name">{{ patient.cstNam || route.query.patientName || '-' }}</strong>
-        <span>性别：{{ patientSex() }}</span>
-        <span>年龄：{{ patientAge() }}</span>
-        <span>科室/床位：{{ patient.emgFkCodName || '-' }}/{{ patientBed() }}</span>
-        <span>余额：{{ patient.yjkzye || patient.yjkzje || 0 }} 元</span>
-        <span class="green-channel">绿通：<ElTag v-if="Number(patient.grnChl) === 1 || Number(patient.grnChlPat) === 1" size="small" type="success" effect="dark">绿</ElTag><b v-else>/</b></span>
-        <span>病人性质：{{ patient.brxz || '/' }}</span>
-        <span class="patient-diagnosis" :title="textValue(patient.jbzdDes || patient.hisYsZd || patient.preDgnCod)">诊断：{{ patient.jbzdDes || patient.hisYsZd || patient.preDgnCod || '/' }}</span>
-      </header>
+      <Teleport v-if="patient" :to="navbarContextTarget || 'body'" :disabled="!navbarContextTarget">
+        <div class="patient-navbar-context" :class="{'is-inline': !navbarContextTarget}" aria-label="当前患者信息">
+          <strong class="patient-name">{{ patient.cstNam || route.query.patientName || '-' }}</strong>
+          <span>性别：{{ patientSex() }}</span>
+          <span>年龄：{{ patientAge() }}</span>
+          <span class="patient-department">科室/床位：{{ patient.emgFkCodName || '-' }}/{{ patientBed() }}</span>
+          <span class="patient-balance">余额：{{ patient.yjkzye || patient.yjkzje || 0 }} 元</span>
+          <span class="green-channel">绿通：<ElTag v-if="Number(patient.grnChl) === 1 || Number(patient.grnChlPat) === 1" size="small" type="success" effect="dark">绿</ElTag><b v-else>/</b></span>
+          <span class="patient-nature">病人性质：{{ patient.brxz || '/' }}</span>
+          <span class="patient-diagnosis" :title="textValue(patient.jbzdDes || patient.hisYsZd || patient.preDgnCod)">诊断：{{ patient.jbzdDes || patient.hisYsZd || patient.preDgnCod || '/' }}</span>
+        </div>
+      </Teleport>
 
       <ElAlert v-if="errorMessage" class="order-entry-alert" type="error" :closable="false" show-icon :title="errorMessage" />
       <ElAlert v-else-if="optionMessage" class="order-entry-alert" type="warning" :closable="false" show-icon :title="`部分医嘱选项未加载：${optionMessage}`" />
@@ -958,40 +880,19 @@ onMounted(loadPage);
 
 <style scoped>
 .doctor-order-entry-page {
-  display: grid;
+  display: flex;
   width: 100%;
   height: 100%;
   min-width: 0;
   min-height: 620px;
-  grid-template-columns: 350px minmax(0, 1fr);
   overflow: hidden;
   color: #263746;
-  border-top: 1px solid #dcdfe6;
   background: #fff;
-}
-.doctor-order-entry-page > :deep(.workstation-patient-list) {
-  border-right: 1px solid #dcdfe6;
-}
-.doctor-order-entry-page > :deep(.workstation-patient-list__tabs button) {
-  min-height: 30px;
-  font-size: 12px;
-}
-.doctor-order-entry-page > :deep(.workstation-patient-row) {
-  min-height: 50px;
-  grid-template-columns: 42px minmax(0, 1fr) 34px;
-  padding: 6px 9px;
-}
-.doctor-order-entry-page > :deep(.workstation-patient-row.selected) {
-  box-shadow: none;
-  color: #fff;
-  background: #409eff;
-}
-.doctor-order-entry-page > :deep(.workstation-patient-row.selected *) {
-  color: inherit;
 }
 
 .order-entry-main {
   display: flex;
+  flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
   flex-direction: column;
@@ -1000,24 +901,23 @@ onMounted(loadPage);
 }
 .order-entry-alert { flex: 0 0 auto; border-radius: 0; }
 
-.patient-context-band {
+.patient-navbar-context {
   display: flex;
-  min-height: 50px;
-  flex: 0 0 50px;
+  width: 100%;
+  min-width: 0;
   align-items: center;
-  gap: 18px;
-  padding: 0 12px;
+  gap: 14px;
   overflow: hidden;
   color: #fff;
-  background: #409eff;
-  font-size: 12px;
+  font-size: 11px;
+  line-height: 1.2;
 }
-.back-button { flex: 0 0 auto; color: #fff !important; }
-.patient-name { flex: 0 0 auto; font-size: 18px; }
-.patient-context-band > span { flex: 0 0 auto; white-space: nowrap; }
-.patient-context-band .green-channel { display: inline-flex; align-items: center; gap: 4px; }
-.patient-context-band .green-channel b { font-weight: 400; }
-.patient-diagnosis { min-width: 100px; flex: 1 1 auto !important; overflow: hidden; text-overflow: ellipsis; }
+.patient-navbar-context.is-inline { min-height: 50px; flex: 0 0 50px; padding: 0 12px; background: #409eff; }
+.patient-navbar-context > * { flex: 0 0 auto; white-space: nowrap; }
+.patient-navbar-context .patient-name { overflow: hidden; max-width: 14ch; text-overflow: ellipsis; font-size: 15px; }
+.patient-navbar-context .green-channel { display: inline-flex; align-items: center; gap: 4px; }
+.patient-navbar-context .green-channel b { font-weight: 400; }
+.patient-navbar-context .patient-diagnosis { min-width: 80px; flex: 1 1 160px; overflow: hidden; text-overflow: ellipsis; }
 .clinical-prerequisite { display: flex; min-height: 38px; flex: 0 0 auto; align-items: center; justify-content: center; gap: 12px; padding: 4px 12px; border-bottom: 1px solid #f1d29a; color: #875a11; background: #fff7e6; font-size: 12px; }
 
 .order-list-panel {
@@ -1065,7 +965,7 @@ onMounted(loadPage);
 .legacy-order-form {
   display: grid;
   min-width: 820px;
-  grid-template-columns: repeat(12, minmax(70px, 1fr));
+  grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 6px 8px;
   padding: 7px 8px;
   font-weight: 600;
@@ -1112,18 +1012,17 @@ onMounted(loadPage);
 .catalog-option small { flex: 0 0 auto; color: #8a96a0; font-size: 10px; }
 
 @media (max-width: 1180px) {
-  .doctor-order-entry-page { grid-template-columns: 260px minmax(0, 1fr); }
-  .patient-context-band { gap: 10px; }
-  .patient-context-band > span:nth-of-type(4),
-  .patient-context-band > span:nth-of-type(6) { display: none; }
+  .patient-navbar-context { gap: 10px; }
+  .patient-navbar-context .patient-balance,
+  .patient-navbar-context .patient-nature { display: none; }
 }
 
 @media (max-width: 900px) {
-  .doctor-order-entry-page { display: flex; height: auto; min-height: 900px; flex-direction: column; overflow: visible; }
-  .doctor-order-entry-page > :deep(.workstation-patient-list) { max-height: 220px; flex: 0 0 220px; border-right: 0; border-bottom: 1px solid #dcdfe6; }
+  .doctor-order-entry-page { height: auto; min-height: 900px; overflow: visible; }
   .order-entry-main { min-height: 680px; }
-  .patient-context-band { overflow-x: auto; }
-  .patient-context-band > span { display: inline !important; }
+  .patient-navbar-context { overflow-x: auto; }
+  .patient-navbar-context .patient-department,
+  .patient-navbar-context .green-channel { display: none; }
   .order-editor-panel { flex-basis: 210px; }
 }
 </style>

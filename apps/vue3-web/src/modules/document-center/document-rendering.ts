@@ -98,10 +98,11 @@ function sanitizeInlineStyle(source: string, ownerDocument: globalThis.Document)
   probe.style.cssText = source;
   const declarations: string[] = [];
   for (let index = 0; index < probe.style.length; index += 1) {
-    const property = probe.style.item(index).toLowerCase();
+    const indexedStyle = probe.style as CSSStyleDeclaration & Record<number, string>;
+    const property = (typeof probe.style.item === 'function' ? probe.style.item(index) : indexedStyle[index] || '').toLowerCase();
     const value = probe.style.getPropertyValue(property).trim();
     if (!ALLOWED_STYLE_PROPERTIES.has(property) || !value || UNSAFE_STYLE_VALUE.test(value)) continue;
-    const priority = probe.style.getPropertyPriority(property);
+    const priority = typeof probe.style.getPropertyPriority === 'function' ? probe.style.getPropertyPriority(property) : '';
     declarations.push(`${property}: ${value}${priority ? ' !important' : ''}`);
   }
   return declarations.join('; ');

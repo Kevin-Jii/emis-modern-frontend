@@ -35,6 +35,16 @@ export type DrugRegistrationQuery = {
   pageSize: number;
 };
 
+export type AdmissionAssessmentInput = {
+  emgSeq: number;
+  patientId?: number;
+  vstCad?: string;
+  patientName?: string;
+  businessNo?: string;
+  occurredAt?: string;
+  fields: NursingRecord;
+};
+
 export class NursingApiError extends Error {
   readonly status: number;
   readonly errorCode: string;
@@ -72,16 +82,19 @@ function headers(context: NursingApiContext) {
 async function requestJson<T>(
   context: NursingApiContext,
   path: string,
-  options: {method?: string; query?: Record<string, string | number | undefined>} = {}
+  options: {method?: string; query?: Record<string, string | number | undefined>; body?: unknown} = {}
 ): Promise<T> {
   const target = new URL(projectUrl(context, path), window.location.origin);
   Object.entries(options.query || {}).forEach(([key, value]) => {
     if (value !== undefined && value !== '') target.searchParams.set(key, String(value));
   });
+  const requestHeaders = headers(context);
+  if (options.body !== undefined) requestHeaders['Content-Type'] = 'application/json';
   const response = await fetch(target, {
     method: options.method || 'GET',
     credentials: 'include',
-    headers: headers(context)
+    headers: requestHeaders,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body)
   });
   if (response.status === 204) return undefined as T;
 
@@ -149,6 +162,21 @@ export async function getAdmissionAssessment(context: NursingApiContext, emgSeq:
   assertEmgSeq(emgSeq);
   const data = await requestJson<unknown>(context, '/admission-assessment', {query: {emgSeq}});
   return isRecord(data) ? data : {};
+}
+
+export async function listAdmissionAssessments(context: NursingApiContext, emgSeq: string, pageNum: number, pageSize: number) {
+  assertEmgSeq(emgSeq);
+  return responsePage(await requestJson<unknown>(context, '/admission-assessments', {query: {emgSeq, pageNum, pageSize}}));
+}
+
+export async function createAdmissionAssessment(context: NursingApiContext, input: AdmissionAssessmentInput) {
+  assertEmgSeq(String(input.emgSeq));
+  const data = await requestJson<unknown>(context, '/admission-assessments', {method: 'POST', body: input});
+  return isRecord(data) ? data : {};
+}
+
+export async function deleteAdmissionAssessment(context: NursingApiContext, recordId: unknown) {
+  await requestJson<void>(context, `/admission-assessments/${encodeURIComponent(String(recordId))}`, {method: 'DELETE'});
 }
 
 export async function listSystemAssessments(context: NursingApiContext, emgSeq: string, pageNum: number, pageSize: number) {

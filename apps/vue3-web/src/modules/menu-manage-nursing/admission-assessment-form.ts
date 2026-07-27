@@ -6,6 +6,7 @@ import {
   type DynamicFormDefinition,
   type DynamicFormField,
   type DynamicFormSettings,
+  type DynamicFormTableRow,
   type DynamicFormValue,
   type DynamicFormValues
 } from '../dynamic-form-designer/dynamic-form-types';
@@ -77,12 +78,29 @@ function unwrapLegacyRecord(record: NursingRecord): NursingRecord {
 }
 
 function normalizeValue(field: DynamicFormField, value: unknown): DynamicFormValue {
-  if (field.type === 'number') return numericValue(value);
+  if (field.type === 'number' || field.type === 'score' || field.type === 'face-score') return numericValue(value);
   if (field.type === 'checkbox' || field.type === 'image') return stringArrayValue(value);
+  if (field.type === 'table') return tableRowsValue(value);
   if (field.type === 'switch') return Boolean(value);
   if (value === undefined || value === null) return '';
   if (typeof value === 'object') return JSON.stringify(value);
   return String(value);
+}
+
+function tableRowsValue(value: unknown): DynamicFormTableRow[] {
+  const source = typeof value === 'string' && value.trim().startsWith('[') ? parseJson(value) : value;
+  if (!Array.isArray(source)) return [];
+  return source.filter(item => isRecord(item)).map(item => {
+    return Object.fromEntries(Object.entries(item).map(([key, cell]) => {
+      if (Array.isArray(cell)) return [key, cell.map(String)];
+      if (typeof cell === 'number' || typeof cell === 'boolean' || cell === null) return [key, cell];
+      return [key, String(cell ?? '')];
+    }));
+  });
+}
+
+function parseJson(value: string): unknown {
+  try { return JSON.parse(value) as unknown; } catch { return value; }
 }
 
 function numericValue(value: unknown): number | null {
