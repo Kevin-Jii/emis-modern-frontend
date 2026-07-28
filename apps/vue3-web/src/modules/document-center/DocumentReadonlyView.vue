@@ -305,9 +305,24 @@ onBeforeUnmount(() => {
   text-decoration: none;
 }
 .document-readonly-body :deep(.document-inline-textbox) {
+  display: inline-flex;
+  align-items: baseline;
   border: 0;
   outline: 0;
+  color: #1677ff;
   background: transparent;
+  vertical-align: baseline;
+}
+.document-readonly-body :deep(.document-inline-textbox-content) {
+  display: inline-block;
+  min-width: 6em;
+  color: #1677ff;
+  text-align: center;
+  white-space: pre-wrap;
+}
+.document-readonly-body :deep(.document-inline-textbox-content:empty::before) {
+  color: #5b9cff;
+  content: attr(data-document-textbox-placeholder);
 }
 .document-readonly-view :deep(img) {
   width: auto;

@@ -2,8 +2,10 @@
 import {computed, nextTick, reactive, ref, useId, watch} from 'vue';
 import {ElButton, ElCheckbox, ElCheckboxGroup} from 'element-plus';
 import {EmisDrawer} from '@emis/ui-vue';
+import PeriodontalChartEditor from './PeriodontalChartEditor.vue';
 import PeriodontalToothIcon from './PeriodontalToothIcon.vue';
 import {
+  createEmptyPeriodontalChartPayload,
   createPeriodontalChartPayload,
   PERIODONTAL_LOWER_TEETH as LOWER_TEETH,
   PERIODONTAL_SURFACES as SURFACES,
@@ -44,6 +46,7 @@ const chartRoot = ref<HTMLElement>();
 const activeTooth = ref<ToothCode>('18');
 const selections = reactive(createEmptySelections());
 const selectedTeeth = reactive(createEmptyToothSelection());
+const clinicalPayload = ref(createEmptyPeriodontalChartPayload('periodontal'));
 const activeSurfaces = computed<SurfaceCode[]>({
   get: () => selections[activeTooth.value],
   set: value => {
@@ -56,8 +59,8 @@ const activeSurfaces = computed<SurfaceCode[]>({
 });
 const markedTeethCount = computed(() => ALL_TEETH.filter(tooth => selectedTeeth[tooth]).length);
 const markedSurfacesCount = computed(() => ALL_TEETH.reduce((total, tooth) => total + selections[tooth].length, 0));
-const canInsert = computed(() => markedTeethCount.value > 0);
-const drawerTitle = computed(() => props.mode === 'permanent-dentition' ? '添加恒牙牙位图' : '添加牙周图');
+const canInsert = computed(() => props.mode === 'periodontal' || markedTeethCount.value > 0);
+const drawerTitle = computed(() => props.mode === 'permanent-dentition' ? '添加恒牙牙位图' : '添加牙周检查表');
 
 function createEmptySelections() {
   return Object.fromEntries(ALL_TEETH.map(tooth => [tooth, [] as SurfaceCode[]])) as Record<ToothCode, SurfaceCode[]>;
@@ -67,6 +70,7 @@ function createEmptyToothSelection() {
 }
 
 function resetChart() {
+  clinicalPayload.value = createEmptyPeriodontalChartPayload('periodontal');
   for (const tooth of ALL_TEETH) {
     selections[tooth] = [];
     selectedTeeth[tooth] = false;
@@ -105,10 +109,11 @@ function handleToothKeydown(event: KeyboardEvent, arch: Arch, index: number) {
 }
 
 function printableHtml() {
+  if (props.mode === 'periodontal') return renderPeriodontalChartHtml(clinicalPayload.value);
   return renderPeriodontalChartHtml(createPeriodontalChartPayload(
     selections,
     ALL_TEETH.filter(tooth => selectedTeeth[tooth]),
-    props.mode
+    'permanent-dentition'
   ));
 }
 
@@ -128,8 +133,14 @@ watch(() => props.modelValue, (value, previous) => {
 </script>
 
 <template>
-  <EmisDrawer v-model="visible" :title="drawerTitle" size="min(860px, 96vw)" append-to-body destroy-on-close>
-    <div ref="chartRoot" class="periodontal-chart-drawer">
+  <EmisDrawer v-model="visible" :title="drawerTitle" size="min(1240px, 98vw)" append-to-body destroy-on-close>
+    <PeriodontalChartEditor
+      v-if="props.mode === 'periodontal'"
+      v-model="clinicalPayload"
+      :patient-name="props.patientName"
+    />
+
+    <div v-else ref="chartRoot" class="periodontal-chart-drawer">
       <div class="chart-meta">
         <strong>{{ props.patientName.trim() || '未关联患者' }}</strong>
         <span>已标记 {{ markedTeethCount }} 颗牙 · 已选 {{ markedSurfacesCount }} 个牙面</span>
@@ -201,7 +212,7 @@ watch(() => props.modelValue, (value, previous) => {
 
     <template #footer>
       <div class="drawer-footer">
-        <ElButton :disabled="!canInsert" @click="resetChart">清空</ElButton>
+        <ElButton :disabled="props.mode === 'permanent-dentition' && !canInsert" @click="resetChart">清空</ElButton>
         <ElButton @click="cancel">取消</ElButton>
         <ElButton type="primary" :disabled="!canInsert" @click="insertChart">插入</ElButton>
       </div>

@@ -6,6 +6,7 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
   normalizeNotificationRecord,
+  parseNotificationSseEventBlock,
   parseNotificationStreamUpdate,
   type NotificationApiContext,
   type NotificationCenterItem
@@ -45,8 +46,8 @@ test('消息列表和已读操作使用用户通知接口与鉴权头', async ()
       code: 200,
       data: {
         records: [{id: 'n-1', notificationType: 'CRITICAL_VALUE', content: '钾 6.8 mmol/L'}],
-        unreadCount: 7,
-        unreadByType: {CRITICAL_VALUE: 2, CONSULTATION: 1, BED: 1, EXAM_COMPLETED: 1, PENDING_REVIEW: 2}
+        unreadTotal: 7,
+        categoryCounts: {CRITICAL_VALUE: 2, CONSULTATION: 1, BED: 1, EXAM_COMPLETED: 1, PENDING_REVIEW: 2}
       }
     }), {status: 200, headers: {'Content-Type': 'application/json'}});
   }) as typeof fetch;
@@ -64,7 +65,8 @@ test('消息列表和已读操作使用用户通知接口与鉴权头', async ()
     assert.deepEqual(Object.fromEntries(new URL(requests[0].url).searchParams), {
       pageNum: '1',
       pageSize: '100',
-      type: 'CRITICAL_VALUE'
+      status: 'all',
+      category: 'CRITICAL_VALUE'
     });
     assert.equal(new URL(requests[1].url).pathname, '/api/v1/notifications/n-1/read');
     assert.equal(new URL(requests[2].url).pathname, '/api/v1/notifications/read-all');
@@ -97,4 +99,8 @@ test('实时事件支持新增、单条已读和全部已读', () => {
   const readAll = parseNotificationStreamUpdate({type: 'notifications.read-all'});
   assert.ok(readAll);
   assert.ok(applyNotificationStreamUpdate(withRead, readAll).every(item => item.read));
+
+  const sseRead = parseNotificationSseEventBlock('event: notification.read\ndata: {"notificationId":"new"}\n');
+  assert.deepEqual(sseRead, {type: 'read', id: 'new'});
+  assert.equal(parseNotificationSseEventBlock(': heartbeat\n'), null);
 });

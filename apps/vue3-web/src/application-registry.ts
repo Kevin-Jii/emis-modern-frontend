@@ -2,6 +2,7 @@ import {defineAsyncComponent, type Component} from 'vue';
 import {createGradeformsComponentAdapter, gradeformsPlugin} from '@emis/plugin-gradeforms';
 import {EmisPluginRegistry} from '@emis/plugin-runtime';
 import {
+  Bell,
   Collection,
   DataAnalysis,
   Document,
@@ -23,6 +24,7 @@ import {
   externalMenuConfigured,
   isExternalMenuComponent
 } from './modules/application-center/external-menu';
+import {defineDocumentAsyncComponent} from './modules/document-center/document-async-component';
 import {isPatientNursingSheetMenu} from './modules/menu-manage-nursing/nursing-sheet-navigation';
 
 const DoctorWorkstationPage = defineAsyncComponent(() => import('../../doctor-remote/src/DoctorWorkstationPage.vue'));
@@ -35,13 +37,15 @@ const NursingThirdLinkPage = defineAsyncComponent(() => import('./modules/menu-m
 const NurseWorkstationPage = defineAsyncComponent(() => import('./modules/menu_workstation_nurse/NurseWorkstationPage.vue'));
 const NursePatientDirectoryPage = defineAsyncComponent(() => import('./modules/workstation-patient-directory/NursePatientDirectoryPage.vue'));
 const InfusionLabelsPage = defineAsyncComponent(() => import('./modules/menu_workstation_nurse/InfusionLabelsPage.vue'));
-const DocumentPlatformPage = defineAsyncComponent(() => import('./modules/document-center/DocumentPlatformPage.vue'));
+const DocumentPlatformPage = defineDocumentAsyncComponent(() => import('./modules/document-center/DocumentPlatformPage.vue'));
 const BasicDeviceManagePage = defineAsyncComponent(() => import('./modules/menu-manage-basic/BasicDeviceManagePage.vue'));
 const BasicManageDictionaryPage = defineAsyncComponent(() => import('./modules/menu-basic-manage/BasicManageDictionaryPage.vue'));
 const PersonnelMaintainPage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/PersonnelMaintainPage.vue'));
 const NurseSchedulingPage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/NurseSchedulingPage.vue'));
+const PersonnelShiftMaintenancePage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/PersonnelShiftMaintenancePage.vue'));
 const ApplicationCenterConfigPage = defineAsyncComponent(() => import('./modules/application-center/ApplicationCenterConfigPage.vue'));
 const DynamicFormDesignerPage = defineAsyncComponent(() => import('./modules/dynamic-form-designer/DynamicFormDesignerPage.vue'));
+const NotificationMaintenancePage = defineAsyncComponent(() => import('./modules/notification-maintenance/NotificationMaintenancePage.vue'));
 const PreTriageRegistrationPage = defineAsyncComponent(() => import('./modules/pre-triage/PreTriageRegistrationPage.vue'));
 const ObservationRoomPage = defineAsyncComponent(() => import('./modules/menu_room_observation/ObservationRoomPage.vue'));
 const GradeformsRatingPage = defineAsyncComponent(() => import('./modules/gradeforms/RatingListPage.vue'));
@@ -92,6 +96,7 @@ export type BusinessApplication = {
 };
 
 const iconRegistry: Record<string, Component> = {
+  bell: Bell,
   collection: Collection,
   'data-analysis': DataAnalysis,
   document: Document,
@@ -126,13 +131,16 @@ const componentRegistry: Record<string, Component> = {
   'nursing-management': NursingManagementPage,
   'nursing-records': NursingRecordsPage,
   'nursing-third-link': NursingThirdLinkPage,
+  'notification-maintenance': NotificationMaintenancePage,
   'observation-room': ObservationRoomPage,
   'personnel-maintenance': PersonnelMaintainPage,
   'personnel-schedule': NurseSchedulingPage,
+  'personnel-shift-maintenance': PersonnelShiftMaintenancePage,
   'pre-triage-registration': PreTriageRegistrationPage
 };
 
 export const applicationIconOptions = [
+  {key: 'bell', label: '消息'},
   {key: 'user-filled', label: '人员'},
   {key: 'first-aid-kit', label: '医疗箱'},
   {key: 'document', label: '文书'},
@@ -171,9 +179,11 @@ export const applicationComponentOptions = [
   {key: 'nursing-management', label: '护理管理', permissionModule: 'MENU_MANAGE_NURSING'},
   {key: 'nursing-records', label: '护理记录', permissionModule: 'NURSING_CONDITION_RECORD'},
   {key: 'nursing-third-link', label: '护理单链接', permissionModule: 'NURSING_EXTERNAL_LINK'},
+  {key: 'notification-maintenance', label: '消息通知维护', permissionModule: 'NOTIFICATION_MANAGEMENT'},
   {key: 'observation-room', label: '床位卡', permissionModule: 'MENU_ROOM_OBSERVATION'},
   {key: 'personnel-maintenance', label: '人员维护', permissionModule: 'PERSONNEL_BASIC_INFO'},
   {key: 'personnel-schedule', label: '护士排班', permissionModule: 'PERSONNEL_SCHEDULE'},
+  {key: 'personnel-shift-maintenance', label: '班次维护', permissionModule: 'PERSONNEL_SHIFT_MAINTENANCE'},
   {key: 'pre-triage-registration', label: '预检登记', permissionModule: 'PRE_TRIAGE'}
 ];
 

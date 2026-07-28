@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   flowPageCountFromScrollWidth,
   paginationRectOverflowsColumn,
+  pseudoContentIsRendered,
   resolveTemplatePaperLayout
 } from '../src/modules/document-center/template-paper-layout.ts';
 
@@ -38,4 +39,13 @@ test('pagination distinguishes column fragments from a single element spanning p
   assert.equal(paginationRectOverflowsColumn(812, 672, 0, columnWidth, columnGap), false);
   assert.equal(paginationRectOverflowsColumn(0, 1484, 0, columnWidth, columnGap), true);
   assert.equal(paginationRectOverflowsColumn(700, 40, 0, columnWidth, columnGap), true);
+});
+
+test('pagination treats generated pseudo content as rendered overflow evidence', () => {
+  assert.equal(pseudoContentIsRendered('none'), false);
+  assert.equal(pseudoContentIsRendered('normal'), false);
+  assert.equal(pseudoContentIsRendered('""'), false);
+  assert.equal(pseudoContentIsRendered("''"), false);
+  assert.equal(pseudoContentIsRendered('"打印标题"'), true);
+  assert.equal(pseudoContentIsRendered('counter(page)'), true);
 });

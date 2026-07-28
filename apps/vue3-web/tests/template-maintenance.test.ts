@@ -124,6 +124,47 @@ test('medical expressions are available in clinical, context-menu, and template 
   assert.match(documentPlatformSource, /kind: 'menstrual-history'/);
 });
 
+test('clinical and template designers share one complete toolbar capability contract', () => {
+  const firstToolbarStart = documentPlatformSource.indexOf('<DocumentEditorToolbar');
+  const firstToolbarEnd = documentPlatformSource.indexOf('/>', firstToolbarStart);
+  const secondToolbarStart = documentPlatformSource.indexOf('<DocumentEditorToolbar', firstToolbarEnd);
+  const secondToolbarEnd = documentPlatformSource.indexOf('/>', secondToolbarStart);
+  const clinicalToolbar = documentPlatformSource.slice(firstToolbarStart, firstToolbarEnd + 2);
+  const templateToolbar = documentPlatformSource.slice(secondToolbarStart, secondToolbarEnd + 2);
+  const capabilities = [
+    ['insert-table', 'insertDocumentTable', 'insertTemplateTable'],
+    ['insert-periodontal', 'openPeriodontalChartAtSelection', 'openTemplatePeriodontalChart'],
+    ['insert-permanent-dentition', 'openPermanentDentitionChartAtSelection', 'openTemplatePermanentDentitionChart'],
+    ['open-menstrual-history', 'openMenstrualHistoryAtSelection', 'openTemplateMenstrualHistory'],
+    ['insert-date', 'insertDocumentDate', 'insertTemplateDate'],
+    ['insert-qrcode', 'insertDocumentQrCode', 'insertTemplateQrCode'],
+    ['insert-barcode', 'insertDocumentBarcode', 'insertTemplateBarcode'],
+    ['insert-signature', 'insertDocumentSignature', 'insertTemplateSignature'],
+    ['insert-textbox', 'insertDocumentTextBox', 'insertTemplateTextBox'],
+    ['insert-checkbox', 'insertDocumentCheckbox', 'insertTemplateCheckbox'],
+    ['insert-radio', 'insertDocumentRadio', 'insertTemplateRadio'],
+    ['open-knowledge', 'openKnowledgeImport', "openKnowledgeImport('template')"],
+    ['open-score', 'openScoreImport', "openScoreImport('template')"]
+  ] as const;
+
+  assert.ok(firstToolbarStart >= 0 && firstToolbarEnd > firstToolbarStart);
+  assert.ok(secondToolbarStart > firstToolbarEnd && secondToolbarEnd > secondToolbarStart);
+  capabilities.forEach(([eventName, clinicalHandler, templateHandler]) => {
+    assert.equal(clinicalToolbar.includes(`@${eventName}="${clinicalHandler}"`), true, `clinical ${eventName}`);
+    assert.equal(templateToolbar.includes(`@${eventName}="${templateHandler}"`), true, `template ${eventName}`);
+  });
+  assert.match(clinicalToolbar, /:can-mutate="editorCanMutate"/);
+  assert.match(documentToolbarSource, /canMutate\?: boolean/);
+  assert.match(documentToolbarSource, /<fieldset class="document-mutation-tools"[^>]*:disabled="mutationsDisabled"/);
+  assert.doesNotMatch(templateToolbar, /v-if="templateDesignerRegion === 'body'"/);
+  assert.match(documentPlatformSource, /templateDesignerRegion === 'header'[^>]*class="template-region-editor is-header"[^>]*><EditorContent[^>]*:editor="templateEditor"/);
+  assert.match(documentPlatformSource, /templateDesignerRegion === 'footer'[^>]*class="template-region-editor is-footer"[^>]*><EditorContent[^>]*:editor="templateEditor"/);
+  assert.match(documentPlatformSource, /templateDesignerRegion\.value === 'body'\s*\? templateEditor\.value\?\.view\.dom \|\| templateVisualHost\.value\s*: templateVisualHost\.value/);
+  assert.doesNotMatch(documentPlatformSource, /document\.execCommand/);
+  assert.equal((documentPlatformSource.match(/class="template-token-strip"/g) || []).length, 1);
+  assert.equal(documentPlatformSource.includes('function insertToken('), false);
+});
+
 test('clinical A3 and A4 editors paginate the actual TipTap flow and allow tables to split', () => {
   const paginationStart = documentPlatformSource.indexOf('function documentPaginationHost');
   const paginationEnd = documentPlatformSource.indexOf('function scheduleDocumentPagination', paginationStart);

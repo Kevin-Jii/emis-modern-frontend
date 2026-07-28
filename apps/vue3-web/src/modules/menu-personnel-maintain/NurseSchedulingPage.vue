@@ -51,7 +51,6 @@ const weekPicker = ref<Date>(parseDate(weekStart.value));
 const scheduleRows = ref<PersonnelScheduleRow[]>([]);
 const shiftOptions = ref<PersonnelScheduleShift[]>([]);
 const permissions = ref<PersonnelPermissions>({query: false, create: false, update: false, delete: false});
-const scheduleVersion = ref(0);
 const baselineFingerprint = ref('');
 const keyword = ref('');
 const departmentFilter = ref('');
@@ -98,9 +97,10 @@ const filteredRows = computed(() => {
   });
 });
 const shiftByCode = computed(() => new Map(shiftOptions.value.map(shift => [shift.code, shift])));
+const hasShiftDictionary = computed(() => shiftOptions.value.length > 0);
 const currentFingerprint = computed(() => scheduleFingerprint(scheduleRows.value, weekDays.value.map(day => day.date)));
 const isDirty = computed(() => Boolean(baselineFingerprint.value) && currentFingerprint.value !== baselineFingerprint.value);
-const canSave = computed(() => permissions.value.update && isDirty.value && !isLoading.value && !isSaving.value);
+const canSave = computed(() => permissions.value.update && hasShiftDictionary.value && isDirty.value && !isLoading.value && !isSaving.value);
 const assignmentCount = computed(() => scheduleRows.value.reduce((total, row) => (
   total + weekDays.value.filter(day => Boolean(row.assignments[day.date])).length
 ), 0));
@@ -171,7 +171,7 @@ function addDays(value: Date, days: number) {
 }
 
 function cloneRows(rows: PersonnelScheduleRow[]) {
-  return rows.map(row => ({...row, assignments: {...row.assignments}}));
+  return rows.map(row => ({...row, assignments: {...row.assignments}, versions: {...row.versions}}));
 }
 
 function scheduleFingerprint(rows: PersonnelScheduleRow[], dates: string[]) {
@@ -192,7 +192,6 @@ function applySchedule(result: PersonnelScheduleWeek) {
   scheduleRows.value = cloneRows(result.rows);
   shiftOptions.value = result.shifts;
   permissions.value = result.permissions;
-  scheduleVersion.value = result.version;
   baselineFingerprint.value = scheduleFingerprint(scheduleRows.value, weekDays.value.map(day => day.date));
   selectedRows.value = [];
   batchDay.value = 'all';
@@ -373,23 +372,21 @@ async function copyPreviousWeek() {
 }
 
 function buildSaveInput(): PersonnelScheduleSaveInput {
+  const weekDates = weekDays.value.map(day => day.date);
   return {
-    weekStart: weekStart.value,
-    version: scheduleVersion.value,
+    weekDates,
     rows: scheduleRows.value.map(row => ({
       staffId: row.staffId,
-      empId: row.empId,
-      version: row.version,
-      assignments: weekDays.value.flatMap(day => {
-        const shiftCode = row.assignments[day.date];
-        if (!shiftCode) return [];
-        return [{
-          date: day.date,
-          shiftCode,
-          shiftName: shiftByCode.value.get(shiftCode)?.name || shiftCode,
-          note: ''
-        }];
-      })
+      userId: row.userId,
+      empid: row.empId,
+      empname: row.empName,
+      cengji: row.hierarchy,
+      gongling: row.seniority,
+      paiban: Object.fromEntries(weekDates.map(date => {
+        const shiftId = Number(row.assignments[date]);
+        return [date, Number.isInteger(shiftId) && shiftId > 0 ? shiftId : null];
+      })),
+      versions: Object.fromEntries(weekDates.map(date => [date, row.versions[date] ?? 0]))
     }))
   };
 }
@@ -400,7 +397,7 @@ async function saveSchedule() {
   errorMessage.value = '';
   try {
     const saved = await savePersonnelScheduleWeek(context.value, buildSaveInput());
-    if (saved) applySchedule(saved);
+    if (saved) applySchedule({...saved, shifts: shiftOptions.value, permissions: permissions.value});
     else baselineFingerprint.value = currentFingerprint.value;
     lastSavedAt.value = new Intl.DateTimeFormat('zh-CN', {hour: '2-digit', minute: '2-digit', hour12: false}).format(new Date());
     ElMessage.success('本周排班已保存');
@@ -438,7 +435,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload));
         <p>按周维护护理人员班次与出勤安排</p>
       </div>
       <div class="schedule-header-actions">
-        <ElButton :icon="CopyDocument" :loading="isCopying" :disabled="!permissions.update || !hasScheduleData" @click="copyPreviousWeek">复制上周</ElButton>
+        <ElButton :icon="CopyDocument" :loading="isCopying" :disabled="!permissions.update || !hasScheduleData || !hasShiftDictionary" @click="copyPreviousWeek">复制上周</ElButton>
         <ElButton :icon="Refresh" :loading="isLoading" @click="refreshWeek">刷新</ElButton>
         <ElButton type="primary" :icon="Upload" :loading="isSaving" :disabled="!canSave" @click="saveSchedule">保存排班</ElButton>
       </div>
@@ -503,6 +500,15 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload));
       </template>
     </ElAlert>
 
+    <ElAlert
+      v-else-if="hasScheduleData && !isLoading && !hasShiftDictionary"
+      class="schedule-alert"
+      type="warning"
+      :closable="false"
+      title="当前项目尚未配置启用班次，请先在班次维护中新增并启用班次"
+      show-icon
+    />
+
     <div v-if="selectedRows.length" class="batch-toolbar" aria-label="批量排班">
       <span class="batch-selection"><Select aria-hidden="true" />已选择 {{ selectedRows.length }} 人</span>
       <ElSelect v-model="batchDay" class="batch-day" aria-label="批量排班日期">
@@ -515,7 +521,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload));
         </ElOption>
       </ElSelect>
       <ElCheckbox v-model="batchOnlyEmpty">仅填空班</ElCheckbox>
-      <ElButton type="primary" plain @click="applyBatchSchedule">应用</ElButton>
+      <ElButton type="primary" plain :disabled="!hasShiftDictionary" @click="applyBatchSchedule">应用</ElButton>
     </div>
 
     <div class="schedule-content">
@@ -575,7 +581,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload));
             <ElSelect
               :model-value="scope.row.assignments[day.date] || ''"
               clearable
-              :disabled="!permissions.update"
+              :disabled="!permissions.update || !hasShiftDictionary"
               :class="['schedule-cell-select', shiftTone(scope.row.assignments[day.date] || '')]"
               placeholder="未排"
               :aria-label="`${scope.row.empName}${day.weekday}班次`"
@@ -598,7 +604,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload));
     <footer class="schedule-footer">
       <div class="shift-legend" aria-label="班次图例">
         <span v-for="shift in shiftOptions" :key="shift.code"><i :class="shiftTone(shift.code)"></i>{{ shift.name }}<small v-if="shiftTime(shift)">{{ shiftTime(shift) }}</small></span>
-        <span v-if="!shiftOptions.length" class="legend-empty">未返回班次字典</span>
+        <span v-if="!shiftOptions.length" class="legend-empty">尚未配置启用班次</span>
       </div>
       <div class="footer-actions">
         <span v-if="isDirty" role="status">修改尚未保存</span>

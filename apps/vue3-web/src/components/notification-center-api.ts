@@ -1,5 +1,11 @@
 export type NotificationCategory = 'critical' | 'consultation' | 'bed' | 'exam' | 'review';
 
+export const NOTIFICATION_CHANGED_EVENT = 'emis:notifications-changed';
+
+export function announceNotificationChanged() {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(NOTIFICATION_CHANGED_EVENT));
+}
+
 export type NotificationCenterItem = {
   id: string;
   category: NotificationCategory;
@@ -161,8 +167,8 @@ function unreadStatistics(value: unknown, items: NotificationCenterItem[]) {
   const unreadCount = numberValue(source, 'unreadCount', 'unreadTotal', 'totalUnread', 'unread')
     ?? numberValue(statistics, 'unreadCount', 'unreadTotal', 'totalUnread', 'total')
     ?? items.filter(item => !item.read).length;
-  const countsValue = firstValue(source, 'unreadByType', 'typeUnreadCounts', 'unreadCounts', 'countsByType')
-    ?? firstValue(statistics, 'unreadByType', 'typeUnreadCounts', 'unreadCounts', 'countsByType', 'types');
+  const countsValue = firstValue(source, 'categoryCounts', 'unreadByType', 'typeUnreadCounts', 'unreadCounts', 'countsByType')
+    ?? firstValue(statistics, 'categoryCounts', 'unreadByType', 'typeUnreadCounts', 'unreadCounts', 'countsByType', 'types');
   const unreadByCategory: Partial<Record<NotificationCategory, number>> = {};
   if (countsValue && typeof countsValue === 'object' && !Array.isArray(countsValue)) {
     Object.entries(countsValue as Record<string, unknown>).forEach(([key, count]) => {
@@ -237,14 +243,16 @@ async function requestJson<T>(
 }
 
 export async function listNotifications(context: NotificationApiContext, category?: NotificationCategory) {
-  const type = category ? {
+  const backendCategory = category ? {
     critical: 'CRITICAL_VALUE',
     consultation: 'CONSULTATION',
     bed: 'BED',
     exam: 'EXAM_COMPLETED',
     review: 'PENDING_REVIEW'
   }[category] : undefined;
-  const payload = await requestJson<unknown>(context, '', {query: {pageNum: 1, pageSize: 100, type}});
+  const payload = await requestJson<unknown>(context, '', {
+    query: {pageNum: 1, pageSize: 100, status: 'all', category: backendCategory}
+  });
   const data = payload.data === undefined ? payload : payload.data;
   const items = notificationsFromPayload(data);
   const statisticsSource = {
@@ -265,6 +273,29 @@ export async function markAllNotificationsRead(context: NotificationApiContext) 
 
 export function notificationStreamUrl(context: NotificationApiContext, configuredUrl = '') {
   return new URL(configuredUrl || notificationUrl(context, '/stream'), window.location.origin).toString();
+}
+
+export function parseNotificationSseEventBlock(block: string) {
+  let eventType = 'message';
+  const dataLines: string[] = [];
+  block.replace(/\r\n/g, '\n').split('\n').forEach(line => {
+    if (!line || line.startsWith(':')) return;
+    const separator = line.indexOf(':');
+    const field = separator === -1 ? line : line.slice(0, separator);
+    const rawValue = separator === -1 ? '' : line.slice(separator + 1);
+    const fieldValue = rawValue.startsWith(' ') ? rawValue.slice(1) : rawValue;
+    if (field === 'event') eventType = fieldValue || 'message';
+    if (field === 'data') dataLines.push(fieldValue);
+  });
+  if (!dataLines.length) return null;
+  const dataText = dataLines.join('\n');
+  let data: unknown = dataText;
+  try {
+    data = JSON.parse(dataText) as unknown;
+  } catch {
+    // Plain text event payloads are passed through for backend compatibility.
+  }
+  return parseNotificationStreamUpdate(eventType === 'message' ? data : {event: eventType, data});
 }
 
 export function parseNotificationStreamUpdate(value: unknown): NotificationStreamUpdate | null {

@@ -1,4 +1,5 @@
 import type {DocumentRecord, DocumentTemplate} from './document-center-api';
+import {upgradeDocumentTextBoxElements} from './document-text-box';
 
 export type DocumentTemplateWithRegions = DocumentTemplate;
 
@@ -118,6 +119,7 @@ function allowedAttribute(tagName: string, name: string) {
 export function sanitizeDocumentHtml(source: string) {
   if (!source.trim() || typeof DOMParser === 'undefined') return '';
   const parsed = new DOMParser().parseFromString(source, 'text/html');
+  upgradeDocumentTextBoxElements(parsed.body);
   for (const node of Array.from(parsed.body.querySelectorAll<HTMLElement>('*'))) {
     const tagName = node.tagName.toLowerCase();
     if (!ALLOWED_TAGS.has(tagName)) {
@@ -155,6 +157,7 @@ export function sanitizeDocumentHtml(source: string) {
 export function normalizeDocumentEditorHtml(source: string) {
   if (!source.trim() || typeof DOMParser === 'undefined') return source;
   const parsed = new DOMParser().parseFromString(source, 'text/html');
+  upgradeDocumentTextBoxElements(parsed.body);
   for (const paragraph of Array.from(parsed.body.querySelectorAll('p'))) {
     const meaningfulNodes = Array.from(paragraph.childNodes).filter(node => (
       node.nodeType !== 8 && (node.nodeType !== 3 || Boolean(node.textContent?.trim()))

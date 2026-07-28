@@ -35,7 +35,13 @@ import DocumentScoreImportDialog, {
 import type {DocumentSignatureInsertPayload} from './DocumentSignatureDialog.vue';
 import MenstrualHistoryDialog, {type MenstrualHistoryInsertPayload} from './MenstrualHistoryDialog.vue';
 import PeriodontalChartDrawer from './PeriodontalChartDrawer.vue';
-import {createDocumentFormattingExtensions, type DocumentImageAttributes} from './document-editor-extensions';
+import {
+  createDocumentFormattingExtensions,
+  documentPositionIsClinicalEditable,
+  documentSelectionIsClinicalEditable,
+  type DocumentImageAttributes
+} from './document-editor-extensions';
+import {createDocumentTextBoxContent, DOCUMENT_TEXT_BOX_HINT} from './document-text-box';
 import {
   composeDocumentTemplateBodyHtml,
   createProtectedImportHtml,
@@ -224,14 +230,9 @@ const documentEditorScopeId = `document-editor-${useId().replaceAll(':', '')}`;
 const documentPageCount = ref(1);
 const templateDesignerMode = ref<TemplateDesignerMode>('visual');
 const templateDesignerRegion = ref<TemplateDesignerRegion>('body');
-const templateDesignerHtml = ref('');
-const templateDesignerRevision = ref(0);
 const templateVisualHost = ref<HTMLElement>();
-const templateHeaderHost = ref<HTMLElement>();
-const templateFooterHost = ref<HTMLElement>();
 const templateLogoInput = ref<HTMLInputElement>();
 const templateDesignerScopeId = `document-template-${useId().replaceAll(':', '')}`;
-let templateSelectionRange: Range | undefined;
 const templatePageCount = ref(1);
 const templatePaginationIssue = ref('');
 const templatePageGapPx = 20;
@@ -259,6 +260,16 @@ const publishedTemplates = computed(() => templates.value.filter(item => item.st
 const readyDocuments = computed(() => documents.value.filter(item => item.status === 'FINAL' || item.status === 'READY').length);
 const previewJob = computed(() => renderJobs.value.find(job => String(job.id) === previewJobId.value));
 const hasUnsavedDocument = computed(() => !selectedDocumentId.value && documentDraft.templateId > 0);
+const editorCanMutate = computed(() => {
+  void editorToolbarRevision.value;
+  const instance = editor.value;
+  if (!instance) return false;
+  return documentSelectionIsClinicalEditable(
+    instance.state.doc,
+    instance.state.selection.from,
+    instance.state.selection.to
+  );
+});
 const selectedDocumentTemplate = computed(() => templates.value.find(template => template.id === documentDraft.templateId));
 const draftDocumentLabel = computed(() => documentDraft.title?.trim() || selectedDocumentTemplate.value?.name || '新建草稿');
 const readonlyTemplate = computed(() => templates.value.find(template => template.id === readonlyDocument.value?.templateId));
@@ -723,7 +734,9 @@ let templateResizeObserver: ResizeObserver | undefined;
 let templateDesignerStyleElement: HTMLStyleElement | undefined;
 function updateTemplatePagination() {
   templatePaginationFrame = 0;
-  const host = templateEditor.value?.view.dom || templateVisualHost.value;
+  const host = templateDesignerRegion.value === 'body'
+    ? templateEditor.value?.view.dom || templateVisualHost.value
+    : templateVisualHost.value;
   if (!host || templateDesignerMode.value !== 'visual') return;
   if (!templatePaperLayout.value.isContentAreaValid || templatePaperLayout.value.contentHeightMm <= templateHeaderHeightMm.value + templateFooterHeightMm.value) {
     templatePageCount.value = 1;
@@ -772,41 +785,43 @@ function refreshTemplateDesignerPrintStyles() {
   templateDesignerStyleElement.textContent = createTemplateDesignerCss(templateDraft.printCss, scopeSelector);
   void document.fonts.ready.then(scheduleTemplatePagination);
 }
+function templateRegionHtml(region = templateDesignerRegion.value) {
+  if (region === 'header') return templateDraft.headerHtml;
+  if (region === 'footer') return templateDraft.footerHtml;
+  return templateDraft.bodyHtml;
+}
+function setTemplateRegionHtml(region: TemplateDesignerRegion, html: string) {
+  if (region === 'header') templateDraft.headerHtml = html;
+  else if (region === 'footer') templateDraft.footerHtml = html;
+  else templateDraft.bodyHtml = html;
+}
+function templateRegionPlaceholder(region: TemplateDesignerRegion) {
+  if (region === 'header') return '设计模板页眉，可插入院区名称、Logo 和模板变量。';
+  if (region === 'footer') return '设计模板页脚，可插入院区名称、页码和模板变量。';
+  return '设计模板正文；临床文书只能编辑 {{document.content}} 对应的正文区域。';
+}
 function focusTemplateDesigner(event: MouseEvent) {
-  if (templateDesignerRegion.value === 'body') {
-    const host = templateEditor.value?.view.dom;
-    if (!host || host.contains(event.target as Node)) return;
-    templateEditor.value?.commands.focus('end');
-    return;
-  }
-  const host = templateDesignerRegion.value === 'header'
-    ? templateHeaderHost.value
-    : templateFooterHost.value;
+  const host = templateEditor.value?.view.dom;
   if (!host || host.contains(event.target as Node)) return;
-  host.focus();
-  const range = document.createRange();
-  range.selectNodeContents(host);
-  range.collapse(false);
-  const selection = window.getSelection();
-  selection?.removeAllRanges();
-  selection?.addRange(range);
+  templateEditor.value?.commands.focus('end');
 }
 function mountTemplateEditor(source: string) {
+  const region = templateDesignerRegion.value;
   const content = normalizeDocumentEditorHtml(sanitizeTemplateHtml(source || '<p></p>'));
   templateEditor.value?.destroy();
   templateEditor.value = new Editor({
     extensions: [
       StarterKit.configure({heading: {levels: [1, 2, 3, 4]}}),
-      Placeholder.configure({placeholder: '设计模板正文；临床文书只能编辑 {{document.content}} 对应的正文区域。'}),
+      Placeholder.configure({placeholder: templateRegionPlaceholder(region)}),
       ...createDocumentFormattingExtensions({preserveTemplateStructure: true})
     ],
     content,
-    editable: templateDesignerMode.value === 'visual' && templateDesignerRegion.value === 'body',
+    editable: templateDesignerMode.value === 'visual',
     onUpdate: ({editor: instance}) => {
-      templateDraft.bodyHtml = instance.getHTML();
-      templateDesignerHtml.value = templateDraft.bodyHtml;
+      setTemplateRegionHtml(region, instance.getHTML());
       if (templateDrawerVisible.value) templateDirty.value = true;
       templateEditorRevision.value += 1;
+      synchronizeTemplatePrintCss();
       scheduleTemplatePagination();
     },
     onSelectionUpdate: () => { templateEditorRevision.value += 1; },
@@ -814,13 +829,10 @@ function mountTemplateEditor(source: string) {
   });
   templateEditorRevision.value += 1;
 }
-function refreshTemplateDesigner(source = templateDraft.bodyHtml) {
-  templateSelectionRange = undefined;
-  templateDesignerHtml.value = sanitizeTemplateHtml(source || '<p></p>');
-  mountTemplateEditor(templateDesignerHtml.value);
+function refreshTemplateDesigner(source = templateRegionHtml()) {
+  mountTemplateEditor(sanitizeTemplateHtml(source || '<p></p>'));
   templatePageCount.value = 1;
   templatePaginationIssue.value = '';
-  templateDesignerRevision.value += 1;
   void nextTick(scheduleTemplatePagination);
 }
 function setTemplateDraft(template: DocumentTemplate) {
@@ -852,6 +864,8 @@ function setTemplateDraft(template: DocumentTemplate) {
   synchronizeTemplatePrintCss();
   templatePermissions.value = (template.permissions || []).map(permission => ({...permission}));
   if (permissionRoleId.value) selectPermissionRole(permissionRoleId.value);
+  templateDesignerMode.value = 'visual';
+  templateDesignerRegion.value = 'body';
   refreshTemplateDesigner(template.bodyHtml);
   templateDirty.value = false;
   void nextTick(() => {
@@ -1060,7 +1074,6 @@ function mountEditor(content: string) {
   editorToolbarRevision.value += 1;
   refreshDocumentEditorShell();
 }
-function insertToken(token: string) { editor.value?.chain().focus().insertContent('{{' + token + '}}').run(); documentDraft.contentHtml = editor.value?.getHTML() || documentDraft.contentHtml; isDirty.value = true; }
 function markDocumentDirty() {
   if (activeView.value === 'editor' && documentDraft.templateId) isDirty.value = true;
 }
@@ -1069,21 +1082,7 @@ function nextProtectedImportInstanceId(kind: DocumentProtectedSourceKind) {
   return `${kind}-${Date.now().toString(36)}-${protectedImportInstanceSequence.toString(36)}`;
 }
 function documentPositionIsEditable(instance: Editor, position: number) {
-  const resolved = instance.state.doc.resolve(Math.max(0, Math.min(position, instance.state.doc.content.size)));
-  for (let depth = resolved.depth; depth >= 0; depth -= 1) {
-    const node = resolved.node(depth);
-    if (node.type.name === 'documentProtectedBlock' || node.type.name === 'documentProtectedNote') return false;
-    if (String(node.attrs.documentEditable || '') === 'true') return true;
-  }
-  let hasComposedTemplate = false;
-  instance.state.doc.descendants(node => {
-    if (String(node.attrs.composedTemplate || '') === 'true' || String(node.attrs.templateRoot || '') === 'true') {
-      hasComposedTemplate = true;
-      return false;
-    }
-    return true;
-  });
-  return !hasComposedTemplate;
+  return documentPositionIsClinicalEditable(instance.state.doc, position);
 }
 function closeContextMenu() {
   contextMenu.visible = false;
@@ -1107,12 +1106,8 @@ function insertDocumentTextBox() {
   if (!instance) return;
   const {from, to} = instance.state.selection;
   const selectedText = from === to ? '' : instance.state.doc.textBetween(from, to, ' ').trim();
-  const innerText = selectedText || '请输入文本';
-  const inserted = instance.chain().focus().insertContent([
-    {type: 'text', text: '【'},
-    {type: 'text', text: innerText, marks: [{type: 'documentTextBox'}]},
-    {type: 'text', text: '】'}
-  ]).run();
+  const innerText = selectedText || DOCUMENT_TEXT_BOX_HINT;
+  const inserted = instance.chain().focus().insertContent(createDocumentTextBoxContent(innerText)).run();
   if (!inserted) return;
   instance.commands.setTextSelection({from: from + 1, to: from + 1 + innerText.length});
   finishEditorInsertion('文本框已插入，可直接输入内容');
@@ -1153,9 +1148,9 @@ function insertDocumentSignature(payload: DocumentSignatureInsertPayload) {
 function finishTemplateInsertion(message: string) {
   const instance = templateEditor.value;
   if (!instance) return;
-  templateDraft.bodyHtml = instance.getHTML();
-  templateDesignerHtml.value = templateDraft.bodyHtml;
+  setTemplateRegionHtml(templateDesignerRegion.value, instance.getHTML());
   templateEditorRevision.value += 1;
+  synchronizeTemplatePrintCss();
   scheduleTemplatePagination();
   ElMessage.success(message);
 }
@@ -1169,12 +1164,8 @@ function insertTemplateTextBox() {
   if (!instance) return;
   const {from, to} = instance.state.selection;
   const selectedText = from === to ? '' : instance.state.doc.textBetween(from, to, ' ').trim();
-  const innerText = selectedText || '请输入文本';
-  if (!instance.chain().focus().insertContent([
-    {type: 'text', text: '【'},
-    {type: 'text', text: innerText, marks: [{type: 'documentTextBox'}]},
-    {type: 'text', text: '】'}
-  ]).run()) return;
+  const innerText = selectedText || DOCUMENT_TEXT_BOX_HINT;
+  if (!instance.chain().focus().insertContent(createDocumentTextBoxContent(innerText)).run()) return;
   instance.commands.setTextSelection({from: from + 1, to: from + 1 + innerText.length});
   finishTemplateInsertion('文本框已插入模板');
 }
@@ -2164,134 +2155,64 @@ function insertSelectedPatientData() {
   importDrawerVisible.value = false;
   ElMessage.success(`已插入 ${items.length} 条只读患者记录，可在每条记录下方填写备注`);
 }
-function syncTemplateVisualHtml(event?: Event) {
+function syncTemplateVisualHtml() {
   if (templateDesignerMode.value !== 'visual') return;
-  if ((!event || templateDesignerRegion.value === 'body') && templateEditor.value) {
-    templateDraft.bodyHtml = templateEditor.value.getHTML();
-    templateDesignerHtml.value = templateDraft.bodyHtml;
-    synchronizeTemplatePrintCss();
-    scheduleTemplatePagination();
-    if (!event) return;
-  }
-  const host = event?.currentTarget instanceof HTMLElement
-    ? event.currentTarget
-    : templateDesignerRegion.value === 'header'
-      ? templateHeaderHost.value
-      : templateDesignerRegion.value === 'footer'
-        ? templateFooterHost.value
-        : undefined;
-  if (!host) return;
-  const region = (host.dataset.templateRegion || templateDesignerRegion.value) as TemplateDesignerRegion;
-  if (region === 'header') templateDraft.headerHtml = host.innerHTML;
-  else if (region === 'footer') templateDraft.footerHtml = host.innerHTML;
-  else return;
+  const instance = templateEditor.value;
+  if (!instance) return;
+  setTemplateRegionHtml(templateDesignerRegion.value, instance.getHTML());
   if (templateDrawerVisible.value) templateDirty.value = true;
   synchronizeTemplatePrintCss();
   scheduleTemplatePagination();
 }
 function setTemplateDesignerRegion(region: TemplateDesignerRegion) {
   if (region === templateDesignerRegion.value) return;
-  syncTemplateVisualHtml();
-  templateSelectionRange = undefined;
+  if (templateDesignerMode.value === 'visual') syncTemplateVisualHtml();
   if (region === 'header' && !templateDraft.headerHtml.trim()) {
-    templateDraft.headerHtml = '<div data-document-header-content style="display:flex;align-items:center;gap:10mm;height:100%;border-bottom:1px solid #8b98a1"><strong>{{hospital.name}}</strong></div>';
+    templateDraft.headerHtml = '<div data-document-header-content style="height:100%;border-bottom:1px solid #8b98a1"><p style="display:flex;align-items:center;gap:10mm;height:100%;margin:0"><strong>{{hospital.name}}</strong></p></div>';
   }
   if (region === 'footer' && !templateDraft.footerHtml.trim()) {
-    templateDraft.footerHtml = '<div data-document-footer-content style="height:100%;padding-top:2mm;border-top:1px solid #b5bec4;text-align:center;color:#5f6f79;font-size:10px">{{hospital.name}}</div>';
+    templateDraft.footerHtml = '<div data-document-footer-content style="height:100%;padding-top:2mm;border-top:1px solid #b5bec4;text-align:center;color:#5f6f79;font-size:10px"><p style="margin:0">{{hospital.name}}</p></div>';
   }
   templateDesignerRegion.value = region;
-  templateEditor.value?.setEditable(region === 'body' && templateDesignerMode.value === 'visual');
-  templateDesignerRevision.value += 1;
   synchronizeTemplatePrintCss();
+  if (templateDesignerMode.value === 'visual') refreshTemplateDesigner(templateRegionHtml(region));
   void nextTick(() => {
     scheduleTemplatePagination();
-    const host = region === 'header' ? templateHeaderHost.value : templateFooterHost.value;
-    if (region === 'body') templateEditor.value?.commands.focus('end');
-    else host?.focus();
+    if (templateDesignerMode.value === 'visual') templateEditor.value?.commands.focus('end');
   });
 }
-function removeTemplateRegion(region: 'header' | 'footer') {
+function removeTemplateRegion(region: TemplateDesignerRegion) {
+  if (region === 'body') return;
   if (region === 'header') templateDraft.headerHtml = '';
   else templateDraft.footerHtml = '';
   templateDesignerRegion.value = 'body';
-  templateEditor.value?.setEditable(templateDesignerMode.value === 'visual');
-  templateDesignerRevision.value += 1;
   synchronizeTemplatePrintCss();
+  if (templateDesignerMode.value === 'visual') refreshTemplateDesigner(templateDraft.bodyHtml);
   void nextTick(scheduleTemplatePagination);
 }
 function setTemplateDesignerMode(mode: TemplateDesignerMode) {
   if (mode === templateDesignerMode.value) return;
   if (templateDesignerMode.value === 'visual') syncTemplateVisualHtml();
-  templateSelectionRange = undefined;
   templateDesignerMode.value = mode;
-  templateEditor.value?.setEditable(mode === 'visual' && templateDesignerRegion.value === 'body');
   if (mode === 'visual') {
     templateDraft.bodyHtml = sanitizeTemplateHtml(templateDraft.bodyHtml || '<p></p>');
     templateDraft.headerHtml = sanitizeTemplateHtml(templateDraft.headerHtml || '');
     templateDraft.footerHtml = sanitizeTemplateHtml(templateDraft.footerHtml || '');
-    refreshTemplateDesigner();
+    refreshTemplateDesigner(templateRegionHtml());
+  } else {
+    templateEditor.value?.setEditable(false);
   }
-}
-function activeTemplateDesignerHost() {
-  return templateDesignerRegion.value === 'header'
-    ? templateHeaderHost.value
-    : templateDesignerRegion.value === 'footer'
-      ? templateFooterHost.value
-      : templateEditor.value?.view.dom;
-}
-function captureTemplateDesignerSelection() {
-  if (templateDesignerMode.value !== 'visual' || templateDesignerRegion.value === 'body') return;
-  const host = activeTemplateDesignerHost();
-  const selection = window.getSelection();
-  if (!host || !selection?.rangeCount) return;
-  const range = selection.getRangeAt(0);
-  if (!host.contains(range.commonAncestorContainer)) return;
-  templateSelectionRange = range.cloneRange();
-}
-function restoreTemplateDesignerSelection() {
-  const host = activeTemplateDesignerHost();
-  if (!host) return false;
-  host.focus();
-  const range = templateSelectionRange;
-  if (!range || !host.contains(range.commonAncestorContainer)) return false;
-  const selection = window.getSelection();
-  if (!selection) return false;
-  selection.removeAllRanges();
-  selection.addRange(range.cloneRange());
-  return true;
-}
-function formatTemplate(command: string, value?: string) {
-  if (templateDesignerMode.value !== 'visual' || templateDesignerRegion.value === 'body') return;
-  restoreTemplateDesignerSelection();
-  document.execCommand('styleWithCSS', false, 'true');
-  document.execCommand(command, false, value);
-  captureTemplateDesignerSelection();
-  syncTemplateVisualHtml();
 }
 function insertTemplateToken(token: string) {
   if (templateDesignerMode.value === 'visual') {
-    if (templateDesignerRegion.value === 'body') {
-      if (templateEditor.value?.chain().focus().insertContent(`{{${token}}}`).run()) {
-        finishTemplateInsertion(`变量 {{${token}}} 已插入`);
-      }
-      return;
+    if (templateEditor.value?.chain().focus().insertContent(`{{${token}}}`).run()) {
+      finishTemplateInsertion(`变量 {{${token}}} 已插入`);
     }
-    restoreTemplateDesignerSelection();
-    document.execCommand('insertText', false, `{{${token}}}`);
-    captureTemplateDesignerSelection();
-    syncTemplateVisualHtml();
     return;
   }
   if (templateDesignerRegion.value === 'header') templateDraft.headerHtml += `{{${token}}}`;
   else if (templateDesignerRegion.value === 'footer') templateDraft.footerHtml += `{{${token}}}`;
   else templateDraft.bodyHtml += `{{${token}}}`;
-}
-function templateColorFromEvent(event: Event) {
-  return event.target instanceof HTMLInputElement ? event.target.value : '';
-}
-function applyTemplateColor(command: 'foreColor' | 'hiliteColor', event: Event) {
-  const color = templateColorFromEvent(event);
-  if (color) formatTemplate(command, color);
 }
 function chooseTemplateLogo() {
   templateLogoInput.value?.click();
@@ -2310,10 +2231,7 @@ function insertTemplateLogo(event: Event) {
     if (!dataUrl.startsWith('data:image/')) return;
     if (templateDesignerRegion.value !== 'header') setTemplateDesignerRegion('header');
     void nextTick(() => {
-      restoreTemplateDesignerSelection();
-      document.execCommand('insertHTML', false, `<img src="${dataUrl}" alt="院区 Logo" style="width:auto;max-width:50mm;max-height:10mm;object-fit:contain">`);
-      captureTemplateDesignerSelection();
-      syncTemplateVisualHtml();
+      insertTemplateImage({src: dataUrl, alt: '院区 Logo', kind: 'logo'}, '院区 Logo 已插入模板');
     });
   }, {once: true});
   reader.readAsDataURL(file);
@@ -2763,7 +2681,6 @@ onMounted(() => {
   });
   document.addEventListener('pointerdown', handleContextMenuPointerDown);
   document.addEventListener('keydown', handleContextMenuKeydown);
-  document.addEventListener('selectionchange', captureTemplateDesignerSelection);
   window.addEventListener('beforeunload', handleBeforeUnload);
   window.addEventListener('scroll', closeContextMenu, true);
   window.addEventListener('resize', closeContextMenu);
@@ -2790,7 +2707,6 @@ onBeforeUnmount(() => {
   if (pdfObjectUrl.value) URL.revokeObjectURL(pdfObjectUrl.value);
   document.removeEventListener('pointerdown', handleContextMenuPointerDown);
   document.removeEventListener('keydown', handleContextMenuKeydown);
-  document.removeEventListener('selectionchange', captureTemplateDesignerSelection);
   window.removeEventListener('beforeunload', handleBeforeUnload);
   window.removeEventListener('scroll', closeContextMenu, true);
   window.removeEventListener('resize', closeContextMenu);
@@ -2841,6 +2757,7 @@ onBeforeUnmount(() => {
           <DocumentEditorToolbar
             :editor="editor"
             :revision="editorToolbarRevision"
+            :can-mutate="editorCanMutate"
             :is-dirty="isDirty"
             :is-saving="isSaving"
             :is-rendering="isRendering"
@@ -2884,7 +2801,16 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </section>
-        <aside class="editor-inspector"><div class="inspector-section"><div class="inspector-heading"><strong>文书属性</strong><span>保存到项目文书库</span></div><label>文书标题<ElInput v-model="documentDraft.title" placeholder="例如：入院护理评估单" @update:model-value="markDocumentDirty" /></label><label>患者姓名<ElInput v-model="documentDraft.patientName" placeholder="可选" @update:model-value="markDocumentDirty" /></label><label>就诊号<ElInput v-model="documentDraft.visitNo" placeholder="可选" @update:model-value="markDocumentDirty" /></label><label>使用模板<ElSelect :model-value="documentDraft.templateId" :loading="templateSwitching" :disabled="templateSwitching || isSaving || isRendering" placeholder="选择模板" @change="applyTemplateSelection"><ElOption v-for="template in documentTemplateOptions" :key="template.id" :label="template.name + ' v' + template.version" :value="template.id" /></ElSelect></label></div><div class="inspector-section"><div class="inspector-heading"><strong>插入变量</strong><span>由模板契约定义</span></div><div class="token-grid"><button v-for="token in ['patient.name', 'patient.visitNo', 'document.title', 'document.date', 'doctor.name', 'hospital.name']" :key="token" type="button" @click="insertToken(token)">{{ token }}</button></div></div><div class="inspector-section inspector-note"><Lock /><span>正文由渲染服务套用模板 CSS，正式打印只输出服务端生成的 PDF。</span></div></aside>
+        <aside class="editor-inspector">
+          <div class="inspector-section">
+            <div class="inspector-heading"><strong>文书属性</strong><span>保存到项目文书库</span></div>
+            <label>文书标题<ElInput v-model="documentDraft.title" placeholder="例如：入院护理评估单" @update:model-value="markDocumentDirty" /></label>
+            <label>患者姓名<ElInput v-model="documentDraft.patientName" placeholder="可选" @update:model-value="markDocumentDirty" /></label>
+            <label>就诊号<ElInput v-model="documentDraft.visitNo" placeholder="可选" @update:model-value="markDocumentDirty" /></label>
+            <label>使用模板<ElSelect :model-value="documentDraft.templateId" :loading="templateSwitching" :disabled="templateSwitching || isSaving || isRendering" placeholder="选择模板" @change="applyTemplateSelection"><ElOption v-for="template in documentTemplateOptions" :key="template.id" :label="template.name + ' v' + template.version" :value="template.id" /></ElSelect></label>
+          </div>
+          <div class="inspector-section inspector-note"><Lock /><span>模板变量由模板中心统一维护；临床端仅填写开放字段和新增正文。</span></div>
+        </aside>
       </section>
       <section v-else-if="activeView === 'templates'" class="platform-view template-view">
         <DocumentTemplateMaintenanceLayout
@@ -2975,9 +2901,13 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
+        <div class="template-token-strip">
+          <span>模板变量</span>
+          <button v-for="token in ['patient.name', 'patient.visitNo', 'document.title', 'document.content', 'document.date', 'doctor.name', 'hospital.name', 'page.number', 'page.count']" :key="token" type="button" @mousedown.prevent="insertTemplateToken(token)">{{ token }}</button>
+        </div>
+
         <div v-if="templateDesignerMode === 'visual'" class="template-visual-designer">
           <DocumentEditorToolbar
-            v-if="templateDesignerRegion === 'body'"
             :editor="templateEditor"
             :revision="templateEditorRevision"
             :is-dirty="templateDirty"
@@ -3004,28 +2934,13 @@ onBeforeUnmount(() => {
             @open-knowledge="openKnowledgeImport('template')"
             @open-score="openScoreImport('template')"
           />
-          <div v-else class="template-designer-toolbar">
-            <div class="template-format-tools">
-              <button type="button" title="粗体" @mousedown.prevent="formatTemplate('bold')"><b>B</b></button>
-              <button type="button" title="斜体" @mousedown.prevent="formatTemplate('italic')"><i>I</i></button>
-              <button type="button" title="下划线" @mousedown.prevent="formatTemplate('underline')"><u>U</u></button>
-              <button type="button" title="删除线" @mousedown.prevent="formatTemplate('strikeThrough')"><s>S</s></button>
-              <button type="button" title="靠左" @mousedown.prevent="formatTemplate('justifyLeft')">左</button>
-              <button type="button" title="居中" @mousedown.prevent="formatTemplate('justifyCenter')">中</button>
-              <button type="button" title="靠右" @mousedown.prevent="formatTemplate('justifyRight')">右</button>
-              <button type="button" title="撤销" @mousedown.prevent="formatTemplate('undo')">撤销</button>
-              <button type="button" title="重做" @mousedown.prevent="formatTemplate('redo')">重做</button>
-              <label class="template-color-control" title="文字颜色">A<input type="color" value="#1f2933" aria-label="文字颜色" @pointerdown="captureTemplateDesignerSelection" @input="applyTemplateColor('foreColor', $event)"></label>
-              <label class="template-color-control is-highlight" title="选区高亮">H<input type="color" value="#fff59d" aria-label="选区高亮" @pointerdown="captureTemplateDesignerSelection" @input="applyTemplateColor('hiliteColor', $event)"></label>
-              <button v-if="templateDesignerRegion === 'header'" type="button" title="上传院区 Logo" @mousedown.prevent="chooseTemplateLogo">Logo</button>
-              <button v-if="templateDesignerRegion === 'header'" type="button" @mousedown.prevent="removeTemplateRegion('header')">移除页眉</button>
-              <button v-if="templateDesignerRegion === 'footer'" type="button" @mousedown.prevent="removeTemplateRegion('footer')">移除页脚</button>
-              <input ref="templateLogoInput" class="visually-hidden" type="file" accept="image/*" @change="insertTemplateLogo">
+          <div v-if="templateDesignerRegion !== 'body'" class="template-region-actions">
+            <span>{{ templateDesignerRegion === 'header' ? '页眉' : '页脚' }}使用与临床正文一致的编辑功能</span>
+            <div>
+              <ElButton v-if="templateDesignerRegion === 'header'" size="small" @click="chooseTemplateLogo">上传院区 Logo</ElButton>
+              <ElButton size="small" type="danger" plain @click="removeTemplateRegion(templateDesignerRegion)">移除{{ templateDesignerRegion === 'header' ? '页眉' : '页脚' }}</ElButton>
             </div>
-          </div>
-          <div class="template-token-strip">
-            <span>模板变量</span>
-            <button v-for="token in ['patient.name', 'patient.visitNo', 'document.title', 'document.content', 'document.date', 'doctor.name', 'hospital.name', 'page.number', 'page.count']" :key="token" type="button" @mousedown.prevent="insertTemplateToken(token)">{{ token }}</button>
+            <input ref="templateLogoInput" class="visually-hidden" type="file" accept="image/*" @change="insertTemplateLogo">
           </div>
           <ElAlert v-if="templatePaginationIssue" class="template-pagination-alert" :title="templatePaginationIssue" type="warning" :closable="false" show-icon />
           <div class="template-paper-stage">
@@ -3037,11 +2952,12 @@ onBeforeUnmount(() => {
                   <span class="template-paper-label">{{ paperLabel(templateDraft.paperSize) }} · {{ pageNumber }}/{{ templatePageCount }}</span>
                 </section>
               </div>
-              <div ref="templateVisualHost" class="template-visual-host" :class="{'is-readonly': templateDesignerRegion !== 'body'}" data-template-region="body" @load.capture="scheduleTemplatePagination" @error.capture="scheduleTemplatePagination">
+              <div v-if="templateDesignerRegion === 'body'" ref="templateVisualHost" class="template-visual-host" data-template-region="body" @load.capture="scheduleTemplatePagination" @error.capture="scheduleTemplatePagination">
                 <EditorContent v-if="templateEditor" :editor="templateEditor" />
               </div>
-              <div v-if="templateDesignerRegion === 'header'" :key="`header-${templateDesignerRevision}`" ref="templateHeaderHost" class="template-region-editor is-header" contenteditable="true" data-template-region="header" role="textbox" aria-label="模板页眉" aria-multiline="true" spellcheck="false" @input="syncTemplateVisualHtml" @blur="syncTemplateVisualHtml" v-html="templateDraft.headerHtml"></div>
-              <div v-if="templateDesignerRegion === 'footer'" :key="`footer-${templateDesignerRevision}`" ref="templateFooterHost" class="template-region-editor is-footer" contenteditable="true" data-template-region="footer" role="textbox" aria-label="模板页脚" aria-multiline="true" spellcheck="false" @input="syncTemplateVisualHtml" @blur="syncTemplateVisualHtml" v-html="templateDraft.footerHtml"></div>
+              <div v-else ref="templateVisualHost" class="template-visual-host is-readonly" data-template-region="body" v-html="templateDraft.bodyHtml"></div>
+              <div v-if="templateDesignerRegion === 'header'" class="template-region-editor is-header" data-template-region="header"><EditorContent v-if="templateEditor" :editor="templateEditor" /></div>
+              <div v-if="templateDesignerRegion === 'footer'" class="template-region-editor is-footer" data-template-region="footer"><EditorContent v-if="templateEditor" :editor="templateEditor" /></div>
             </div>
           </div>
         </div>
@@ -3160,8 +3076,8 @@ onBeforeUnmount(() => {
 .editor-view { display: grid; min-height: calc(100vh - 68px); grid-template-columns: 218px minmax(420px, 1fr) 260px; gap: 14px; }.section-toolbar, .editor-toolbar, .detail-toolbar, .rendering-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }.section-toolbar { min-height: 48px; padding: 0 12px; border-bottom: 1px solid #e5eaee; }.editor-document-list > .el-input { width: calc(100% - 20px); margin: 10px; }.editor-list-scroll { max-height: calc(100vh - 210px); overflow: auto; }.editor-document-row { display: block; width: 100%; padding: 11px 12px; border: 0; border-bottom: 1px solid #eef1f3; background: #fff; color: #364654; cursor: pointer; text-align: left; }.editor-document-row:hover { background: #f7fafb; }.editor-document-row.active { background: #eaf4f7; box-shadow: inset 3px 0 #1779ad; }.editor-document-row strong, .editor-document-row span, .editor-document-row small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.editor-document-row span, .editor-document-row small { margin-top: 4px; color: #7a8994; font-size: 11px; }.editor-toolbar { min-height: 48px; padding: 0 12px; border-bottom: 1px solid #e5eaee; }.editor-toolbar-group { display: flex; align-items: center; gap: 2px; }.editor-toolbar .pressed { color: #126a91; background: #eaf4f7; }.dirty-indicator { margin-right: 8px; color: #a36e25; font-size: 11px; }.editor-host { min-height: 600px; padding: 34px 44px 80px; background: #fff; }.editor-host :deep(.ProseMirror) { min-height: 520px; outline: none; color: #273845; font-family: Georgia, 'Times New Roman', serif; font-size: 15px; line-height: 1.75; }.editor-host :deep(.ProseMirror h1) { margin: 0 0 20px; font-size: 24px; }.editor-host :deep(.ProseMirror h2) { margin: 22px 0 10px; font-size: 19px; }.editor-host :deep(.ProseMirror ul), .editor-host :deep(.ProseMirror ol) { padding-left: 24px; }.editor-inspector { overflow: auto; }.inspector-section { padding: 16px; border-bottom: 1px solid #e5eaee; }.inspector-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 13px; }.inspector-heading span { color: #87949d; font-size: 11px; }.inspector-section label { display: grid; gap: 6px; margin-bottom: 12px; color: #556673; font-size: 12px; }.token-grid { display: flex; flex-wrap: wrap; gap: 6px; }.token-grid button { padding: 5px 7px; border: 1px solid #d8e2e7; color: #246b89; background: #f5fafb; cursor: pointer; font: inherit; font-size: 11px; }.inspector-note { display: flex; gap: 8px; color: #80909b; font-size: 11px; line-height: 1.55; }.inspector-note svg { width: 14px; flex: 0 0 auto; }
 .rendering-toolbar { align-items: center; }.template-center-grid { display: grid; min-height: 650px; grid-template-columns: 280px minmax(0, 1fr); border: 1px solid #dfe5ea; background: #fff; }.template-catalog { border-right: 1px solid #dfe5ea; }.catalog-heading { display: flex; justify-content: space-between; padding: 16px; border-bottom: 1px solid #e5eaee; }.catalog-heading span { color: #82919b; font-size: 11px; }.catalog-item { justify-content: space-between; }.catalog-item.active { color: #126a91; background: #eaf4f7; box-shadow: inset 3px 0 #1779ad; }.template-detail { min-width: 0; padding-bottom: 20px; }.detail-toolbar { padding: 15px 18px; border-bottom: 1px solid #e5eaee; }.detail-toolbar > div:last-child { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }.detail-toolbar > div:last-child .el-button + .el-button { margin-left: 0; }.detail-toolbar strong, .detail-toolbar span { display: block; }.detail-toolbar span { margin-top: 4px; color: #83919c; font-size: 11px; }.template-form-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 18px; }.template-form-grid label, .template-code-grid label { display: grid; gap: 6px; color: #566774; font-size: 12px; }.template-code-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 18px 18px; }.template-code-grid textarea { min-height: 260px; padding: 10px; border: 1px solid #d8e2e7; color: #334552; background: #fbfcfd; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.55; resize: vertical; }.rendering-toolbar { padding-bottom: 16px; border-bottom: 1px solid #dfe5ea; }.rendering-toolbar strong, .rendering-toolbar span { display: block; }.rendering-toolbar span { margin-top: 4px; color: #7c8c96; font-size: 12px; }.render-job-row { display: flex; align-items: center; gap: 10px; min-height: 68px; padding: 10px 14px; border-bottom: 1px solid #eef1f3; background: #fff; color: #334552; cursor: pointer; }.render-job-row:hover, .render-job-row.active { background: #f5fafb; }.render-job-row > span:nth-child(2) { min-width: 0; flex: 1; }.render-job-row strong, .render-job-row small { display: block; }.render-job-row small { margin-top: 4px; color: #82919b; font-size: 11px; }.job-icon { display: grid; width: 26px; height: 26px; place-items: center; color: #327d5a; background: #f1faf4; border-radius: 4px; }.job-icon svg { width: 14px; }.pdf-preview-panel iframe { display: block; width: calc(100% - 28px); height: 650px; margin: 14px; border: 1px solid #dfe5ea; background: #eef2f4; }.pdf-preview-panel > .el-empty { min-height: 440px; }
 .editor-document-row.unsaved small { color: #966b25; }.editor-template-shell { min-height: 520px; color: #273845; font-family: Georgia, 'Times New Roman', serif; font-size: 15px; line-height: 1.75; }.editor-template-shell :deep(h1) { margin: 0 0 20px; font-size: 24px; text-align: center; }.editor-template-shell :deep(h2) { margin: 22px 0 10px; font-size: 19px; }.editor-template-shell :deep(.tableWrapper) { max-width: 100%; margin: 8px 0; overflow: visible; break-inside: auto; }.editor-template-shell :deep(table) { width: 100%; border-collapse: collapse; table-layout: fixed; }.editor-template-shell :deep(th), .editor-template-shell :deep(td) { position: relative; min-width: 36px; padding: 6px; border: 1px solid #9eabb3; vertical-align: top; overflow-wrap: anywhere; }.editor-template-shell :deep(th) { background: #f3f6f8; font-weight: 650; }.editor-template-shell :deep(.selectedCell::after) { position: absolute; z-index: 2; inset: 0; background: rgb(23 121 173 / 12%); content: ''; pointer-events: none; }.editor-template-shell :deep(.column-resize-handle) { position: absolute; z-index: 3; top: 0; right: -2px; bottom: -2px; width: 4px; background: #1779ad; pointer-events: none; }.editor-template-shell :deep(.resize-cursor) { cursor: col-resize; }.editor-template-shell :deep([data-document-editor-slot]) { min-height: 160px; }.editor-host :deep(.is-editor-empty:first-child::before) { height: 0; float: left; color: #a3adb5; content: attr(data-placeholder); pointer-events: none; }
-.template-designer-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 18px 12px; }.designer-mode-switch { display: inline-flex; border: 1px solid #ccd8df; border-radius: 4px; overflow: hidden; }.designer-mode-switch button { min-height: 32px; padding: 0 12px; border: 0; border-right: 1px solid #ccd8df; color: #5c6c77; background: #fff; cursor: pointer; font: inherit; font-size: 12px; }.designer-mode-switch button:last-child { border-right: 0; }.designer-mode-switch button.active { color: #fff; background: #1779ad; }.template-visual-designer { margin: 0 18px 18px; border: 1px solid #d8e2e7; }.template-designer-toolbar { display: flex; min-height: 48px; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 9px; border-bottom: 1px solid #d8e2e7; background: #f8fafb; }.template-designer-toolbar > div { display: flex; flex-wrap: wrap; gap: 4px; }.template-designer-toolbar button { min-width: 32px; min-height: 30px; padding: 0 8px; border: 1px solid #d6e0e5; border-radius: 3px; color: #40515d; background: #fff; cursor: pointer; font: inherit; font-size: 11px; }.template-designer-toolbar button:hover { border-color: #8cb8cb; color: #126a91; background: #f1f8fa; }.template-token-tools { justify-content: flex-end; }.template-token-tools button { color: #246b89; background: #f5fafb; }.template-paper-stage { min-height: 680px; padding: 24px; overflow: auto; background: #edf1f3; }.template-code-grid { padding-top: 0; }
-.document-platform-toolbar { min-height: 58px; padding: 6px 16px; }.toolbar-actions { min-width: 0; align-items: center; flex-wrap: wrap; justify-content: flex-end; }.toolbar-actions .el-button + .el-button { margin-left: 0; }.toolbar-template-filters { display: flex; min-width: 320px; align-items: center; gap: 8px; }.toolbar-template-filters .el-input { width: 220px; }.toolbar-template-filters .el-select { width: 126px; }.template-view { padding: 12px 16px 18px; }.template-center-grid { min-height: 580px; grid-template-columns: 244px minmax(0, 1fr); }.catalog-heading { padding: 12px; }.catalog-item { min-height: 52px; padding: 7px 10px; }.template-detail { padding-bottom: 12px; }.detail-toolbar { padding: 10px 12px; }.template-form-grid { gap: 9px 10px; padding: 12px; }.template-designer-heading { padding: 0 12px 9px; }.template-visual-designer { margin: 0 12px 12px; }.template-designer-toolbar { min-height: 42px; padding: 5px 7px; }.template-paper-stage { min-height: 560px; padding: 16px; }.template-code-grid { gap: 10px; padding: 0 12px 12px; }.editor-host :deep(.ProseMirror h3) { margin: 18px 0 8px; font-size: 16px; }
+.template-designer-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 18px 12px; }.designer-mode-switch { display: inline-flex; border: 1px solid #ccd8df; border-radius: 4px; overflow: hidden; }.designer-mode-switch button { min-height: 32px; padding: 0 12px; border: 0; border-right: 1px solid #ccd8df; color: #5c6c77; background: #fff; cursor: pointer; font: inherit; font-size: 12px; }.designer-mode-switch button:last-child { border-right: 0; }.designer-mode-switch button.active { color: #fff; background: #1779ad; }.template-visual-designer { margin: 0 18px 18px; border: 1px solid #d8e2e7; }.template-paper-stage { min-height: 680px; padding: 24px; overflow: auto; background: #edf1f3; }.template-code-grid { padding-top: 0; }
+.document-platform-toolbar { min-height: 58px; padding: 6px 16px; }.toolbar-actions { min-width: 0; align-items: center; flex-wrap: wrap; justify-content: flex-end; }.toolbar-actions .el-button + .el-button { margin-left: 0; }.toolbar-template-filters { display: flex; min-width: 320px; align-items: center; gap: 8px; }.toolbar-template-filters .el-input { width: 220px; }.toolbar-template-filters .el-select { width: 126px; }.template-view { padding: 12px 16px 18px; }.template-center-grid { min-height: 580px; grid-template-columns: 244px minmax(0, 1fr); }.catalog-heading { padding: 12px; }.catalog-item { min-height: 52px; padding: 7px 10px; }.template-detail { padding-bottom: 12px; }.detail-toolbar { padding: 10px 12px; }.template-form-grid { gap: 9px 10px; padding: 12px; }.template-designer-heading { padding: 0 12px 9px; }.template-visual-designer { margin: 0 12px 12px; }.template-paper-stage { min-height: 560px; padding: 16px; }.template-code-grid { gap: 10px; padding: 0 12px 12px; }.editor-host :deep(.ProseMirror h3) { margin: 18px 0 8px; font-size: 16px; }
 .template-paper-stage { padding: 16px 16px 36px; }
 .template-pagination-alert { margin: 8px; }
 .template-page-deck { position: relative; width: var(--template-deck-width); min-width: var(--template-paper-width); height: var(--template-paper-height); margin: 0 auto; }
@@ -3210,23 +3126,26 @@ onBeforeUnmount(() => {
 .editor-template-shell :deep(.ProseMirror h2), .editor-template-shell :deep(h2) { margin: 20px 0 10px; font-size: 20px; break-after: avoid-column; }
 .editor-template-shell :deep(.ProseMirror h3), .editor-template-shell :deep(h3) { margin: 16px 0 8px; font-size: 17px; break-after: avoid-column; }
 .editor-template-shell :deep(.ProseMirror h4), .editor-template-shell :deep(h4) { margin: 14px 0 7px; font-size: 15px; break-after: avoid-column; }
-.editor-template-shell :deep(.document-fillable-underline) { display: inline-block; min-width: 6em; padding: 0 3px; border-bottom: 1px solid currentColor; text-decoration: none; }
-.editor-template-shell :deep(.document-inline-textbox) { border: 0; outline: 0; background: transparent; }
+.editor-template-shell :deep(.document-fillable-underline), .template-visual-host :deep(.document-fillable-underline), .template-region-editor :deep(.document-fillable-underline) { display: inline-block; min-width: 6em; padding: 0 3px; border-bottom: 1px solid currentColor; text-decoration: none; }
+.editor-template-shell :deep(.document-inline-textbox), .template-visual-host :deep(.document-inline-textbox), .template-region-editor :deep(.document-inline-textbox) { display: inline-flex; align-items: baseline; border: 0; color: #1677ff; background: transparent; vertical-align: baseline; }
+.editor-template-shell :deep(.document-inline-textbox-content), .template-visual-host :deep(.document-inline-textbox-content), .template-region-editor :deep(.document-inline-textbox-content) { display: inline-block; min-width: 6em; color: #1677ff; text-align: center; white-space: pre-wrap; }
+.editor-template-shell :deep(.document-inline-textbox-content:empty::before), .template-visual-host :deep(.document-inline-textbox-content:empty::before), .template-region-editor :deep(.document-inline-textbox-content:empty::before) { color: #5b9cff; content: attr(data-document-textbox-placeholder); }
 .editor-template-shell :deep(mark) { padding: 0 .08em; }
 .editor-template-shell :deep(p) { orphans: 2; widows: 2; }
 .editor-template-shell :deep(img) { width: auto; max-width: 100%; max-height: var(--document-content-height); object-fit: contain; break-inside: avoid; }
 .editor-template-shell :deep(figure), .editor-template-shell :deep(tr), .editor-template-shell :deep(hr) { break-inside: avoid; }
 .template-designer-switches { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-.template-format-tools { align-items: center; }
-.template-color-control { position: relative; display: grid; min-width: 32px; min-height: 30px; place-items: center; border: 1px solid #d6e0e5; border-radius: 3px; color: #40515d; background: #fff; cursor: pointer; font-size: 11px; font-weight: 650; }
-.template-color-control::after { position: absolute; right: 5px; bottom: 3px; left: 5px; height: 3px; background: #1f2933; content: ''; }
-.template-color-control.is-highlight::after { background: #fff59d; }
-.template-color-control input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .template-paper-header, .template-paper-footer, .template-region-editor { position: absolute; left: var(--template-margin-left); width: var(--template-content-width); overflow: hidden; }
 .template-paper-header, .template-region-editor.is-header { top: var(--template-margin-top); height: var(--template-header-height); }
 .template-paper-footer, .template-region-editor.is-footer { bottom: var(--template-margin-bottom); height: var(--template-footer-height); }
-.template-region-editor { z-index: 2; outline: none; background: #fff; overflow-wrap: anywhere; }
-.template-region-editor:focus { box-shadow: inset 0 0 0 1px rgb(23 121 173 / 35%); }
+.template-region-editor { z-index: 2; color: #263844; background: #fff; font-family: Georgia, 'Times New Roman', serif; font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
+.template-region-editor:focus-within { box-shadow: inset 0 0 0 1px rgb(23 121 173 / 35%); }
+.template-region-editor :deep(.ProseMirror) { width: 100%; height: 100%; min-height: 100%; padding: 1mm 0; overflow: auto; outline: none; box-sizing: border-box; }
+.template-region-editor :deep(.ProseMirror > :first-child) { margin-top: 0; }
+.template-region-editor :deep(.ProseMirror > :last-child) { margin-bottom: 0; }
+.template-region-editor :deep(.tableWrapper) { max-width: 100%; overflow-x: auto; }
+.template-region-editor :deep(table) { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.template-region-editor :deep(th), .template-region-editor :deep(td) { min-width: 24px; padding: 2px 4px; border: 1px solid #9eabb3; vertical-align: top; }
 .template-visual-host.is-readonly { pointer-events: none; }
 .template-paper-header :deep(img), .template-region-editor :deep(img), .document-paper-header :deep(img) { width: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
 .template-paper-footer :deep(img), .document-paper-footer :deep(img) { width: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
@@ -3247,10 +3166,14 @@ onBeforeUnmount(() => {
 .template-description-field { grid-column: span 2; }
 .template-drawer-content .template-designer-heading { padding-top: 10px; }
 .template-drawer-content .template-visual-designer { margin-bottom: 0; }
-.template-token-strip { display: flex; min-height: 40px; align-items: center; flex-wrap: wrap; gap: 5px; padding: 5px 9px; border-bottom: 1px solid #d8e2e7; background: #f8fafb; }
+.template-token-strip { display: flex; min-height: 40px; align-items: center; flex-wrap: wrap; gap: 5px; margin: 0 12px; padding: 5px 9px; border: 1px solid #d8e2e7; border-bottom: 0; background: #f8fafb; }
 .template-token-strip > span { margin-right: 4px; color: #60727e; font-size: 11px; }
 .template-token-strip button { min-height: 28px; padding: 0 7px; border: 1px solid #d6e0e5; border-radius: 3px; color: #246b89; background: #fff; cursor: pointer; font: inherit; font-size: 11px; }
 .template-token-strip button:hover { border-color: #8cb8cb; background: #f1f8fa; }
+.template-region-actions { display: flex; min-height: 40px; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 9px; border-bottom: 1px solid #d8e2e7; background: #f8fafb; }
+.template-region-actions > span { color: #60727e; font-size: 11px; }
+.template-region-actions > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.template-region-actions :deep(.el-button + .el-button) { margin-left: 0; }
 .template-visual-host { column-width: auto; column-gap: normal; column-fill: balance; }
 .template-visual-host :deep(.ProseMirror) { width: 100%; height: 100%; min-height: 100%; column-width: var(--template-content-width); column-gap: var(--template-flow-gap); column-fill: auto; overflow: visible; outline: none; background: transparent; overflow-wrap: anywhere; }
 .template-page-deck.is-label .template-visual-host :deep(.ProseMirror) { column-width: auto; column-gap: normal; overflow: auto; }
@@ -3260,7 +3183,7 @@ onBeforeUnmount(() => {
 .editor-template-shell :deep(.document-protected-block) { position: relative; margin: 10px 0 4px; padding: 10px 12px; border: 1px solid #dce5e9; border-left: 3px solid #6f8fa0; background: #f8fafb; break-inside: auto; }
 .document-page-deck:not(.is-label) .editor-template-shell :deep(figure[data-periodontal-chart]), .template-page-deck:not(.is-label) .template-visual-host :deep(figure[data-periodontal-chart]) { break-inside: auto !important; }
 .editor-template-shell :deep(.document-protected-block.is-template) { border-left-color: #1779ad; background: #f5fafb; }
-.editor-template-shell :deep(.document-protected-block.ProseMirror-selectednode) { outline: 2px solid rgb(23 121 173 / 24%); }
+.editor-template-shell :deep(.document-protected-inline) { border-radius: 2px; cursor: default; }
 .editor-template-shell :deep(.document-inline-entry) { display: grid; grid-template-columns: max-content minmax(8em, 1fr); align-items: stretch; column-gap: 12px; min-width: 0; margin: 10px 0 4px; padding: 10px 12px; border: 1px solid #dce5e9; border-left: 3px solid #1779ad; background: #f5fafb; break-inside: avoid; }
 .editor-template-shell :deep(.document-inline-entry > .document-protected-block) { min-width: 0; margin: 0; padding: 0; border: 0; background: transparent; }
 .editor-template-shell :deep(.document-inline-entry > .document-protected-block > :first-child) { margin-top: 0; margin-bottom: 0; }
@@ -3269,6 +3192,8 @@ onBeforeUnmount(() => {
 .editor-template-shell :deep(.document-protected-note) { min-height: 34px; margin: 0 0 12px; padding: 6px 8px; border: 1px solid #e3e8eb; border-top: 0; background: #fff; }
 .editor-template-shell :deep(.document-protected-note-label) { margin-right: 4px; color: #536570; font-weight: 650; user-select: none; }
 .editor-template-shell :deep(.document-protected-note-content) { min-width: 3em; }
+.editor-template-shell :deep(.document-clinical-tail) { min-height: 2.2em; }
+.editor-template-shell :deep(.document-protected-block.ProseMirror-selectednode), .editor-template-shell :deep(.is-document-selection-highlight), .template-visual-host :deep(.is-document-selection-highlight) { background: #dff7f8 !important; outline: 2px solid #178da3; outline-offset: 2px; box-shadow: 0 0 0 1px rgb(255 255 255 / 85%); }
 @media (max-width: 980px) { .template-maintenance-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }.template-description-field { grid-column: 1 / -1; } }
 @media (max-width: 620px) { .template-maintenance-form { grid-template-columns: 1fr; }.template-description-field { grid-column: auto; } }
 </style>

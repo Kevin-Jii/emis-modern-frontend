@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {Editor} from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
-import {DOMParser as ProseMirrorDOMParser} from '@tiptap/pm/model';
+import {DOMParser as ProseMirrorDOMParser, DOMSerializer as ProseMirrorDOMSerializer} from '@tiptap/pm/model';
 import {DOMParser as LinkedomDOMParser} from 'linkedom';
 import {
   createDocumentFormattingExtensions,
+  documentPositionIsClinicalEditable,
+  documentSelectionIsClinicalEditable,
+  documentSelectionHighlightRange,
   documentTransactionPreservesProtectedContent,
   DocumentCheckboxNode,
   DocumentImageNode,
@@ -14,12 +17,19 @@ import {
   PeriodontalChartNode,
   DocumentProtectedBlockNode,
   DocumentProtectedContentGuard,
+  DocumentProtectedInlineNode,
   DocumentProtectedNoteNode,
   DocumentRadioNode,
   DocumentTemplateContainerNode,
   DocumentTemplateStructureAttributes,
+  DocumentTextBoxFieldNode,
   DocumentTextBoxMark
 } from '../src/modules/document-center/document-editor-extensions.ts';
+import {
+  createDocumentTextBoxContent,
+  DOCUMENT_TEXT_BOX_HINT,
+  DOCUMENT_TEXT_BOX_INNER_WIDTH
+} from '../src/modules/document-center/document-text-box.ts';
 import {createMenstrualHistoryPayload, renderMenstrualHistoryHtml} from '../src/modules/document-center/menstrual-history.ts';
 import {createPeriodontalChartPayload, renderPeriodontalChartHtml} from '../src/modules/document-center/periodontal-chart.ts';
 import {
@@ -31,6 +41,7 @@ import {
   upgradeComposedDocumentTemplateHtml,
   upgradeLegacyWholePageDocumentHtml
 } from '../src/modules/document-center/document-protected-content.ts';
+import {normalizeDocumentEditorHtml, sanitizeDocumentHtml} from '../src/modules/document-center/document-rendering.ts';
 
 class BrowserLikeDOMParser {
   parseFromString(source: string, mimeType: DOMParserSupportedType) {
@@ -58,8 +69,10 @@ test('document editor registers highlighting, tables, and medical expression nod
   assert.equal(byName.has('documentRadio'), true);
   assert.equal(byName.has('documentImage'), true);
   assert.equal(byName.has('documentTextBox'), true);
+  assert.equal(byName.has('documentTextBoxField'), true);
   assert.equal(byName.has('documentKnowledgeParagraphAttributes'), true);
   assert.equal(byName.has('documentProtectedBlock'), true);
+  assert.equal(byName.has('documentProtectedInline'), true);
   assert.equal(byName.has('documentProtectedNote'), true);
   assert.equal(byName.has('documentProtectedContentGuard'), true);
   assert.equal(byName.has('periodontalChart'), true);
@@ -183,6 +196,305 @@ test('composed template bodies lock fixed article children but keep the clinical
   assert.equal(contentSlot.querySelectorAll('[data-document-protected="import"]').length, 1);
   assert.equal(contentSlot.querySelectorAll('[data-document-protected-note]').length, 1);
   assert.equal(html.includes('{{'), false);
+});
+
+test('clinical templates keep fixed inline labels locked while text boxes and the trailing area stay editable', () => {
+  const html = composeDocumentTemplateBodyHtml(
+    '<article><p data-template-fixed-field="contact-phone"><strong>联系电话：</strong>【<span data-document-textbox>请输入文本</span>】</p></article>',
+    {},
+    {templateId: 'inline-contact'}
+  );
+  const body = parsedTestBody(html);
+  const field = body.querySelector('[data-document-textbox]');
+  const tail = body.querySelector('p.document-clinical-tail[data-document-editable="true"]');
+
+  assert.ok(field, 'the composed template should retain the text box');
+  assert.equal(field.closest('[data-document-protected]'), null);
+  assert.ok(body.querySelectorAll('[data-document-protected-inline="true"]').length >= 1, 'fixed inline labels should be protected');
+  assert.ok(tail, 'the composed template should append an editable tail');
+
+  const parserEditor = new Editor({
+    extensions: [
+      StarterKit,
+      ...createDocumentFormattingExtensions({preserveTemplateStructure: true, protectTemplateFields: true})
+    ],
+    content: {type: 'doc', content: [{type: 'paragraph'}]}
+  });
+  const parsed = ProseMirrorDOMParser.fromSchema(parserEditor.schema).parse(parsedTestBody(normalizeDocumentEditorHtml(html)));
+  parserEditor.destroy();
+  const editor = new Editor({
+    extensions: [
+      StarterKit,
+      ...createDocumentFormattingExtensions({preserveTemplateStructure: true, protectTemplateFields: true})
+    ],
+    content: parsed.toJSON()
+  });
+  try {
+    let fieldPosition = -1;
+    let fieldSize = 0;
+    let fieldTextLength = 0;
+    let fixedInlineTextPosition = -1;
+    let rootPosition = -1;
+    let rootSize = 0;
+    let tailPosition = -1;
+    editor.state.doc.descendants((node, position) => {
+      if (node.type.name === 'documentTextBoxField') {
+        fieldPosition = position;
+        fieldSize = node.nodeSize;
+        fieldTextLength = node.textContent.length;
+      }
+      if (node.type.name === 'documentProtectedInline' && fixedInlineTextPosition < 0) {
+        fixedInlineTextPosition = position + 1;
+      }
+      if (node.type.name === 'documentTemplateContainer' && node.attrs.composedTemplate) {
+        rootPosition = position;
+        rootSize = node.nodeSize;
+      }
+      if (node.type.name === 'paragraph' && String(node.attrs.htmlClass || '').includes('document-clinical-tail')) {
+        tailPosition = position;
+      }
+    });
+
+    assert.ok(fieldPosition >= 0, 'the parsed editor should contain the text box field node');
+    assert.ok(fixedInlineTextPosition >= 0, 'the parsed editor should contain a protected inline label');
+    assert.ok(rootPosition >= 0, 'the parsed editor should contain the composed root');
+    assert.ok(tailPosition >= 0, 'the parsed editor should preserve the editable tail');
+    assert.equal(documentPositionIsClinicalEditable(editor.state.doc, fieldPosition + 1), true, 'text box content should be editable');
+    assert.equal(documentSelectionIsClinicalEditable(
+      editor.state.doc,
+      fieldPosition + 1,
+      fieldPosition + 1 + fieldTextLength
+    ), true, 'a selection inside one text box should be editable');
+    assert.equal(documentSelectionIsClinicalEditable(
+      editor.state.doc,
+      fixedInlineTextPosition,
+      fieldPosition + 1
+    ), false, 'a selection crossing fixed template content should stay locked');
+    assert.equal(documentPositionIsClinicalEditable(editor.state.doc, rootPosition + rootSize - 1), false);
+    assert.equal(documentPositionIsClinicalEditable(editor.state.doc, rootPosition + rootSize), true, 'positions after the template should be editable');
+    assert.equal(documentPositionIsClinicalEditable(editor.state.doc, tailPosition + 1), true, 'the tail paragraph should be editable');
+
+    assert.equal(documentTransactionPreservesProtectedContent(
+      editor.state.tr.insertText('13920631008', fieldPosition + 1, fieldPosition + 1 + fieldTextLength),
+      editor.state,
+      true
+    ), true, 'text box content changes should pass the protection guard');
+    assert.equal(documentTransactionPreservesProtectedContent(
+      editor.state.tr.delete(fieldPosition, fieldPosition + fieldSize),
+      editor.state,
+      true
+    ), false);
+    assert.equal(documentTransactionPreservesProtectedContent(
+      editor.state.tr.insertText('修改', fixedInlineTextPosition, fixedInlineTextPosition + 1),
+      editor.state,
+      true
+    ), false);
+
+    const insertedParagraph = editor.schema.nodes.paragraph?.create(undefined, editor.schema.text('额外内容'));
+    assert.ok(insertedParagraph);
+    assert.equal(documentTransactionPreservesProtectedContent(
+      editor.state.tr.insert(rootPosition + rootSize - 1, insertedParagraph),
+      editor.state,
+      true
+    ), false);
+    assert.equal(documentTransactionPreservesProtectedContent(
+      editor.state.tr.insertText('模板后可填写', tailPosition + 1),
+      editor.state,
+      true
+    ), true, 'tail paragraph changes should pass the protection guard');
+    assert.equal(documentTransactionPreservesProtectedContent(
+      editor.state.tr.split(tailPosition + 1),
+      editor.state,
+      true
+    ), true, 'the trailing editable area should allow creating another paragraph');
+  } finally {
+    editor.destroy();
+  }
+
+  assert.equal(DocumentProtectedInlineNode.name, 'documentProtectedInline');
+  assert.equal(DocumentTextBoxFieldNode.name, 'documentTextBoxField');
+});
+
+test('template fillable controls keep their clinical shells while values remain editable', () => {
+  const html = composeDocumentTemplateBodyHtml(`
+    <article>
+      <p data-template-fixed-field="allergy">过敏史：<span data-fillable-underline="true">填写内容</span></p>
+      <p data-template-fixed-field="consent">知情选择：<span data-document-checkbox="true" data-checked="false">☐</span> 同意 <span data-document-checkbox="true" data-checked="false">☐</span> 拒绝</p>
+      <p data-template-fixed-field="sex">性别：<span data-document-radio="true" data-checked="true">◉</span> 男 <span data-document-radio="true" data-checked="false">○</span> 女</p>
+    </article>
+  `, {}, {templateId: 'clinical-controls'});
+  const body = parsedTestBody(html);
+  const fillableElement = body.querySelector('[data-fillable-underline]');
+  const choiceElements = Array.from(body.querySelectorAll('[data-document-checkbox], [data-document-radio]'));
+
+  assert.ok(fillableElement?.getAttribute('data-document-template-control-id'));
+  assert.equal(fillableElement?.getAttribute('contenteditable'), 'true');
+  assert.equal(fillableElement?.closest('[data-document-protected]'), null);
+  assert.equal(choiceElements.length, 4);
+  assert.equal(choiceElements.every(element => Boolean(element.getAttribute('data-document-template-control-id'))), true);
+  assert.equal(choiceElements.every(element => element.closest('[data-document-protected]') === null), true);
+  assert.ok(body.querySelectorAll('[data-document-protected-inline="true"]').length >= 4);
+
+  const parserEditor = new Editor({
+    extensions: [
+      StarterKit,
+      ...createDocumentFormattingExtensions({preserveTemplateStructure: true, protectTemplateFields: true})
+    ],
+    content: {type: 'doc', content: [{type: 'paragraph'}]}
+  });
+  const parsed = ProseMirrorDOMParser.fromSchema(parserEditor.schema).parse(
+    parsedTestBody(normalizeDocumentEditorHtml(html))
+  );
+  parserEditor.destroy();
+  const editor = new Editor({
+    extensions: [
+      StarterKit,
+      ...createDocumentFormattingExtensions({preserveTemplateStructure: true, protectTemplateFields: true})
+    ],
+    content: parsed.toJSON()
+  });
+
+  try {
+    let fillablePosition = -1;
+    let fillableLength = 0;
+    let fillableNode: ReturnType<typeof editor.state.doc.nodeAt>;
+    let fixedInlineTextPosition = -1;
+    let tailPosition = -1;
+    const checkboxPositions: number[] = [];
+    const radioPositions: number[] = [];
+    editor.state.doc.descendants((node, position) => {
+      const fillableMark = node.marks.find(mark => (
+        mark.type.name === 'fillableUnderline' && Boolean(mark.attrs.templateControlId)
+      ));
+      if (node.isText && fillableMark && fillablePosition < 0) {
+        fillablePosition = position;
+        fillableLength = node.nodeSize;
+        fillableNode = node;
+      }
+      if (node.type.name === 'documentProtectedInline' && fixedInlineTextPosition < 0) {
+        fixedInlineTextPosition = position + 1;
+      }
+      if (node.type.name === 'documentCheckbox') checkboxPositions.push(position);
+      if (node.type.name === 'documentRadio') radioPositions.push(position);
+      if (node.type.name === 'paragraph' && String(node.attrs.htmlClass || '').includes('document-clinical-tail')) {
+        tailPosition = position;
+      }
+    });
+
+    assert.ok(fillablePosition >= 0);
+    assert.ok(fillableNode);
+    assert.ok(fixedInlineTextPosition >= 0);
+    assert.ok(tailPosition >= 0);
+    assert.equal(checkboxPositions.length, 2);
+    assert.equal(radioPositions.length, 2);
+    assert.equal(documentPositionIsClinicalEditable(editor.state.doc, fillablePosition + 1), true);
+    assert.equal(documentPositionIsClinicalEditable(editor.state.doc, checkboxPositions[0]!), true);
+    assert.equal(documentPositionIsClinicalEditable(editor.state.doc, radioPositions[0]!), true);
+    assert.equal(documentSelectionIsClinicalEditable(
+      editor.state.doc,
+      fillablePosition,
+      fillablePosition + fillableLength
+    ), true);
+    assert.equal(documentSelectionIsClinicalEditable(
+      editor.state.doc,
+      checkboxPositions[0]!,
+      checkboxPositions[1]! + 1
+    ), false, 'different template choices do not form one editable toolbar selection');
+
+    assert.equal(documentTransactionPreservesProtectedContent(
+      editor.state.tr.insertText('青霉素', fillablePosition, fillablePosition + fillableLength),
+      editor.state,
+      true
+    ), true, 'fillable text changes should pass the protection guard');
+    assert.equal(documentTransactionPreservesProtectedContent(
+      editor.state.tr.delete(fillablePosition, fillablePosition + fillableLength),
+      editor.state,
+      true
+    ), false, 'the fillable shell cannot be deleted');
+    assert.equal(documentTransactionPreservesProtectedContent(
+      editor.state.tr.removeMark(
+        fillablePosition,
+        fillablePosition + fillableLength,
+        editor.schema.marks.fillableUnderline
+      ),
+      editor.state,
+      true
+    ), false, 'the fillable underline cannot be removed');
+    assert.equal(documentTransactionPreservesProtectedContent(
+      editor.state.tr.insert(fillablePosition + fillableLength, editor.schema.text('越界文字')),
+      editor.state,
+      true
+    ), false, 'new text at the boundary must remain inside the fillable control');
+    assert.equal(documentTransactionPreservesProtectedContent(
+      editor.state.tr.insertText('修改', fixedInlineTextPosition, fixedInlineTextPosition + 1),
+      editor.state,
+      true
+    ), false, 'fixed template labels remain immutable');
+
+    const movedFillable = editor.state.tr.delete(fillablePosition, fillablePosition + fillableLength);
+    movedFillable.insert(movedFillable.mapping.map(tailPosition + 1), fillableNode!);
+    assert.equal(documentTransactionPreservesProtectedContent(
+      movedFillable,
+      editor.state,
+      true
+    ), false, 'the fillable control cannot move out of its template position');
+
+    const checkboxPosition = checkboxPositions[0]!;
+    const checkbox = editor.state.doc.nodeAt(checkboxPosition);
+    assert.ok(checkbox);
+    assert.equal(documentTransactionPreservesProtectedContent(
+      editor.state.tr.setNodeMarkup(checkboxPosition, undefined, {...checkbox.attrs, checked: true}),
+      editor.state,
+      true
+    ), true, 'template checkbox checked state may change');
+    assert.equal(documentTransactionPreservesProtectedContent(
+      editor.state.tr.delete(checkboxPosition, checkboxPosition + checkbox.nodeSize),
+      editor.state,
+      true
+    ), false, 'template checkbox cannot be deleted');
+
+    const replacementRadio = editor.schema.nodes.documentRadio?.create({
+      checked: Boolean(checkbox.attrs.checked),
+      templateControlId: checkbox.attrs.templateControlId
+    });
+    assert.ok(replacementRadio);
+    assert.equal(documentTransactionPreservesProtectedContent(
+      editor.state.tr.replaceWith(checkboxPosition, checkboxPosition + checkbox.nodeSize, replacementRadio),
+      editor.state,
+      true
+    ), false, 'template checkbox type cannot change');
+
+    const movedCheckbox = editor.state.tr.delete(checkboxPosition, checkboxPosition + checkbox.nodeSize);
+    movedCheckbox.insert(movedCheckbox.mapping.map(tailPosition + 1), checkbox);
+    assert.equal(documentTransactionPreservesProtectedContent(
+      movedCheckbox,
+      editor.state,
+      true
+    ), false, 'template checkbox cannot move out of its template position');
+
+    const firstRadio = editor.state.doc.nodeAt(radioPositions[0]!);
+    assert.ok(firstRadio);
+    assert.equal(documentTransactionPreservesProtectedContent(
+      editor.state.tr.delete(radioPositions[0]!, radioPositions[0]! + firstRadio.nodeSize),
+      editor.state,
+      true
+    ), false, 'template radio cannot be deleted');
+
+    assert.equal(editor.commands.toggleDocumentCheckboxAt(checkboxPosition), true);
+    assert.equal(editor.state.doc.nodeAt(checkboxPosition)?.attrs.checked, true);
+    assert.equal(editor.commands.selectDocumentRadioAt(radioPositions[1]!), true);
+    assert.equal(editor.state.doc.nodeAt(radioPositions[0]!)?.attrs.checked, false);
+    assert.equal(editor.state.doc.nodeAt(radioPositions[1]!)?.attrs.checked, true);
+
+    editor.view.dispatch(editor.state.tr.insertText(
+      '青霉素',
+      fillablePosition,
+      fillablePosition + fillableLength
+    ));
+    assert.equal(editor.state.doc.textBetween(fillablePosition, fillablePosition + 3), '青霉素');
+  } finally {
+    editor.destroy();
+  }
 });
 
 test('composed table templates protect fixed cells without locking blank or explicit editable cells', () => {
@@ -467,6 +779,39 @@ test('template structure survives visual editor HTML round trips', () => {
   assert.equal(DocumentTemplateStructureAttributes.name, 'documentTemplateStructureAttributes');
 });
 
+test('template header and footer containers survive shared editor round trips', () => {
+  const source = '<div data-document-header-content="true" style="height:100%"><p>{{hospital.name}}</p></div><div data-document-footer-content="true" style="text-align:center"><p>{{page.number}} / {{page.count}}</p></div>';
+  const editor = new Editor({
+    extensions: [
+      StarterKit,
+      ...createDocumentFormattingExtensions({preserveTemplateStructure: true})
+    ],
+    content: {type: 'doc', content: []}
+  });
+  try {
+    const parsed = ProseMirrorDOMParser.fromSchema(editor.schema).parse(parsedTestBody(source));
+    assert.equal(editor.commands.setContent(parsed.toJSON()), true);
+    const outputDocument = new BrowserLikeDOMParser().parseFromString('', 'text/html');
+    const container = outputDocument.createElement('div');
+    container.appendChild(ProseMirrorDOMSerializer.fromSchema(editor.schema).serializeFragment(
+      editor.state.doc.content,
+      {document: outputDocument}
+    ));
+    const html = container.innerHTML;
+    const body = parsedTestBody(html);
+    const header = body.querySelector<HTMLElement>('[data-document-header-content="true"]');
+    const footer = body.querySelector<HTMLElement>('[data-document-footer-content="true"]');
+    assert.ok(header);
+    assert.ok(footer);
+    assert.match(header.getAttribute('style') || '', /height:\s*100%/);
+    assert.match(footer.getAttribute('style') || '', /text-align:\s*center/);
+    assert.match(html, /\{\{hospital\.name\}\}/);
+    assert.match(html, /\{\{page\.number\}\} \/ \{\{page\.count\}\}/);
+  } finally {
+    editor.destroy();
+  }
+});
+
 test('clinical editor protects fixed template fields while leaving editable regions writable', () => {
   const editor = new Editor({
     extensions: [
@@ -574,6 +919,73 @@ test('notes after protected imports remain editable and printable', () => {
   assert.equal((noteSpec[3] as unknown[])[2], 0);
 });
 
+test('selection highlighting targets protected content and text boxes but not editable import notes', () => {
+  const editor = new Editor({
+    extensions: [
+      StarterKit,
+      ...createDocumentFormattingExtensions({preserveTemplateStructure: true, protectTemplateFields: true})
+    ],
+    content: {
+      type: 'doc',
+      content: [
+        {
+          type: 'documentProtectedBlock',
+          attrs: {protection: 'import', protectedId: 'exam-highlight', sourceKind: 'exam'},
+          content: [{type: 'paragraph', content: [{type: 'text', text: '检查结果'}]}]
+        },
+        {type: 'documentProtectedNote', attrs: {protectedId: 'exam-highlight', sourceKind: 'exam'}},
+        {type: 'paragraph', content: [createDocumentTextBoxContent()]},
+        {
+          type: 'heading',
+          attrs: {level: 2, templateFixedField: 'fixed-highlight'},
+          content: [{type: 'text', text: '固定标题'}]
+        }
+      ]
+    }
+  });
+  try {
+    const protectedBlock = editor.state.doc.firstChild;
+    assert.ok(protectedBlock);
+    assert.equal(editor.commands.setNodeSelection(0), true);
+    assert.deepEqual(documentSelectionHighlightRange(editor.state, true), {from: 0, to: protectedBlock.nodeSize});
+
+    let notePosition = -1;
+    let fieldPosition = -1;
+    let fieldSize = 0;
+    let fixedHeadingPosition = -1;
+    let fixedHeadingSize = 0;
+    editor.state.doc.descendants((node, position) => {
+      if (node.type.name === 'documentProtectedNote') notePosition = position;
+      if (node.type.name === 'documentTextBoxField') {
+        fieldPosition = position;
+        fieldSize = node.nodeSize;
+      }
+      if (node.type.name === 'heading' && node.attrs.templateFixedField === 'fixed-highlight') {
+        fixedHeadingPosition = position;
+        fixedHeadingSize = node.nodeSize;
+      }
+    });
+    assert.ok(notePosition >= 0);
+    assert.ok(fieldPosition >= 0);
+    assert.ok(fixedHeadingPosition >= 0);
+
+    assert.equal(editor.commands.setTextSelection(notePosition + 1), true);
+    assert.equal(documentSelectionHighlightRange(editor.state, true), undefined);
+    assert.equal(editor.commands.setTextSelection(fieldPosition + 1), true);
+    assert.deepEqual(documentSelectionHighlightRange(editor.state, true), {
+      from: fieldPosition,
+      to: fieldPosition + fieldSize
+    });
+    assert.equal(editor.commands.setTextSelection(fixedHeadingPosition + 1), true);
+    assert.deepEqual(documentSelectionHighlightRange(editor.state, true), {
+      from: fixedHeadingPosition,
+      to: fixedHeadingPosition + fixedHeadingSize
+    });
+  } finally {
+    editor.destroy();
+  }
+});
+
 test('protected import HTML keeps an editable note when parsed by the clinical editor', () => {
   const html = createProtectedImportHtml('<p>血红蛋白 126 g/L</p>', {
     id: 'exam-note-round-trip',
@@ -591,6 +1003,40 @@ test('protected import HTML keeps an editable note when parsed by the clinical e
     assert.equal(parsed.child(0).attrs.protectedId, 'exam-note-round-trip');
     assert.equal(parsed.child(1).attrs.protectedId, 'exam-note-round-trip');
     assert.equal(parsed.child(1).attrs.sourceKind, 'exam');
+  } finally {
+    editor.destroy();
+  }
+});
+
+test('protected imports cannot be moved under a different parent while their note text remains editable', () => {
+  const editor = new Editor({
+    extensions: [StarterKit, ...createDocumentFormattingExtensions()],
+    content: {
+      type: 'doc',
+      content: [
+        {
+          type: 'documentProtectedBlock',
+          attrs: {protection: 'import', protectedId: 'exam-parent', sourceKind: 'exam'},
+          content: [{type: 'paragraph', content: [{type: 'text', text: '血红蛋白 126 g/L'}]}]
+        },
+        {type: 'documentProtectedNote', attrs: {protectedId: 'exam-parent', sourceKind: 'exam'}},
+        {type: 'paragraph'}
+      ]
+    }
+  });
+  try {
+    const protectedBlock = editor.state.doc.child(0);
+    const note = editor.state.doc.child(1);
+    const blockquote = editor.schema.nodes.blockquote?.create(undefined, [protectedBlock, note]);
+    assert.ok(blockquote);
+    const wrapped = editor.state.tr.replaceWith(0, protectedBlock.nodeSize + note.nodeSize, blockquote);
+    assert.equal(documentTransactionPreservesProtectedContent(wrapped, editor.state), false);
+
+    const notePosition = protectedBlock.nodeSize;
+    assert.equal(documentTransactionPreservesProtectedContent(
+      editor.state.tr.insertText('患者已知晓', notePosition + 1),
+      editor.state
+    ), true);
   } finally {
     editor.destroy();
   }
@@ -665,32 +1111,58 @@ test('knowledge paragraphs preserve dictionary metadata through editor parsing a
   assert.equal(DocumentKnowledgeParagraphAttributes.name, 'documentKnowledgeParagraphAttributes');
 });
 
-test('document text boxes keep editable text inside visible brackets without a border', () => {
+test('document text boxes render blue ASCII brackets with a six-character editable field', () => {
   const editor = new Editor({
     extensions: [StarterKit, ...createDocumentFormattingExtensions()],
     content: {type: 'doc', content: [{type: 'paragraph'}]}
   });
   try {
-    assert.equal(editor.commands.insertContent([
-      {type: 'text', text: '【'},
-      {type: 'text', text: '患者自述', marks: [{type: 'documentTextBox'}]},
-      {type: 'text', text: '】'}
-    ]), true);
+    assert.equal(editor.commands.insertContent(createDocumentTextBoxContent()), true);
     const content = editor.getJSON().content?.[0]?.content;
-    assert.deepEqual(content?.map(node => node.text), ['【', '患者自述', '】']);
-    assert.equal(content?.[1]?.marks?.[0]?.type, 'documentTextBox');
+    assert.equal(content?.length, 1);
+    assert.equal(content?.[0]?.type, 'documentTextBoxField');
+    assert.equal(content?.[0]?.content?.[0]?.text, DOCUMENT_TEXT_BOX_HINT);
   } finally {
     editor.destroy();
   }
 
-  const renderTextBox = DocumentTextBoxMark.config.renderHTML;
+  const renderTextBox = DocumentTextBoxFieldNode.config.renderHTML;
   assert.ok(renderTextBox);
-  const textBoxSpec = renderTextBox.call(DocumentTextBoxMark, {HTMLAttributes: {}} as never) as unknown[];
+  const textBoxSpec = renderTextBox.call(DocumentTextBoxFieldNode, {HTMLAttributes: {}} as never) as unknown[];
   const attributes = textBoxSpec[1] as Record<string, string>;
   assert.equal(textBoxSpec[0], 'span');
   assert.equal(attributes['data-document-textbox'], 'true');
+  assert.equal(attributes['data-document-textbox-field'], 'true');
   assert.equal(attributes.class, 'document-inline-textbox');
-  assert.match(attributes.style, /(?:^|;)border:0(?:;|$)/);
+  assert.match(attributes.style, /color:#1677ff/);
+  assert.equal((textBoxSpec[2] as unknown[])[2], '[');
+  assert.equal((textBoxSpec[4] as unknown[])[2], ']');
+  assert.match(String((textBoxSpec[3] as unknown[])[1] && ((textBoxSpec[3] as unknown[])[1] as Record<string, string>).style), new RegExp(`min-width:${DOCUMENT_TEXT_BOX_INNER_WIDTH}`));
+
+  const renderLegacyMark = DocumentTextBoxMark.config.renderHTML;
+  assert.ok(renderLegacyMark);
+  const legacySpec = renderLegacyMark.call(DocumentTextBoxMark, {HTMLAttributes: {}} as never) as unknown[];
+  assert.match(String((legacySpec[1] as Record<string, string>).style), /color:#1677ff/);
+});
+
+test('legacy Chinese-bracket text boxes upgrade before editing and readonly rendering', () => {
+  const legacy = '<p>联系电话：【<span data-document-textbox>请输入文本</span>】</p>';
+  const normalized = normalizeDocumentEditorHtml(legacy);
+  const sanitized = sanitizeDocumentHtml(legacy);
+
+  for (const html of [normalized, sanitized]) {
+    const body = parsedTestBody(html);
+    const field = body.querySelector('[data-document-textbox-field="true"]');
+    const content = field?.querySelector('[data-document-textbox-content]');
+    assert.ok(field);
+    assert.equal(body.textContent?.includes('【'), false);
+    assert.equal(body.textContent?.includes('】'), false);
+    assert.equal(field.querySelector('[data-document-textbox-bracket]')?.textContent, '[');
+    assert.equal(field.querySelectorAll('[data-document-textbox-bracket]')[1]?.textContent, ']');
+    assert.equal(content?.textContent, DOCUMENT_TEXT_BOX_HINT);
+    assert.match(content?.getAttribute('style') || '', /min-width:\s*6em/);
+    assert.match(field.getAttribute('style') || '', /color:\s*#1677ff/);
+  }
 });
 
 test('document editor inserts a headed table with the requested dimensions', () => {

@@ -13,11 +13,13 @@ import {ElMessage, ElPopover} from 'element-plus';
 import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue';
 import {
   applyNotificationStreamUpdate,
+  NOTIFICATION_CHANGED_EVENT,
+  announceNotificationChanged,
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
   notificationStreamUrl,
-  parseNotificationStreamUpdate,
+  parseNotificationSseEventBlock,
   type NotificationApiContext,
   type NotificationCategory,
   type NotificationCenterItem
@@ -72,7 +74,8 @@ const markingAll = ref(false);
 const serverUnreadCount = ref<number | null>(null);
 const serverUnreadByCategory = ref<Partial<Record<NotificationCategory, number>>>({});
 
-let eventSource: EventSource | null = null;
+let streamController: AbortController | null = null;
+let streamConnected = false;
 let pollingTimer: number | undefined;
 let reconnectTimer: number | undefined;
 let connectTimer: number | undefined;
@@ -190,9 +193,66 @@ function scheduleReconnect() {
 }
 
 function closeStream() {
-  const current = eventSource;
-  eventSource = null;
-  current?.close();
+  const current = streamController;
+  streamController = null;
+  streamConnected = false;
+  current?.abort();
+}
+
+function applyStreamBlock(block: string) {
+  const update = parseNotificationSseEventBlock(block);
+  if (!update) return;
+  notifications.value = applyNotificationStreamUpdate(notifications.value, update);
+  void refreshNotifications(true);
+}
+
+async function consumeStream(current: AbortController) {
+  try {
+    const headers: Record<string, string> = {
+      Accept: 'text/event-stream',
+      'Cache-Control': 'no-cache'
+    };
+    if (props.accessToken) headers.Authorization = `Bearer ${props.accessToken}`;
+    const response = await fetch(notificationStreamUrl(apiContext.value, props.streamUrl), {
+      method: 'GET',
+      credentials: 'include',
+      headers,
+      signal: current.signal
+    });
+    if (!response.ok) throw new Error(`SSE HTTP ${response.status}`);
+    if (!response.body) throw new Error('SSE response body is unavailable');
+    if (streamController !== current || disposed) return;
+
+    if (connectTimer !== undefined) window.clearTimeout(connectTimer);
+    connectTimer = undefined;
+    reconnectAttempt = 0;
+    streamConnected = true;
+    connectionState.value = 'live';
+    stopPolling();
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (!disposed && streamController === current) {
+      const {done, value} = await reader.read();
+      if (done) throw new Error('SSE connection closed');
+      buffer += decoder.decode(value, {stream: true}).replace(/\r\n/g, '\n');
+      let boundary = buffer.indexOf('\n\n');
+      while (boundary !== -1) {
+        applyStreamBlock(buffer.slice(0, boundary));
+        buffer = buffer.slice(boundary + 2);
+        boundary = buffer.indexOf('\n\n');
+      }
+    }
+  } catch {
+    if (streamController !== current || disposed) return;
+    streamController = null;
+    streamConnected = false;
+    if (connectTimer !== undefined) window.clearTimeout(connectTimer);
+    connectTimer = undefined;
+    startPolling();
+    scheduleReconnect();
+  }
 }
 
 function connectStream() {
@@ -204,68 +264,18 @@ function connectStream() {
     connectionState.value = 'offline';
     return;
   }
-  if (typeof EventSource === 'undefined') {
-    startPolling();
-    return;
-  }
 
   connectionState.value = 'connecting';
-  try {
-    const current = new EventSource(notificationStreamUrl(apiContext.value, props.streamUrl), {withCredentials: true});
-    eventSource = current;
-    connectTimer = window.setTimeout(() => {
-      if (current.readyState !== EventSource.CONNECTING || eventSource !== current) return;
-      eventSource = null;
-      current.close();
-      startPolling();
-      scheduleReconnect();
-    }, 5_000);
-    current.onopen = () => {
-      if (eventSource !== current) return;
-      if (connectTimer !== undefined) window.clearTimeout(connectTimer);
-      connectTimer = undefined;
-      reconnectAttempt = 0;
-      connectionState.value = 'live';
-      stopPolling();
-    };
-    const handleStreamMessage = (event: MessageEvent) => {
-      let data: unknown = event.data;
-      if (typeof data === 'string') {
-        try {
-          data = JSON.parse(data) as unknown;
-        } catch {
-          data = event.data;
-        }
-      }
-      const update = parseNotificationStreamUpdate(event.type === 'message'
-        ? data
-        : {event: event.type, data});
-      if (update) {
-        notifications.value = applyNotificationStreamUpdate(notifications.value, update);
-        void refreshNotifications(true);
-      }
-    };
-    current.onmessage = handleStreamMessage;
-    [
-      'notification.created',
-      'notification.updated',
-      'notification.read',
-      'notifications.read-all',
-      'notification.snapshot'
-    ].forEach(eventName => current.addEventListener(eventName, handleStreamMessage));
-    current.onerror = () => {
-      if (eventSource === current) eventSource = null;
-      current.close();
-      if (connectTimer !== undefined) window.clearTimeout(connectTimer);
-      connectTimer = undefined;
-      if (disposed) return;
-      startPolling();
-      scheduleReconnect();
-    };
-  } catch {
+  const current = new AbortController();
+  streamController = current;
+  connectTimer = window.setTimeout(() => {
+    if (streamController !== current || streamConnected) return;
+    streamController = null;
+    current.abort();
     startPolling();
     scheduleReconnect();
-  }
+  }, 5_000);
+  void consumeStream(current);
 }
 
 async function markRead(item: NotificationCenterItem) {
@@ -283,6 +293,7 @@ async function markRead(item: NotificationCenterItem) {
   }
   try {
     await markNotificationRead(apiContext.value, item.id);
+    announceNotificationChanged();
   } catch (error) {
     notifications.value = notifications.value.map(current => current.id === item.id ? {...current, read: false} : current);
     serverUnreadCount.value = previousUnreadCount;
@@ -312,6 +323,7 @@ async function markAllRead() {
   };
   try {
     await markAllNotificationsRead(apiContext.value);
+    announceNotificationChanged();
   } catch (error) {
     notifications.value = previous;
     serverUnreadCount.value = previousUnreadCount;
@@ -337,7 +349,11 @@ function handleOffline() {
 function handleVisibilityChange() {
   if (document.visibilityState !== 'visible') return;
   void refreshNotifications(true);
-  if (!eventSource || eventSource.readyState !== EventSource.OPEN) connectStream();
+  if (!streamController || !streamConnected) connectStream();
+}
+
+function handleNotificationChanged() {
+  void refreshNotifications(true);
 }
 
 function teardown() {
@@ -362,6 +378,7 @@ onMounted(() => {
   disposed = false;
   window.addEventListener('online', handleOnline);
   window.addEventListener('offline', handleOffline);
+  window.addEventListener(NOTIFICATION_CHANGED_EVENT, handleNotificationChanged);
   document.addEventListener('visibilitychange', handleVisibilityChange);
   void refreshNotifications();
   connectStream();
@@ -370,6 +387,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('online', handleOnline);
   window.removeEventListener('offline', handleOffline);
+  window.removeEventListener(NOTIFICATION_CHANGED_EVENT, handleNotificationChanged);
   document.removeEventListener('visibilitychange', handleVisibilityChange);
   teardown();
 });
@@ -400,7 +418,8 @@ onBeforeUnmount(() => {
           </span>
           <span v-if="criticalUnreadCount" class="notification-critical-status" aria-hidden="true">
             <WarningFilled />
-            <span>危急 {{ criticalUnreadCount }}</span>
+            <span class="notification-critical-label">危急</span>
+            <span>{{ criticalUnreadCount }}</span>
           </span>
         </button>
       </template>
@@ -565,7 +584,7 @@ onBeforeUnmount(() => {
 }
 .notification-critical-status svg { width: 12px; height: 12px; }
 
-.notification-panel { display: flex; height: min(620px, calc(100dvh - 82px)); min-height: 360px; flex-direction: column; color: #273746; }
+.notification-panel { display: flex; min-height: 360px; max-height: min(620px, calc(100dvh - 82px)); flex-direction: column; color: #273746; }
 .notification-panel-header { display: flex; min-height: 62px; align-items: center; justify-content: space-between; gap: 18px; padding: 0 18px; border-bottom: 1px solid #e4e9ee; }
 .notification-panel-header > div { display: grid; gap: 2px; }
 .notification-panel-header strong { color: #1f2d3a; font-size: 15px; }
@@ -674,8 +693,8 @@ onBeforeUnmount(() => {
 
 @media (max-width: 760px) {
   .notification-trigger { padding: 0 6px; }
-  .notification-critical-status { width: 20px; padding: 0; justify-content: center; }
-  .notification-critical-status span { display: none; }
+  .notification-critical-status { width: 30px; gap: 2px; padding: 0 4px; justify-content: center; }
+  .notification-critical-label { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -684,7 +703,7 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
-.global-notification-popper.el-popper {
+.global-notification-popper.global-notification-popper.el-popper {
   max-width: calc(100vw - 20px);
   padding: 0;
   overflow: hidden;

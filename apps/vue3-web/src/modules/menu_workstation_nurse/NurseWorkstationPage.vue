@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed, defineAsyncComponent, onMounted, reactive, ref, watch} from 'vue';
+import {computed, onMounted, reactive, ref, watch} from 'vue';
 import {useRoute, useRouter} from 'vue-router';
 import type {AuthUser} from '@emis/shared-store';
 import {
@@ -14,6 +14,7 @@ import {
   ElSkeleton, ElTable, ElTableColumn
 } from 'element-plus';
 import {ArrowDown, Delete, Download, Edit, Plus, Refresh, Search, Tickets} from '@element-plus/icons-vue';
+import {defineDocumentAsyncComponent} from '../document-center/document-async-component';
 import {nursingSheetNavigation} from '../menu-manage-nursing/nursing-sheet-navigation';
 import {
   createNurseRecord, deleteNurseRecord, listDepartmentStatistics, listNursePatients, listNurseRecords,
@@ -30,7 +31,7 @@ type DisplayRow = Record<string, unknown> & {recordId?: number; version?: number
 const props = defineProps<Props>();
 const route = useRoute();
 const router = useRouter();
-const DocumentPlatformPage = defineAsyncComponent(() => import('../document-center/DocumentPlatformPage.vue'));
+const DocumentPlatformPage = defineDocumentAsyncComponent(() => import('../document-center/DocumentPlatformPage.vue'));
 const vLoading = ElLoading.directive;
 const context = computed<NurseWorkstationApiContext>(() => ({
   apiBaseUrl: props.apiBaseUrl, projectId: props.projectId, accessToken: props.accessToken

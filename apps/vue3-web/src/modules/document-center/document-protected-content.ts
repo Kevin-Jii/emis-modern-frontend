@@ -1,3 +1,5 @@
+import {upgradeDocumentTextBoxElements} from './document-text-box';
+
 export type DocumentProtectedSourceKind =
   | 'exam'
   | 'imaging'
@@ -33,8 +35,19 @@ const TEMPLATE_TOKEN = /\{\{\s*([\w.]+)\s*\}\}/gi;
 const EDITABLE_SELECTOR = [
   '[data-document-content-slot="true"]',
   '[data-document-editable="true"]',
-  '[data-document-protected-note]'
+  '[data-document-protected-note]',
+  '[data-document-textbox]'
 ].join(',');
+const TEMPLATE_INLINE_CONTROL_SELECTOR = [
+  '[data-fillable-underline]',
+  '[data-document-checkbox]',
+  '[data-document-radio]'
+].join(',');
+const CLINICAL_INLINE_CONTROL_SELECTOR = [
+  '[data-document-textbox]',
+  TEMPLATE_INLINE_CONTROL_SELECTOR
+].join(',');
+const TEMPLATE_CONTROL_ID_ATTRIBUTE = 'data-document-template-control-id';
 const LEGACY_IMPORT_SELECTOR = [
   'figure[data-menstrual-history]',
   'figure[data-periodontal-chart]',
@@ -45,6 +58,7 @@ const LEGACY_IMPORT_SELECTOR = [
 ].join(',');
 const TABLE_STRUCTURE_TAGS = new Set(['COLGROUP', 'TBODY', 'TFOOT', 'THEAD', 'TR']);
 const CONTENT_HOST_TAGS = new Set(['DD', 'DT', 'LI', 'TD', 'TH']);
+const INLINE_CONTENT_HOST_TAGS = new Set(['DD', 'DT', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'P', 'TD', 'TH']);
 const BLANK_EDITABLE_TAGS = new Set(['BLOCKQUOTE', 'DD', 'DIV', 'DT', 'LI', 'P', 'SECTION', 'TD', 'TH']);
 const EDITABLE_TAIL_HEADING_TAGS = new Set(['H2', 'H3', 'H4', 'H5', 'H6']);
 const INLINE_ENTRY_CLASS = 'document-inline-entry';
@@ -124,9 +138,7 @@ function parsedBody(source: string) {
 }
 
 function composedTemplateRoot(body: HTMLElement, templateId: string) {
-  const existing = body.children.length === 1 && body.firstElementChild?.hasAttribute('data-document-composed-template')
-    ? body.firstElementChild as HTMLElement
-    : undefined;
+  const existing = Array.from(body.children).find(element => element.hasAttribute('data-document-composed-template')) as HTMLElement | undefined;
   const root = existing || body.ownerDocument.createElement('div');
   if (!existing) {
     root.append(...Array.from(body.childNodes));
@@ -137,6 +149,31 @@ function composedTemplateRoot(body: HTMLElement, templateId: string) {
   root.classList.add('document-composed-template');
   if (templateId) root.setAttribute('data-document-template-id', templateId);
   return root;
+}
+
+function ensureClinicalDocumentTail(body: HTMLElement, root: Element) {
+  const last = body.lastElementChild;
+  if (last && last !== root && last.tagName === 'P'
+    && !last.hasAttribute('data-document-protected')
+    && !last.hasAttribute('data-document-protected-note')) {
+    let changed = false;
+    if (last.getAttribute('data-document-editable') !== 'true') {
+      last.setAttribute('data-document-editable', 'true');
+      changed = true;
+    }
+    if (!last.classList.contains('document-clinical-tail')) {
+      last.classList.add('document-clinical-tail');
+      changed = true;
+    }
+    return changed;
+  }
+
+  const tail = body.ownerDocument.createElement('p');
+  tail.setAttribute('data-document-editable', 'true');
+  tail.setAttribute('contenteditable', 'true');
+  tail.className = 'document-clinical-tail';
+  body.append(tail);
+  return true;
 }
 
 export function createProtectedImportHtml(source: string, options: ProtectedImportHtmlOptions) {
@@ -168,7 +205,7 @@ function headingAllowsEditableTail(element: Element) {
 }
 
 function containsEditableRegion(element: Element) {
-  if (element.querySelector(EDITABLE_SELECTOR)) return true;
+  if (element.querySelector(EDITABLE_SELECTOR) || element.querySelector(TEMPLATE_INLINE_CONTROL_SELECTOR)) return true;
   if (Array.from(element.querySelectorAll('h2, h3, h4, h5, h6')).some(headingAllowsEditableTail)) return true;
   return Array.from(element.querySelectorAll('blockquote, dd, div, dt, li, p, section, td, th'))
     .some(blankEditableElement);
@@ -187,6 +224,22 @@ function protectionWrapper(
   wrapper.className = `document-protected-block is-${options.protection}`;
   if (options.sourceId) wrapper.setAttribute('data-document-source-id', options.sourceId);
   if (options.label) wrapper.setAttribute('data-document-protected-label', options.label);
+  return wrapper;
+}
+
+function inlineProtectionWrapper(
+  ownerDocument: Document,
+  options: {id: string; sourceId?: string}
+) {
+  const wrapper = ownerDocument.createElement('span');
+  wrapper.setAttribute('data-document-protected', 'template');
+  wrapper.setAttribute('data-document-protected-inline', 'true');
+  wrapper.setAttribute('data-document-protected-id', options.id);
+  wrapper.setAttribute('data-document-source-kind', 'template');
+  wrapper.setAttribute('data-document-protection-version', PROTECTION_VERSION);
+  wrapper.setAttribute('contenteditable', 'false');
+  wrapper.className = 'document-protected-inline is-template';
+  if (options.sourceId) wrapper.setAttribute('data-document-source-id', options.sourceId);
   return wrapper;
 }
 
@@ -210,9 +263,61 @@ function protectElementContents(
   return wrapper;
 }
 
+function protectInlineNode(node: ChildNode, templateId: string, path: string) {
+  const ownerDocument = node.ownerDocument;
+  if (!ownerDocument) return undefined;
+  const wrapper = inlineProtectionWrapper(ownerDocument, {
+    id: nextProtectedId('template', `${templateId}:${path}:${node.textContent || ''}`),
+    sourceId: templateId
+  });
+  node.replaceWith(wrapper);
+  wrapper.append(node);
+  return wrapper;
+}
+
 function markEditable(element: Element) {
   element.setAttribute('data-document-editable', 'true');
   element.setAttribute('contenteditable', 'true');
+}
+
+function templateInlineControlKind(element: Element) {
+  if (element.matches('[data-fillable-underline]')) return 'fillable-underline';
+  if (element.matches('[data-document-checkbox]')) return 'checkbox';
+  if (element.matches('[data-document-radio]')) return 'radio';
+  return '';
+}
+
+function markTemplateInlineControl(element: Element, templateId: string, path: string) {
+  const kind = templateInlineControlKind(element);
+  if (!kind) return false;
+  const currentId = String(element.getAttribute(TEMPLATE_CONTROL_ID_ATTRIBUTE) || '').trim();
+  const fallbackId = nextProtectedId('template', `${templateId}:${path}:${kind}`);
+  element.setAttribute(TEMPLATE_CONTROL_ID_ATTRIBUTE, currentId ? safeIdentifier(currentId, fallbackId) : fallbackId);
+  if (kind === 'fillable-underline') element.setAttribute('contenteditable', 'true');
+  return true;
+}
+
+function protectInlineTemplateTree(container: Element, templateId: string, path: string) {
+  Array.from(container.childNodes).forEach((child, index) => {
+    const childPath = `${path}.${index}`;
+    if (child.nodeType === 3) {
+      if (child.textContent) protectInlineNode(child, templateId, childPath);
+      return;
+    }
+    if (child.nodeType !== 1) return;
+    const element = child as Element;
+    if (element.hasAttribute('data-document-protected') || element.hasAttribute('data-document-protected-note')) return;
+    if (markTemplateInlineControl(element, templateId, childPath)) return;
+    if (element.matches(EDITABLE_SELECTOR)) {
+      markEditable(element);
+      return;
+    }
+    if (element.querySelector(EDITABLE_SELECTOR) || element.querySelector(TEMPLATE_INLINE_CONTROL_SELECTOR)) {
+      protectInlineTemplateTree(element, templateId, childPath);
+      return;
+    }
+    protectInlineNode(element, templateId, childPath);
+  });
 }
 
 function editableHeadingTail(ownerDocument: Document) {
@@ -275,12 +380,18 @@ function protectTemplateTree(container: Element, templateId: string, path = 'roo
       return;
     }
     if (element.hasAttribute('data-document-protected') || element.hasAttribute('data-document-protected-note')) return;
-    if (element.matches('[data-document-editable="true"], [data-document-content-slot="true"]')) {
+    if (markTemplateInlineControl(element, templateId, childPath)) return;
+    if (element.matches(EDITABLE_SELECTOR)) {
       markEditable(element);
       return;
     }
 
     const hasEditableDescendant = containsEditableRegion(element);
+    if (element.querySelector(CLINICAL_INLINE_CONTROL_SELECTOR) && INLINE_CONTENT_HOST_TAGS.has(element.tagName)) {
+      element.classList.add('document-inline-field-row');
+      protectInlineTemplateTree(element, templateId, childPath);
+      return;
+    }
     if (TABLE_STRUCTURE_TAGS.has(element.tagName) || hasEditableDescendant) {
       protectTemplateTree(element, templateId, childPath);
       return;
@@ -323,12 +434,14 @@ function composeResolvedTemplateBodyHtml(source: string, options: ComposeDocumen
   const upgraded = protectLegacyImportedContentHtml(source);
   const body = parsedBody(upgraded);
   if (!body) {
-    return `<div data-document-composed-template="true" data-document-composition-version="${COMPOSITION_VERSION}" data-document-template-id="${escapeHtmlAttribute(templateId)}" class="document-composed-template">${upgraded}</div>`;
+    return `<div data-document-composed-template="true" data-document-composition-version="${COMPOSITION_VERSION}" data-document-template-id="${escapeHtmlAttribute(templateId)}" class="document-composed-template">${upgraded}</div><p data-document-editable="true" class="document-clinical-tail"></p>`;
   }
   const root = composedTemplateRoot(body, templateId);
+  upgradeDocumentTextBoxElements(root);
   upgradeProtectedHeadingRows(root);
   protectTemplateTree(root, templateId);
-  return root.outerHTML;
+  ensureClinicalDocumentTail(body, root);
+  return body.innerHTML;
 }
 
 export function isComposedDocumentTemplateHtml(source: string) {
@@ -341,8 +454,11 @@ export function upgradeComposedDocumentTemplateHtml(source: string) {
   const body = parsedBody(source);
   if (!body) return source;
   const root = body.querySelector('[data-document-composed-template="true"]');
-  if (!root || !upgradeProtectedHeadingRows(root)) return source;
-  return root.outerHTML;
+  if (!root) return source;
+  const upgradedHeadings = upgradeProtectedHeadingRows(root);
+  const addedTail = ensureClinicalDocumentTail(body, root);
+  if (!upgradedHeadings && !addedTail) return source;
+  return body.innerHTML;
 }
 
 export function isLegacyWholePageDocumentHtml(source: string) {

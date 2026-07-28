@@ -20,6 +20,7 @@ const props = defineProps<{
   isRendering: boolean;
   canSave: boolean;
   canRender: boolean;
+  canMutate?: boolean;
   saveLabel?: string;
   renderLabel?: string;
   showActions?: boolean;
@@ -92,6 +93,7 @@ const canRedo = computed(() => {
   void props.revision;
   return Boolean(props.editor?.can().chain().redo().run());
 });
+const mutationsDisabled = computed(() => !props.editor || props.canMutate === false);
 
 function isActive(name: string, attributes?: Record<string, unknown>) {
   void props.revision;
@@ -201,6 +203,7 @@ function openDateDialog() {
 <template>
   <div class="document-editor-toolbar">
     <div class="document-format-groups">
+      <fieldset class="document-mutation-tools" :disabled="mutationsDisabled" :inert="mutationsDisabled" :aria-disabled="mutationsDisabled">
       <div class="document-format-group document-format-selects">
         <ElSelect :model-value="headingValue" size="small" aria-label="段落样式" @change="applyHeading">
           <ElOption label="正文" value="paragraph" />
@@ -278,6 +281,7 @@ function openDateDialog() {
         </ElPopover>
         <ElButton v-if="isActive('table')" text class="document-command-button danger-command" :icon="Delete" title="删除当前表格" @click="editor?.chain().focus().deleteTable().run()">删除表格</ElButton>
       </div>
+      </fieldset>
 
       <div class="document-format-group" aria-label="撤销与重做">
         <ElButton text class="format-icon-button" :icon="RefreshLeft" :disabled="!canUndo" title="撤销上一步" aria-label="撤销上一步" @click="editor?.chain().focus().undo().run()" />
@@ -302,6 +306,8 @@ function openDateDialog() {
 .document-editor-toolbar { display: flex; min-height: 50px; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border-bottom: 1px solid #dfe5ea; background: #fff; }
 .document-format-groups, .document-format-group, .document-save-actions { display: flex; align-items: center; }
 .document-format-groups { min-width: 0; flex: 1; flex-wrap: wrap; gap: 5px; }
+.document-mutation-tools { display: contents; margin: 0; padding: 0; border: 0; }
+.document-mutation-tools:disabled > .document-format-group { opacity: .55; }
 .document-format-group { gap: 2px; padding-right: 5px; border-right: 1px solid #e1e7ea; }
 .document-format-group:last-child { border-right: 0; }
 .document-format-selects :deep(.el-select:nth-child(1)) { width: 92px; }

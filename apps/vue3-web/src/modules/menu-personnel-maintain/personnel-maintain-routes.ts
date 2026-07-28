@@ -1,6 +1,7 @@
 import type {Component} from 'vue';
 import NurseSchedulingPage from './NurseSchedulingPage.vue';
 import OrganizationConfigPage from './OrganizationConfigPage.vue';
+import PersonnelShiftMaintenancePage from './PersonnelShiftMaintenancePage.vue';
 import PersonnelMaintainUnavailablePage from './PersonnelMaintainUnavailablePage.vue';
 import {personnelMaintainPageContracts} from './personnel-maintain-contract';
 
@@ -15,7 +16,9 @@ export const personnelMaintainRouteEntries: Record<string, Component> = Object.f
       ? OrganizationConfigPage
       : page.key === 'maintain-scheduling'
         ? NurseSchedulingPage
-        : PersonnelMaintainUnavailablePage;
+        : page.key === 'maintain-shift-maintenance'
+          ? PersonnelShiftMaintenancePage
+          : PersonnelMaintainUnavailablePage;
     return [
       [page.routePath, component],
       [`/${page.legacyRouteName}`, component],

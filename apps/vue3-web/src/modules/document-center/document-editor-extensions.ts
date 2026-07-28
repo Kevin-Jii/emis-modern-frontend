@@ -5,6 +5,7 @@ import TextAlign from '@tiptap/extension-text-align';
 import {Color, FontSize, LineHeight, TextStyle} from '@tiptap/extension-text-style';
 import type {Node as ProseMirrorNode} from '@tiptap/pm/model';
 import {NodeSelection, Plugin, PluginKey, type EditorState, type Transaction} from '@tiptap/pm/state';
+import {Decoration, DecorationSet} from '@tiptap/pm/view';
 import {decodeMenstrualHistoryPayload, renderMenstrualHistoryHtml} from './menstrual-history';
 import {decodePeriodontalChartPayload, renderPeriodontalChartHtml} from './periodontal-chart';
 import {
@@ -12,6 +13,12 @@ import {
   type DocumentProtectedSourceKind,
   type ProtectedImportHtmlOptions
 } from './document-protected-content';
+import {
+  DOCUMENT_TEXT_BOX_CONTENT_STYLE,
+  DOCUMENT_TEXT_BOX_FIELD_NODE,
+  DOCUMENT_TEXT_BOX_HINT,
+  DOCUMENT_TEXT_BOX_OUTER_STYLE
+} from './document-text-box';
 
 type DocumentChoiceAttributes = {
   checked?: boolean;
@@ -146,9 +153,26 @@ function renderedDataAttribute(name: string, value: unknown) {
   return value === null || value === undefined ? {} : {[name]: String(value)};
 }
 
+function templateControlIdExtensionAttribute() {
+  return {
+    default: null,
+    parseHTML: (element: HTMLElement) => parsedDataAttribute(element, TEMPLATE_CONTROL_ID_ATTRIBUTE),
+    renderHTML: (attributes: Record<string, unknown>) => renderedDataAttribute(
+      TEMPLATE_CONTROL_ID_ATTRIBUTE,
+      attributes.templateControlId
+    )
+  };
+}
+
 const DOCUMENT_PROTECTED_NODE = 'documentProtectedBlock';
+const DOCUMENT_PROTECTED_INLINE_NODE = 'documentProtectedInline';
 const DOCUMENT_PROTECTED_NOTE_NODE = 'documentProtectedNote';
+const DOCUMENT_CHECKBOX_NODE = 'documentCheckbox';
+const DOCUMENT_RADIO_NODE = 'documentRadio';
+const FILLABLE_UNDERLINE_MARK = 'fillableUnderline';
+const TEMPLATE_CONTROL_ID_ATTRIBUTE = 'data-document-template-control-id';
 const protectedContentGuardKey = new PluginKey('documentProtectedContentGuard');
+const protectedContentSelectionKey = new PluginKey('documentProtectedContentSelection');
 
 type DocumentFormattingExtensionOptions = {
   preserveTemplateStructure?: boolean;
@@ -159,40 +183,124 @@ type ProtectedNodeSnapshot = {
   id: string;
   kind: 'content' | 'note';
   node?: ProseMirrorNode;
+  parentShell?: string;
   shell?: string;
 };
-
-function protectedNodeSnapshots(documentNode: ProseMirrorNode, protectTemplateFields = false) {
-  const snapshots: ProtectedNodeSnapshot[] = [];
-  documentNode.descendants(node => {
-    if (node.type.name === DOCUMENT_PROTECTED_NODE) {
-      snapshots.push({id: `protected:${String(node.attrs.protectedId || '')}`, kind: 'content', node});
-      return false;
-    }
-    if (node.type.name === DOCUMENT_PROTECTED_NOTE_NODE) {
-      snapshots.push({
-        id: `note:${String(node.attrs.protectedId || '')}`,
-        kind: 'note',
-        shell: JSON.stringify({protectedId: node.attrs.protectedId || '', sourceKind: node.attrs.sourceKind || 'other'})
-      });
-      return false;
-    }
-    const fixedField = protectTemplateFields ? String(node.attrs.templateFixedField || '') : '';
-    if (fixedField) snapshots.push({id: `template:${fixedField}`, kind: 'content', node});
-    return true;
-  });
-  return snapshots;
-}
 
 const templateSkeletonAttributeNames = [
   'composedTemplate', 'documentContentSlot', 'documentEditable', 'htmlClass', 'htmlId', 'htmlStyle',
   'templateFixedField', 'templateRoot', 'tag'
 ] as const;
 
+function parentStructureShell(parent: ProseMirrorNode | null) {
+  if (!parent) return '';
+  const attrs: Record<string, unknown> = {};
+  templateSkeletonAttributeNames.forEach(name => {
+    const value = parent.attrs[name];
+    if (value !== undefined && value !== null && value !== '') attrs[name] = value;
+  });
+  return JSON.stringify({type: parent.type.name, attrs});
+}
+
+function normalizedTemplateControlId(value: unknown) {
+  return String(value || '').trim();
+}
+
+function fillableUnderlineControlMark(node: ProseMirrorNode) {
+  return node.marks.find(mark => (
+    mark.type.name === FILLABLE_UNDERLINE_MARK
+    && normalizedTemplateControlId(mark.attrs.templateControlId)
+  ));
+}
+
+function templateChoiceControlId(node: ProseMirrorNode | null | undefined) {
+  if (node?.type.name !== DOCUMENT_CHECKBOX_NODE && node?.type.name !== DOCUMENT_RADIO_NODE) return '';
+  return normalizedTemplateControlId(node.attrs.templateControlId);
+}
+
+function fixedTemplateChoiceShell(node: ProseMirrorNode, controlId: string) {
+  const attrs = {...node.attrs};
+  delete attrs.checked;
+  return {type: node.type.name, controlId, attrs};
+}
+
+function fixedTemplateFillableShell(node: ProseMirrorNode, controlId: string) {
+  return {
+    type: FILLABLE_UNDERLINE_MARK,
+    controlId,
+    marks: node.marks.map(mark => mark.toJSON())
+  };
+}
+
+function fixedTemplateNodeShell(node: ProseMirrorNode): Record<string, unknown> {
+  const choiceControlId = templateChoiceControlId(node);
+  if (choiceControlId) return fixedTemplateChoiceShell(node, choiceControlId);
+  const fillableControlMark = node.isText ? fillableUnderlineControlMark(node) : undefined;
+  if (fillableControlMark) {
+    return fixedTemplateFillableShell(node, normalizedTemplateControlId(fillableControlMark.attrs.templateControlId));
+  }
+  const attrs = {...node.attrs};
+  if (node.type.name === DOCUMENT_TEXT_BOX_FIELD_NODE
+    || node.type.name === DOCUMENT_PROTECTED_NOTE_NODE
+    || String(node.attrs.documentEditable || '') === 'true'
+    || String(node.attrs.documentContentSlot || '') === 'true') {
+    return {type: node.type.name, attrs};
+  }
+  if (node.isText) return node.toJSON();
+  const content: Record<string, unknown>[] = [];
+  node.forEach(child => content.push(fixedTemplateNodeShell(child)));
+  return {type: node.type.name, attrs, content};
+}
+
+function protectedNodeSnapshots(documentNode: ProseMirrorNode, protectTemplateFields = false) {
+  const snapshots: ProtectedNodeSnapshot[] = [];
+  documentNode.descendants((node, _position, parent) => {
+    if (node.type.name === DOCUMENT_PROTECTED_NODE || node.type.name === DOCUMENT_PROTECTED_INLINE_NODE) {
+      snapshots.push({
+        id: `protected:${String(node.attrs.protectedId || '')}`,
+        kind: 'content',
+        node,
+        parentShell: parentStructureShell(parent)
+      });
+      return false;
+    }
+    if (node.type.name === DOCUMENT_PROTECTED_NOTE_NODE) {
+      snapshots.push({
+        id: `note:${String(node.attrs.protectedId || '')}`,
+        kind: 'note',
+        parentShell: parentStructureShell(parent),
+        shell: JSON.stringify({protectedId: node.attrs.protectedId || '', sourceKind: node.attrs.sourceKind || 'other'})
+      });
+      return false;
+    }
+    const fixedField = protectTemplateFields ? String(node.attrs.templateFixedField || '') : '';
+    if (fixedField) snapshots.push({
+      id: `template:${fixedField}`,
+      kind: 'content',
+      parentShell: parentStructureShell(parent),
+      shell: JSON.stringify(fixedTemplateNodeShell(node))
+    });
+    return true;
+  });
+  return snapshots;
+}
+
 function templateSkeletonNode(node: ProseMirrorNode, root = false): Record<string, unknown> | undefined {
-  if (node.type.name === DOCUMENT_PROTECTED_NODE) {
+  if (node.type.name === DOCUMENT_PROTECTED_NODE || node.type.name === DOCUMENT_PROTECTED_INLINE_NODE) {
     if (node.attrs.protection !== 'template') return undefined;
     return {type: node.type.name, protectedId: String(node.attrs.protectedId || '')};
+  }
+  if (node.type.name === DOCUMENT_TEXT_BOX_FIELD_NODE) {
+    return {type: node.type.name, placeholder: String(node.attrs.placeholder || DOCUMENT_TEXT_BOX_HINT)};
+  }
+  const choiceControlId = templateChoiceControlId(node);
+  if (choiceControlId) return {type: node.type.name, controlId: choiceControlId};
+  const fillableControlMark = node.isText ? fillableUnderlineControlMark(node) : undefined;
+  if (fillableControlMark) {
+    return {
+      type: FILLABLE_UNDERLINE_MARK,
+      controlId: normalizedTemplateControlId(fillableControlMark.attrs.templateControlId)
+    };
   }
   if (node.type.name === DOCUMENT_PROTECTED_NOTE_NODE) return undefined;
 
@@ -204,14 +312,25 @@ function templateSkeletonNode(node: ProseMirrorNode, root = false): Record<strin
   const children: Record<string, unknown>[] = [];
   node.forEach(child => {
     const snapshot = templateSkeletonNode(child);
-    if (snapshot) children.push(snapshot);
+    if (!snapshot) return;
+    const previous = children[children.length - 1];
+    if (snapshot.type === FILLABLE_UNDERLINE_MARK
+      && previous?.type === FILLABLE_UNDERLINE_MARK
+      && snapshot.controlId === previous.controlId) return;
+    children.push(snapshot);
   });
   if (!root && !Object.keys(attrs).length && !children.length) return undefined;
   return {type: node.type.name, attrs, children};
 }
 
 function templateSkeleton(documentNode: ProseMirrorNode) {
-  return JSON.stringify(templateSkeletonNode(documentNode, true));
+  const composedRoots: Record<string, unknown>[] = [];
+  documentNode.forEach(node => {
+    if (!String(node.attrs.composedTemplate || '').trim() && !String(node.attrs.templateRoot || '').trim()) return;
+    const snapshot = templateSkeletonNode(node, true);
+    if (snapshot) composedRoots.push(snapshot);
+  });
+  return JSON.stringify(composedRoots.length ? composedRoots : templateSkeletonNode(documentNode, true));
 }
 
 function protectedImportNotesAreValid(node: ProseMirrorNode): boolean {
@@ -232,12 +351,108 @@ function protectedImportNotesAreValid(node: ProseMirrorNode): boolean {
   return true;
 }
 
+function composedTemplateEnd(documentNode: ProseMirrorNode) {
+  let boundary = -1;
+  documentNode.forEach((node, offset) => {
+    if (boundary >= 0) return;
+    if (String(node.attrs.composedTemplate || '').trim() || String(node.attrs.templateRoot || '').trim()) {
+      boundary = offset + node.nodeSize;
+    }
+  });
+  return boundary;
+}
+
+function templateFillableOwnerAt(documentNode: ProseMirrorNode, position: number) {
+  const clampedPosition = Math.max(0, Math.min(position, documentNode.content.size));
+  const directNode = documentNode.nodeAt(clampedPosition);
+  if (directNode?.isText) {
+    const directMark = fillableUnderlineControlMark(directNode);
+    const directControlId = normalizedTemplateControlId(directMark?.attrs.templateControlId);
+    return directControlId ? `fillable:${directControlId}` : '';
+  }
+  const resolved = documentNode.resolve(clampedPosition);
+  const candidates = [
+    ...resolved.marks(),
+    ...(resolved.nodeAfter?.marks || []),
+    ...(resolved.nodeBefore?.marks || [])
+  ];
+  const mark = candidates.find(candidate => (
+    candidate.type.name === FILLABLE_UNDERLINE_MARK
+    && normalizedTemplateControlId(candidate.attrs.templateControlId)
+  ));
+  const controlId = normalizedTemplateControlId(mark?.attrs.templateControlId);
+  return controlId ? `fillable:${controlId}` : '';
+}
+
+function templateChoiceOwnerAt(documentNode: ProseMirrorNode, position: number) {
+  const node = documentNode.nodeAt(Math.max(0, Math.min(position, documentNode.content.size)));
+  const controlId = templateChoiceControlId(node);
+  return controlId ? `choice:${controlId}` : '';
+}
+
+function clinicalEditOwnerAt(documentNode: ProseMirrorNode, position: number) {
+  const templateControlOwner = templateChoiceOwnerAt(documentNode, position)
+    || templateFillableOwnerAt(documentNode, position);
+  if (templateControlOwner) return templateControlOwner;
+  const resolved = documentNode.resolve(Math.max(0, Math.min(position, documentNode.content.size)));
+  for (let depth = resolved.depth; depth >= 1; depth -= 1) {
+    const node = resolved.node(depth);
+    const nodePosition = resolved.before(depth);
+    if (node.type.name === DOCUMENT_PROTECTED_NODE || node.type.name === DOCUMENT_PROTECTED_INLINE_NODE) return undefined;
+    if (node.type.name === DOCUMENT_PROTECTED_NOTE_NODE) return `note:${nodePosition}`;
+    if (node.type.name === DOCUMENT_TEXT_BOX_FIELD_NODE) return `textbox:${nodePosition}`;
+    if (String(node.attrs.documentEditable || '') === 'true' || String(node.attrs.documentContentSlot || '') === 'true') {
+      return `editable:${nodePosition}`;
+    }
+    if (String(node.attrs.composedTemplate || '').trim() || String(node.attrs.templateRoot || '').trim()) return undefined;
+  }
+
+  const templateEnd = composedTemplateEnd(documentNode);
+  if (templateEnd < 0) return 'document';
+  return position >= templateEnd ? 'template-tail' : undefined;
+}
+
+export function documentPositionIsClinicalEditable(documentNode: ProseMirrorNode, position: number) {
+  return Boolean(clinicalEditOwnerAt(documentNode, position));
+}
+
+export function documentSelectionIsClinicalEditable(documentNode: ProseMirrorNode, from: number, to: number) {
+  const start = Math.max(0, Math.min(from, to, documentNode.content.size));
+  const end = Math.max(start, Math.min(Math.max(from, to), documentNode.content.size));
+  const startOwner = clinicalEditOwnerAt(documentNode, start);
+  const endOwner = clinicalEditOwnerAt(documentNode, end > start ? end - 1 : start);
+  return Boolean(startOwner && startOwner === endOwner);
+}
+
+function clinicalTransactionOwnersAreCompatible(startOwner: string | undefined, endOwner: string | undefined) {
+  if (!startOwner || !endOwner) return false;
+  if (startOwner === endOwner) return true;
+  return startOwner.startsWith('choice:') && endOwner.startsWith('choice:');
+}
+
+function templateTransactionChangesStayEditable(transaction: Transaction, state: EditorState) {
+  const start = state.doc.content.findDiffStart(transaction.doc.content);
+  if (start === null) return true;
+  const end = state.doc.content.findDiffEnd(transaction.doc.content);
+  const oldEnd = end?.a ?? start;
+  const newEnd = end?.b ?? start;
+  const oldStartOwner = clinicalEditOwnerAt(state.doc, start);
+  const oldEndOwner = clinicalEditOwnerAt(state.doc, oldEnd > start ? oldEnd - 1 : start);
+  const newStartOwner = clinicalEditOwnerAt(transaction.doc, start);
+  const newEndOwner = clinicalEditOwnerAt(transaction.doc, newEnd > start ? newEnd - 1 : start);
+  return clinicalTransactionOwnersAreCompatible(oldStartOwner, oldEndOwner)
+    && clinicalTransactionOwnersAreCompatible(newStartOwner, newEndOwner)
+    && oldStartOwner === newStartOwner
+    && oldEndOwner === newEndOwner;
+}
+
 export function documentTransactionPreservesProtectedContent(
   transaction: Transaction,
   state: EditorState,
   protectTemplateFields = false
 ) {
   if (!transaction.docChanged || transaction.getMeta('preventUpdate') === true) return true;
+  if (protectTemplateFields && !templateTransactionChangesStayEditable(transaction, state)) return false;
   const previous = protectedNodeSnapshots(state.doc, protectTemplateFields);
   const protectedIds = new Set(previous.map(entry => entry.id));
   const next = protectedNodeSnapshots(transaction.doc, protectTemplateFields).filter(entry => protectedIds.has(entry.id));
@@ -245,7 +460,8 @@ export function documentTransactionPreservesProtectedContent(
   const protectedContentMatches = previous.every((entry, index) => {
     const nextEntry = next[index];
     if (!nextEntry || entry.id !== nextEntry.id || entry.kind !== nextEntry.kind) return false;
-    if (entry.kind === 'note') return entry.shell === nextEntry.shell;
+    if (entry.parentShell !== nextEntry.parentShell || entry.shell !== nextEntry.shell) return false;
+    if (entry.kind === 'note' || entry.shell) return true;
     return Boolean(entry.node && nextEntry.node && entry.node.eq(nextEntry.node));
   });
   if (!protectedContentMatches) return false;
@@ -265,13 +481,13 @@ function selectionTouchesProtectedContent(
   const {selection} = state;
   if (selection instanceof NodeSelection && (
     selection.node.type.name === DOCUMENT_PROTECTED_NODE
-    || selection.node.type.name === DOCUMENT_PROTECTED_NOTE_NODE
+    || selection.node.type.name === DOCUMENT_PROTECTED_INLINE_NODE
     || (protectTemplateFields && protectedTemplateField(selection.node))
   )) return true;
   if (!selection.empty) {
     let touchesProtected = false;
     state.doc.nodesBetween(selection.from, selection.to, node => {
-      if (node.type.name === DOCUMENT_PROTECTED_NODE || node.type.name === DOCUMENT_PROTECTED_NOTE_NODE || (protectTemplateFields && protectedTemplateField(node))) {
+      if (node.type.name === DOCUMENT_PROTECTED_NODE || node.type.name === DOCUMENT_PROTECTED_INLINE_NODE || (protectTemplateFields && protectedTemplateField(node))) {
         touchesProtected = true;
         return false;
       }
@@ -281,7 +497,7 @@ function selectionTouchesProtectedContent(
   }
   const adjacent = direction === 'backward' ? selection.$from.nodeBefore : selection.$from.nodeAfter;
   return adjacent?.type.name === DOCUMENT_PROTECTED_NODE
-    || adjacent?.type.name === DOCUMENT_PROTECTED_NOTE_NODE
+    || adjacent?.type.name === DOCUMENT_PROTECTED_INLINE_NODE
     || (protectTemplateFields && protectedTemplateField(adjacent));
 }
 
@@ -317,6 +533,22 @@ const templateStructureAttributes = {
     renderHTML: (attributes: Record<string, unknown>) => renderedHtmlAttribute(
       'data-document-content-slot',
       attributes.documentContentSlot
+    )
+  },
+  documentHeaderContent: {
+    default: null,
+    parseHTML: (element: HTMLElement) => parsedHtmlAttribute(element, 'data-document-header-content'),
+    renderHTML: (attributes: Record<string, unknown>) => renderedHtmlAttribute(
+      'data-document-header-content',
+      attributes.documentHeaderContent
+    )
+  },
+  documentFooterContent: {
+    default: null,
+    parseHTML: (element: HTMLElement) => parsedHtmlAttribute(element, 'data-document-footer-content'),
+    renderHTML: (attributes: Record<string, unknown>) => renderedHtmlAttribute(
+      'data-document-footer-content',
+      attributes.documentFooterContent
     )
   },
   htmlClass: {
@@ -384,7 +616,7 @@ export const DocumentTemplateContainerNode = TiptapNode.create({
       tag: tag === 'section'
         ? 'section:not([data-document-protected])'
         : tag === 'div'
-          ? 'div[data-document-composed-template], div[data-document-template-root], div[data-document-editable], div[data-template-fixed-field]'
+          ? 'div[data-document-composed-template], div[data-document-template-root], div[data-document-editable], div[data-template-fixed-field], div[data-document-header-content], div[data-document-footer-content]'
           : tag,
       getAttrs: () => ({tag})
     }));
@@ -424,9 +656,13 @@ export const documentLineHeights = [
 ] as const;
 
 export const FillableUnderline = Mark.create({
-  name: 'fillableUnderline',
+  name: FILLABLE_UNDERLINE_MARK,
   inclusive: true,
   spanning: true,
+
+  addAttributes() {
+    return {templateControlId: templateControlIdExtensionAttribute()};
+  },
 
   parseHTML() {
     return [{tag: 'span[data-fillable-underline]'}];
@@ -444,13 +680,79 @@ export const FillableUnderline = Mark.create({
   }
 });
 
+export const DocumentTextBoxFieldNode = TiptapNode.create({
+  name: DOCUMENT_TEXT_BOX_FIELD_NODE,
+  priority: 1000,
+  group: 'inline',
+  inline: true,
+  content: 'text*',
+  defining: true,
+  isolating: true,
+  selectable: true,
+
+  addAttributes() {
+    return {
+      placeholder: {
+        default: DOCUMENT_TEXT_BOX_HINT,
+        parseHTML: element => element.getAttribute('data-document-textbox-placeholder') || DOCUMENT_TEXT_BOX_HINT,
+        renderHTML: attributes => ({
+          'data-document-textbox-placeholder': String(attributes.placeholder || DOCUMENT_TEXT_BOX_HINT)
+        })
+      }
+    };
+  },
+
+  parseHTML() {
+    return [{
+      tag: 'span[data-document-textbox-field="true"]',
+      contentElement: (element: HTMLElement) => (
+        element.querySelector<HTMLElement>('[data-document-textbox-content]') || element
+      )
+    }];
+  },
+
+  renderHTML({HTMLAttributes}) {
+    return [
+      'span',
+      mergeAttributes(HTMLAttributes, {
+        'data-document-textbox': 'true',
+        'data-document-textbox-field': 'true',
+        class: 'document-inline-textbox',
+        style: DOCUMENT_TEXT_BOX_OUTER_STYLE
+      }),
+      ['span', {
+        'data-document-textbox-bracket': 'true',
+        'aria-hidden': 'true',
+        contenteditable: 'false',
+        style: 'color:#1677ff;flex:0 0 auto'
+      }, '['],
+      ['span', {
+        'data-document-textbox-content': 'true',
+        'data-document-textbox-placeholder': DOCUMENT_TEXT_BOX_HINT,
+        class: 'document-inline-textbox-content',
+        style: DOCUMENT_TEXT_BOX_CONTENT_STYLE
+      }, 0],
+      ['span', {
+        'data-document-textbox-bracket': 'true',
+        'aria-hidden': 'true',
+        contenteditable: 'false',
+        style: 'color:#1677ff;flex:0 0 auto'
+      }, ']']
+    ];
+  },
+
+  renderText({node}) {
+    return `[${node.textContent || String(node.attrs.placeholder || DOCUMENT_TEXT_BOX_HINT)}]`;
+  }
+});
+
 export const DocumentTextBoxMark = Mark.create({
   name: 'documentTextBox',
   inclusive: true,
   spanning: true,
 
   parseHTML() {
-    return [{tag: 'span[data-document-textbox]'}];
+    return [{tag: 'span[data-document-textbox]:not([data-document-textbox-field="true"])'}];
   },
 
   renderHTML({HTMLAttributes}) {
@@ -459,7 +761,7 @@ export const DocumentTextBoxMark = Mark.create({
       mergeAttributes(HTMLAttributes, {
         'data-document-textbox': 'true',
         class: 'document-inline-textbox',
-        style: 'border:0;outline:0;background:transparent'
+        style: DOCUMENT_TEXT_BOX_OUTER_STYLE
       }),
       0
     ];
@@ -594,6 +896,65 @@ export const DocumentProtectedBlockNode = TiptapNode.create({
   }
 });
 
+export const DocumentProtectedInlineNode = TiptapNode.create({
+  name: DOCUMENT_PROTECTED_INLINE_NODE,
+  group: 'inline',
+  inline: true,
+  content: 'inline+',
+  atom: true,
+  defining: true,
+  isolating: true,
+  selectable: true,
+  draggable: false,
+
+  addAttributes() {
+    return {
+      protection: {
+        default: 'template',
+        parseHTML: parsedProtectionKind,
+        renderHTML: () => ({'data-document-protected': 'template'})
+      },
+      protectedId: {
+        default: '',
+        parseHTML: element => element.getAttribute('data-document-protected-id') || '',
+        renderHTML: attributes => renderedDataAttribute('data-document-protected-id', attributes.protectedId)
+      },
+      sourceKind: {
+        default: 'template',
+        parseHTML: parsedProtectedSourceKind,
+        renderHTML: attributes => renderedDataAttribute('data-document-source-kind', attributes.sourceKind)
+      },
+      sourceId: {
+        default: null,
+        parseHTML: element => parsedDataAttribute(element, 'data-document-source-id'),
+        renderHTML: attributes => renderedDataAttribute('data-document-source-id', attributes.sourceId)
+      }
+    };
+  },
+
+  parseHTML() {
+    return [{tag: 'span[data-document-protected-inline]'}];
+  },
+
+  renderHTML({HTMLAttributes}) {
+    return [
+      'span',
+      mergeAttributes(HTMLAttributes, {
+        'data-document-protection-version': '1',
+        'data-document-protected-inline': 'true',
+        'aria-label': '模板固定内容，只读',
+        class: 'document-protected-inline is-template',
+        contenteditable: 'false'
+      }),
+      0
+    ];
+  },
+
+  renderText({node}) {
+    return node.textContent;
+  }
+});
+
 export const DocumentProtectedNoteNode = TiptapNode.create({
   name: DOCUMENT_PROTECTED_NOTE_NODE,
   priority: 1000,
@@ -644,6 +1005,37 @@ export const DocumentProtectedNoteNode = TiptapNode.create({
   }
 });
 
+function selectionHighlightableNode(node: ProseMirrorNode, protectTemplateFields: boolean) {
+  return node.type.name === DOCUMENT_PROTECTED_NODE
+    || node.type.name === DOCUMENT_PROTECTED_INLINE_NODE
+    || node.type.name === DOCUMENT_TEXT_BOX_FIELD_NODE
+    || (protectTemplateFields && protectedTemplateField(node));
+}
+
+export function documentSelectionHighlightRange(state: EditorState, protectTemplateFields = true) {
+  const {selection} = state;
+  if (selection instanceof NodeSelection && selectionHighlightableNode(selection.node, protectTemplateFields)) {
+    return {from: selection.from, to: selection.to};
+  }
+  const resolved = selection.$from;
+  for (let depth = resolved.depth; depth >= 1; depth -= 1) {
+    const node = resolved.node(depth);
+    if (node.type.name === DOCUMENT_PROTECTED_NOTE_NODE) return undefined;
+    if (!selectionHighlightableNode(node, protectTemplateFields)) continue;
+    const from = resolved.before(depth);
+    return {from, to: from + node.nodeSize};
+  }
+  return undefined;
+}
+
+function documentSelectionDecorations(state: EditorState, protectTemplateFields: boolean) {
+  const range = documentSelectionHighlightRange(state, protectTemplateFields);
+  if (!range) return DecorationSet.empty;
+  return DecorationSet.create(state.doc, [Decoration.node(range.from, range.to, {
+    class: 'is-document-selection-highlight'
+  })]);
+}
+
 export const DocumentProtectedContentGuard = Extension.create<{protectTemplateFields: boolean}>({
   name: 'documentProtectedContentGuard',
 
@@ -652,14 +1044,20 @@ export const DocumentProtectedContentGuard = Extension.create<{protectTemplateFi
   },
 
   addProseMirrorPlugins() {
-    return [new Plugin({
-      key: protectedContentGuardKey,
-      filterTransaction: (transaction, state) => documentTransactionPreservesProtectedContent(
-        transaction,
-        state,
-        this.options.protectTemplateFields
-      )
-    })];
+    return [
+      new Plugin({
+        key: protectedContentGuardKey,
+        filterTransaction: (transaction, state) => documentTransactionPreservesProtectedContent(
+          transaction,
+          state,
+          this.options.protectTemplateFields
+        )
+      }),
+      new Plugin({
+        key: protectedContentSelectionKey,
+        props: {decorations: state => documentSelectionDecorations(state, this.options.protectTemplateFields)}
+      })
+    ];
   },
 
   addKeyboardShortcuts() {
@@ -676,7 +1074,7 @@ export const DocumentProtectedContentGuard = Extension.create<{protectTemplateFi
 });
 
 export const DocumentCheckboxNode = TiptapNode.create({
-  name: 'documentCheckbox',
+  name: DOCUMENT_CHECKBOX_NODE,
   group: 'inline',
   inline: true,
   atom: true,
@@ -684,6 +1082,7 @@ export const DocumentCheckboxNode = TiptapNode.create({
 
   addAttributes() {
     return {
+      templateControlId: templateControlIdExtensionAttribute(),
       checked: {
         default: false,
         parseHTML: parseChoiceChecked,
@@ -731,7 +1130,7 @@ export const DocumentCheckboxNode = TiptapNode.create({
 });
 
 export const DocumentRadioNode = TiptapNode.create({
-  name: 'documentRadio',
+  name: DOCUMENT_RADIO_NODE,
   group: 'inline',
   inline: true,
   atom: true,
@@ -739,6 +1138,7 @@ export const DocumentRadioNode = TiptapNode.create({
 
   addAttributes() {
     return {
+      templateControlId: templateControlIdExtensionAttribute(),
       checked: {
         default: false,
         parseHTML: parseChoiceChecked,
@@ -956,8 +1356,11 @@ export function createDocumentFormattingExtensions(options: DocumentFormattingEx
     TableKit.configure({table: {resizable: true}}),
     FillableUnderline,
     DocumentTextBoxMark,
+    DocumentTextBoxFieldNode,
     DocumentKnowledgeParagraphAttributes,
+    ...(options.preserveTemplateStructure ? [DocumentTemplateStructureAttributes, DocumentTemplateContainerNode] : []),
     DocumentProtectedBlockNode,
+    DocumentProtectedInlineNode,
     DocumentProtectedNoteNode,
     DocumentProtectedContentGuard.configure({protectTemplateFields: options.protectTemplateFields === true}),
     DocumentCheckboxNode,
@@ -966,8 +1369,5 @@ export function createDocumentFormattingExtensions(options: DocumentFormattingEx
     PeriodontalChartNode,
     MenstrualHistoryNode
   ];
-  if (options.preserveTemplateStructure) {
-    extensions.splice(11, 0, DocumentTemplateStructureAttributes, DocumentTemplateContainerNode);
-  }
   return extensions;
 }

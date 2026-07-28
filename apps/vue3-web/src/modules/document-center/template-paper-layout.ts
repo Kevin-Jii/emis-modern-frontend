@@ -100,6 +100,11 @@ export function paginationRectOverflowsColumn(
     || localLeft + itemWidth > width + PAGINATION_ROUNDING_TOLERANCE_PX;
 }
 
+export function pseudoContentIsRendered(value: string) {
+  const normalized = String(value || '').trim().toLowerCase();
+  return Boolean(normalized && normalized !== 'none' && normalized !== 'normal' && normalized !== '""' && normalized !== "''");
+}
+
 export function measureTemplatePagination(host: HTMLElement): TemplatePaginationMeasurement {
   const hostRect = host.getBoundingClientRect();
   const columnWidth = hostRect.width;
@@ -152,7 +157,8 @@ export function measureTemplatePagination(host: HTMLElement): TemplatePagination
     textNode = walker.nextNode();
   }
   // Element fragments cover empty height blocks, replaced elements and pseudo-element-driven layout.
-  host.querySelectorAll('*').forEach(element => {
+  const descendants = Array.from(host.querySelectorAll('*'));
+  descendants.forEach(element => {
     const rects = Array.from(element.getClientRects());
     if (isVisuallyOutOfFlow(element)) {
       rects.forEach(inspectOutOfFlowRect);
@@ -160,10 +166,14 @@ export function measureTemplatePagination(host: HTMLElement): TemplatePagination
     }
     rects.forEach(inspectRect);
   });
-  detectedPageCount = Math.max(
-    detectedPageCount,
-    hasIntrinsicHorizontalOverflow ? 1 : flowPageCountFromScrollWidth(host.scrollWidth, columnWidth, columnGap)
-  );
+  const scrollWidthPageCount = flowPageCountFromScrollWidth(host.scrollWidth, columnWidth, columnGap);
+  if (!hasIntrinsicHorizontalOverflow && scrollWidthPageCount > detectedPageCount) {
+    const hasRenderedPseudoContent = [host, ...descendants].some(element => (
+      pseudoContentIsRendered(view.getComputedStyle(element, '::before').content)
+      || pseudoContentIsRendered(view.getComputedStyle(element, '::after').content)
+    ));
+    if (!hasRenderedPseudoContent) detectedPageCount = scrollWidthPageCount;
+  }
   const isPageLimitReached = detectedPageCount > MAX_TEMPLATE_PAGE_COUNT;
   const pageCount = Math.min(MAX_TEMPLATE_PAGE_COUNT, detectedPageCount);
   const expectedFlowWidth = pageCount * columnWidth + (pageCount - 1) * columnGap;
