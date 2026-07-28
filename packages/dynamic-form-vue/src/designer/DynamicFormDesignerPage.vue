@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed, onMounted, reactive, ref, watch} from 'vue';
+import {computed, onMounted, reactive, ref} from 'vue';
 import {
   ArrowLeft,
   Check,
@@ -149,13 +149,12 @@ const statusMap: Record<DynamicFormStatus, {label: string; type: 'info' | 'succe
 const resetHistoryToken = Symbol('reset-history');
 
 onMounted(loadForms);
-watch(() => props.projectId, loadForms);
 
 async function loadForms() {
   loading.value = true;
   loadErrorMessage.value = '';
   try {
-    forms.value = await formRepository.value.list(props.projectId);
+    forms.value = await formRepository.value.list();
   } catch (error) {
     forms.value = [];
     loadErrorMessage.value = error instanceof Error ? error.message : '动态表单加载失败';
@@ -182,8 +181,8 @@ async function createForm() {
     ElMessage.warning('表单编码已存在');
     return;
   }
-  const form = createFormDefinition(props.projectId, createDraft);
-  const saved = await formRepository.value.save(props.projectId, form);
+  const form = createFormDefinition(createDraft);
+  const saved = await formRepository.value.save(form);
   forms.value.unshift(saved);
   createDialogVisible.value = false;
   openDesigner(saved);
@@ -285,7 +284,7 @@ async function saveDraft(showMessage = true) {
   currentForm.value.draftVersion = Math.max(currentForm.value.draftVersion, previous?.draftVersion || 0) + (dirty.value ? 1 : 0);
   currentForm.value.status = currentForm.value.publishedVersion ? 'draft' : currentForm.value.status;
   currentForm.value.updatedBy = props.user?.empName || props.user?.userName || '当前用户';
-  const saved = await formRepository.value.save(props.projectId, currentForm.value);
+  const saved = await formRepository.value.save(currentForm.value);
   currentForm.value = saved;
   savedSnapshot.value = JSON.stringify(saved);
   const index = forms.value.findIndex(form => form.id === saved.id);
@@ -317,7 +316,7 @@ async function publishForm() {
     currentForm.value.versions.unshift(version);
     currentForm.value.publishedVersion = nextVersion;
     currentForm.value.status = 'published';
-    const saved = await formRepository.value.save(props.projectId, currentForm.value);
+    const saved = await formRepository.value.save(currentForm.value);
     currentForm.value = saved;
     savedSnapshot.value = JSON.stringify(saved);
     checkpoint(resetHistoryToken);
@@ -354,7 +353,7 @@ async function duplicateForm(form: DynamicFormDefinition) {
   copy.createdAt = new Date().toISOString();
   copy.updatedAt = copy.createdAt;
   delete copy.storageVersion;
-  const saved = await formRepository.value.save(props.projectId, copy);
+  const saved = await formRepository.value.save(copy);
   forms.value.unshift(saved);
   ElMessage.success('表单已复制');
 }
@@ -362,7 +361,7 @@ async function duplicateForm(form: DynamicFormDefinition) {
 async function archiveForm(form: DynamicFormDefinition) {
   const updated = cloneValue(form);
   updated.status = form.status === 'archived' ? 'draft' : 'archived';
-  await formRepository.value.save(props.projectId, updated);
+  await formRepository.value.save(updated);
   await loadForms();
   ElMessage.success(updated.status === 'archived' ? '表单已归档' : '表单已恢复为草稿');
 }
@@ -370,7 +369,7 @@ async function archiveForm(form: DynamicFormDefinition) {
 async function deleteForm(form: DynamicFormDefinition) {
   try {
     await ElMessageBox.confirm(`删除“${form.name}”后，草稿和版本记录将无法恢复。`, '删除表单', {type: 'warning'});
-    await formRepository.value.remove(props.projectId, form.id);
+    await formRepository.value.remove(form.id);
     await loadForms();
     ElMessage.success('表单已删除');
   } catch {
@@ -681,14 +680,14 @@ async function applyImport() {
       const code = forms.value.some(form => form.code === importedCode)
         ? `${importedCode}_${Date.now().toString().slice(-4)}`
         : importedCode;
-      const definition = createFormDefinition(props.projectId, {
+      const definition = createFormDefinition({
         code,
         name: String(imported.name || '导入的动态表单'),
         description: String(imported.description || '')
       });
       definition.fields = importedFields;
       definition.settings = importedSettings;
-      const saved = await formRepository.value.save(props.projectId, definition);
+      const saved = await formRepository.value.save(definition);
       forms.value.unshift(saved);
       ElMessage.success('表单已导入为新草稿');
     }

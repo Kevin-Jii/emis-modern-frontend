@@ -9,19 +9,19 @@ import {
 } from './dynamic-form-types';
 
 export interface DynamicFormRepository {
-  list(projectId: string): Promise<DynamicFormDefinition[]>;
-  save(projectId: string, form: DynamicFormDefinition): Promise<DynamicFormDefinition>;
-  remove(projectId: string, id: string): Promise<void>;
+  list(): Promise<DynamicFormDefinition[]>;
+  save(form: DynamicFormDefinition): Promise<DynamicFormDefinition>;
+  remove(id: string): Promise<void>;
 }
 
 const STORAGE_PREFIX = 'emis.dynamic-forms';
 const memoryStorage = new Map<string, DynamicFormDefinition[]>();
 
-function storageKey(projectId: string) {
-  return `${STORAGE_PREFIX}.${projectId || 'default'}`;
+function storageKey() {
+  return `${STORAGE_PREFIX}.global`;
 }
 
-function seedForm(projectId: string): DynamicFormDefinition {
+function seedForm(): DynamicFormDefinition {
   const now = new Date().toISOString();
   const section = createField('section', 0);
   section.label = '患者基本信息';
@@ -50,7 +50,7 @@ function seedForm(projectId: string): DynamicFormDefinition {
 
   return {
     id: createId('form'),
-    projectId,
+    projectId: '',
     code: 'PATIENT_INTAKE',
     name: '患者接诊信息表',
     description: '患者接诊时采集的基础信息示例',
@@ -66,8 +66,8 @@ function seedForm(projectId: string): DynamicFormDefinition {
   };
 }
 
-function read(projectId: string) {
-  const key = storageKey(projectId);
+function read() {
+  const key = storageKey();
   try {
     const raw = window.localStorage.getItem(key);
     if (raw) {
@@ -80,43 +80,43 @@ function read(projectId: string) {
   }
   const memoryForms = memoryStorage.get(key);
   if (memoryForms) return cloneValue(memoryForms);
-  const initial = [seedForm(projectId)];
-  write(projectId, initial);
+  const initial = [seedForm()];
+  write(initial);
   return initial;
 }
 
-function write(projectId: string, forms: DynamicFormDefinition[]) {
-  memoryStorage.set(storageKey(projectId), cloneValue(forms));
+function write(forms: DynamicFormDefinition[]) {
+  memoryStorage.set(storageKey(), cloneValue(forms));
   try {
-    window.localStorage.setItem(storageKey(projectId), JSON.stringify(forms));
+    window.localStorage.setItem(storageKey(), JSON.stringify(forms));
   } catch {
     // memoryStorage keeps the active session usable when persistent storage is blocked.
   }
 }
 
 export const localDynamicFormRepository: DynamicFormRepository = {
-  async list(projectId) {
-    return cloneValue(read(projectId));
+  async list() {
+    return cloneValue(read());
   },
-  async save(projectId, form) {
-    const forms = read(projectId);
-    const saved = normalizeFormDefinition(cloneValue({...form, projectId, updatedAt: new Date().toISOString()}));
+  async save(form) {
+    const forms = read();
+    const saved = normalizeFormDefinition(cloneValue({...form, updatedAt: new Date().toISOString()}));
     const index = forms.findIndex(item => item.id === saved.id);
     if (index >= 0) forms.splice(index, 1, saved);
     else forms.unshift(saved);
-    write(projectId, forms);
+    write(forms);
     return cloneValue(saved);
   },
-  async remove(projectId, id) {
-    write(projectId, read(projectId).filter(item => item.id !== id));
+  async remove(id) {
+    write(read().filter(item => item.id !== id));
   }
 };
 
-export function createFormDefinition(projectId: string, input: DynamicFormDraftInput): DynamicFormDefinition {
+export function createFormDefinition(input: DynamicFormDraftInput): DynamicFormDefinition {
   const now = new Date().toISOString();
   return {
     id: createId('form'),
-    projectId,
+    projectId: '',
     code: input.code.trim().toUpperCase(),
     name: input.name.trim(),
     description: input.description.trim(),

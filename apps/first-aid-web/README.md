@@ -17,7 +17,9 @@ pnpm --filter @emis/first-aid-web typecheck
 - `/first-aid/emergency/critical-values`：危急值闭环。
 - `/first-aid/emergency/resuscitations`：抢救事件与复苏记录。
 - `/first-aid/emergency/dispositions`：转归与床位协同。
-- `/first-aid/patients`：胸痛、卒中、创伤患者域入口。
+- `/first-aid/centers/chest-pain`：胸痛患者列表、详情、登记、编辑和状态流转。
+- `/first-aid/centers/stroke`：卒中患者列表、详情、登记、编辑和状态流转。
+- `/first-aid/centers/trauma`：创伤患者列表、详情、登记、编辑和状态流转。
 - `/first-aid/dynamic-forms`：复用 `@emis/dynamic-form-vue` 的动态表单设计器。
 - `/first-aid/migration`：旧项目模块迁移状态。
 

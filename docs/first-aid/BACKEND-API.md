@@ -20,6 +20,7 @@
 | 模块 | 用途 |
 | --- | --- |
 | `FIRST_AID_APP` | 启动工作台和读取迁移能力 |
+| `FIRST_AID_PATIENT` | 胸痛、卒中、创伤患者与就诊资源 |
 | `DYNAMIC_FORM_DESIGNER` | 动态表单定义 CRUD |
 | `DYNAMIC_FORM_RECORD` | 动态表单业务记录 CRUD |
 
@@ -30,6 +31,10 @@ Query/Create/Update/Delete 分别使用标准权限位。数据库迁移只给�
 | 方法 | 路径 | 权限 |
 | --- | --- | --- |
 | GET | `/first-aid/bootstrap` | `FIRST_AID_APP:Query` |
+| GET/POST | `/first-aid/patients` | `FIRST_AID_PATIENT:Query/Create` |
+| GET/PUT | `/first-aid/patients/{patientId}` | `FIRST_AID_PATIENT:Query/Update` |
+| GET/POST | `/first-aid/patients/{patientId}/encounters` | `FIRST_AID_PATIENT:Query/Create` |
+| POST | `/first-aid/encounters/{encounterId}/transitions` | `FIRST_AID_PATIENT:Update` |
 | GET | `/dynamic-forms` | `DYNAMIC_FORM_DESIGNER:Query` |
 | PUT | `/dynamic-forms/{formId}` | 新增使用 Create，更新使用 Update |
 | DELETE | `/dynamic-forms/{formId}?version=` | Delete |
@@ -89,20 +94,28 @@ Query/Create/Update/Delete 分别使用标准权限位。数据库迁移只给�
 | 409 | `VERSION_CONFLICT` | 乐观锁版本过期 |
 | 409 | `FORM_CODE_CONFLICT` | 项目内表单编码重复 |
 
-## 后续患者域接口
+## 患者域
 
-以下路径是迁移目标，尚未在后端注册，前端不得提前调用或模拟成功：
+患者主资源与就诊资源已落地。患者列表按 `centerType=chest-pain|stroke|trauma` 隔离专病视图，支持关键字、状态、到院时间和分页查询。新增患者会同时创建首个就诊；更新同时携带 `patientVersion` 与 `encounterVersion`，任一版本过期都返回 HTTP 409。
+
+统一就诊状态机为：
 
 ```text
-GET/POST   /patients
-GET/PUT    /patients/{patientId}
-GET/POST   /patients/{patientId}/encounters
+REGISTERED -> IN_TREATMENT -> COMPLETED -> ARCHIVED
+REGISTERED ----------------> COMPLETED
+COMPLETED -----------------> IN_TREATMENT
+```
+
+原 `emgSeq` 以可空的 `legacyEmgSeq` 保留，新患者和就诊均使用服务端生成的稳定 ID。状态流转写入 `first_aid_encounter_events`，列表、详情和写操作同时执行项目隔离、业务权限、部门/本人数据范围、乐观锁与审计。
+
+以下资源仍待后续迁移，前端不得提前调用或模拟成功：
+
+```text
 GET/POST   /encounters/{encounterId}/timeline-events
 GET/POST   /encounters/{encounterId}/follow-ups
 GET/POST   /encounters/{encounterId}/attachments
-POST       /encounters/{encounterId}/transitions
 GET        /quality-indicators
 POST       /quality-indicators/evaluate
 ```
 
-患者主线落地前需确认 MPI/HIS 标识、胸痛/卒中/创伤状态机、时间轴口径、上传存储和数据范围。
+MPI/HIS 查询、LIS/PACS、腕带和上传仍需通过后端 Adapter 接入，浏览器不直连院内系统。

@@ -24,7 +24,7 @@
 
 | 旧业务域 | 页面数 | 新边界 | 当前状态 |
 | --- | ---: | --- | --- |
-| `first-aid-chest` | 74 | 患者列表、病历表单、时间轴、随访、预后、上传 | `MIGRATING` |
+| `first-aid-chest` | 74 | 患者列表、病历表单、时间轴、随访、预后、上传 | 患者主资源首阶段已落地，其他 `MIGRATING` |
 | `first-aid-basics` | 34 | 科室、人员、规则、标签、接口、消息、字段与时间配置 | `MIGRATING` |
 | `menu-patients-infoform` | 21 | 胸痛、卒中、创伤专病表单 | `MIGRATING` |
 | `first-aid-template` | 4 | 模板目录、模板设计和明细 | 动态表单基础已就绪 |
@@ -45,9 +45,13 @@ packages/dynamic-form-vue
 
 emis-Unified-go
   internal/httpapi/first_aid.go
+  internal/httpapi/first_aid_patient.go
   internal/store/first_aid.go
+  internal/store/first_aid_patient.go
   internal/model/first_aid.go
+  internal/model/first_aid_patient.go
   migrations/075_first_aid_web.sql
+  migrations/082_first_aid_patient_workflow.sql
 ```
 
 禁止从 `first-aid-web` 导入 `emergency-vue/src`，也禁止从一个 `apps/*` 直接导入另一个 `apps/*/src`。跨应用复用必须进入 `packages/`、`plugins/` 或 REST 契约。
@@ -70,6 +74,8 @@ emis-Unified-go
 2. 先迁移患者列表、患者详情、保存和状态流转，再迁移时间轴、随访、预后和上传。
 3. 原 `emgSeq` 作为 legacy encounter key 保留，但新资源使用服务端生成的稳定 ID。
 4. HIS、LIS、PACS、腕带和上传接口必须通过后端 Adapter，浏览器不直连院内系统。
+
+当前进度：患者列表、患者详情、新增、编辑、统一就诊状态流转、事件审计、项目权限、数据范围和乐观锁已实现；时间轴业务事件、随访、预后、附件和院内 Adapter 尚未迁移。
 
 ### 阶段 C：配置与模板
 

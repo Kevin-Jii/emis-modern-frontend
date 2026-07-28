@@ -51,25 +51,8 @@ select {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.context-state {
-  display: grid;
-  min-height: 240px;
-  place-content: center;
-  gap: 10px;
-  padding: 20px;
-  color: #5f6c76;
-  text-align: center;
-}
-.context-state strong {
-  color: #26343f;
-  font-size: 16px;
-}
-
 @media (max-width: 680px) {
   .element-menu-slot {
     min-height: 56px;
-  }
-  .context-state {
-    min-height: 200px;
   }
 }

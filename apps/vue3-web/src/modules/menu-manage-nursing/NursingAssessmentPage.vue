@@ -15,11 +15,18 @@ import {
 import type {AuthUser} from '@emis/shared-store';
 import {EmisDrawer, Pagination, type PaginationModel} from '@emis/ui-vue';
 import {
+  createRemoteDynamicFormRepository,
   DynamicFormPreview,
   DynamicFormRecordTable,
+  flattenFormFields,
+  type DynamicFormDefinition,
   type DynamicFormValues
 } from '@emis/dynamic-form-vue';
-import {admissionNursingAssessmentForm, mapAdmissionAssessmentRecord} from './admission-assessment-form';
+import {
+  ADMISSION_NURSING_ASSESSMENT_FORM_CODE,
+  mapAdmissionAssessmentRecord,
+  resolvePublishedAdmissionAssessmentForm
+} from './admission-assessment-form';
 import {
   createAdmissionAssessment,
   getAdmissionAssessment,
@@ -35,6 +42,10 @@ type Props = {projectId: string; apiBaseUrl: string; accessToken?: string; user?
 const props = defineProps<Props>();
 const route = useRoute();
 const context = computed<NursingApiContext>(() => ({apiBaseUrl: props.apiBaseUrl, projectId: props.projectId, accessToken: props.accessToken}));
+const formRepository = computed(() => createRemoteDynamicFormRepository({
+  apiBaseUrl: props.apiBaseUrl,
+  accessToken: props.accessToken
+}));
 const isSystemAssessment = computed(() => {
   const path = route.path.toLowerCase();
   return path.includes('nursing-sys-assessment') || path.includes('nursing_sys_assessment')
@@ -54,16 +65,22 @@ const pagination = ref<PaginationModel>({total: 0, currentPage: 1, pageSize: 15}
 const isLoading = ref(false);
 const isSaving = ref(false);
 const errorMessage = ref('');
+const assessmentForm = ref<DynamicFormDefinition | null>(null);
+const isFormLoading = ref(false);
+const formErrorMessage = ref('');
 const editorVisible = ref(false);
 const detailVisible = ref(false);
 const selectedRecord = ref<NursingRecord>({});
 const editorInitialValues = ref<DynamicFormValues>({});
 const detailPrintContent = ref<HTMLElement | null>(null);
-const selectedValues = computed(() => mapAdmissionAssessmentRecord(selectedRecord.value, currentNurseName.value));
+const selectedValues = computed(() => assessmentForm.value
+  ? mapAdmissionAssessmentRecord(selectedRecord.value, currentNurseName.value, assessmentForm.value)
+  : {});
 const detailPatientName = computed(() => patientName.value || firstValue(selectedRecord.value, ['patientName', 'cstNam', 'name']));
 const detailVisitCard = computed(() => visitCard.value || firstValue(selectedRecord.value, ['vstCad', 'visitCard', 'cardNo']));
 const detailBusinessNo = computed(() => businessNo.value || firstValue(selectedRecord.value, ['businessNo', 'mzh', 'visitNo']));
 const detailAssessmentTime = computed(() => firstValue(selectedRecord.value, ['homeDate', 'assessmentTime', 'createTime']));
+let formLoadSequence = 0;
 
 function errorText(error: unknown, fallback: string) { return error instanceof NursingApiError ? error.message : error instanceof Error ? error.message : fallback; }
 function valueOf(record: NursingRecord, key: string) { const value = record[key]; return value === undefined || value === null || value === '' ? '未填写' : String(value); }
@@ -75,6 +92,29 @@ function firstValue(record: NursingRecord, keys: string[]) {
   return '未填写';
 }
 function rowKey(record: NursingRecord) { return String(record.recordId ?? record.assessmentId ?? record.xtpgSeq ?? record.id ?? JSON.stringify(record)); }
+
+async function loadAdmissionForm() {
+  const sequence = ++formLoadSequence;
+  assessmentForm.value = null;
+  formErrorMessage.value = '';
+  editorVisible.value = false;
+  detailVisible.value = false;
+  if (isSystemAssessment.value) {
+    isFormLoading.value = false;
+    return;
+  }
+  isFormLoading.value = true;
+  try {
+    const forms = await formRepository.value.list();
+    if (sequence !== formLoadSequence) return;
+    assessmentForm.value = resolvePublishedAdmissionAssessmentForm(forms);
+  } catch (error) {
+    if (sequence !== formLoadSequence) return;
+    formErrorMessage.value = errorText(error, `动态表单 ${ADMISSION_NURSING_ASSESSMENT_FORM_CODE} 加载失败`);
+  } finally {
+    if (sequence === formLoadSequence) isFormLoading.value = false;
+  }
+}
 
 async function loadAssessment() {
   errorMessage.value = '';
@@ -110,13 +150,23 @@ async function loadAdmissionPage(pageNum: number, pageSize: number) {
 }
 
 function openCreate() {
-  const initial = mapAdmissionAssessmentRecord({}, currentNurseName.value);
-  initial.homeDate = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  if (!assessmentForm.value) {
+    ElMessage.error(formErrorMessage.value || `动态表单 ${ADMISSION_NURSING_ASSESSMENT_FORM_CODE} 尚未加载完成`);
+    return;
+  }
+  const initial = mapAdmissionAssessmentRecord({}, currentNurseName.value, assessmentForm.value);
+  if (flattenFormFields(assessmentForm.value.fields).some(field => field.key === 'homeDate')) {
+    initial.homeDate = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  }
   editorInitialValues.value = initial;
   editorVisible.value = true;
 }
 
 function openDetail(record: NursingRecord) {
+  if (!assessmentForm.value) {
+    ElMessage.error(formErrorMessage.value || `动态表单 ${ADMISSION_NURSING_ASSESSMENT_FORM_CODE} 尚未加载完成`);
+    return;
+  }
   selectedRecord.value = record;
   detailVisible.value = true;
 }
@@ -246,11 +296,20 @@ function changeSize(size: number) {
   void loadAssessment();
 }
 
-watch(() => [props.projectId, props.accessToken, route.query.emgSeq, isSystemAssessment.value], () => {
+async function refreshPage() {
+  await Promise.all([loadAssessment(), loadAdmissionForm()]);
+}
+
+watch(() => [props.projectId, props.apiBaseUrl, props.accessToken, route.query.emgSeq, isSystemAssessment.value], () => {
   pagination.value = {...pagination.value, currentPage: 1};
   void loadAssessment();
 });
-onMounted(loadAssessment);
+watch(() => [props.projectId, props.apiBaseUrl, props.accessToken, isSystemAssessment.value], () => {
+  void loadAdmissionForm();
+});
+onMounted(() => {
+  void Promise.all([loadAssessment(), loadAdmissionForm()]);
+});
 </script>
 
 <template>
@@ -259,12 +318,26 @@ onMounted(loadAssessment);
     <div class="nursing-assessment-toolbar">
       <span>{{ isSystemAssessment ? '患者全部系统评估记录' : '患者全部入院评估记录' }}</span>
       <div>
-        <ElButton :loading="isLoading" @click="loadAssessment">刷新</ElButton>
-        <ElButton v-if="!isSystemAssessment" type="primary" :icon="Plus" @click="openCreate">新增评估单</ElButton>
+        <ElButton :loading="isLoading || isFormLoading" @click="refreshPage">刷新</ElButton>
+        <ElButton
+          v-if="!isSystemAssessment"
+          type="primary"
+          :icon="Plus"
+          :loading="isFormLoading"
+          :disabled="!assessmentForm"
+          @click="openCreate"
+        >新增评估单</ElButton>
       </div>
     </div>
     <section class="nursing-assessment-content" :aria-busy="isLoading">
       <ElAlert v-if="errorMessage" class="nursing-assessment-alert" type="error" :closable="false" :title="errorMessage" />
+      <ElAlert
+        v-if="formErrorMessage && !isSystemAssessment"
+        class="nursing-assessment-alert"
+        type="error"
+        :closable="false"
+        :title="formErrorMessage"
+      />
       <ElSkeleton v-if="isLoading" :rows="8" animated />
       <ElTable v-else-if="rows.length" :data="rows" :row-key="rowKey" border stripe height="100%">
         <ElTableColumn type="index" label="#" width="52" />
@@ -283,7 +356,7 @@ onMounted(loadAssessment);
           <ElTableColumn label="跌倒/坠床" width="105" align="center"><template #default="{row}">{{ firstValue(row, ['fallRiskScore']) }}</template></ElTableColumn>
           <ElTableColumn label="评估护士" min-width="112"><template #default="{row}">{{ firstValue(row, ['createName', 'assessorName']) }}</template></ElTableColumn>
           <ElTableColumn label="操作" width="88" fixed="right" align="center">
-            <template #default="{row}"><ElButton link type="primary" :icon="View" @click="openDetail(row)">查看</ElButton></template>
+            <template #default="{row}"><ElButton link type="primary" :icon="View" :disabled="!assessmentForm" @click="openDetail(row)">查看</ElButton></template>
           </ElTableColumn>
         </template>
       </ElTable>
@@ -306,7 +379,8 @@ onMounted(loadAssessment);
     <EmisDrawer v-model="editorVisible" title="新增入院护理评估单" size="min(1180px, 94vw)" append-to-body destroy-on-close>
       <ElAlert v-if="isSaving" type="info" :closable="false" title="正在保存评估数据，请稍候" />
       <DynamicFormPreview
-        :form="admissionNursingAssessmentForm"
+        v-if="assessmentForm"
+        :form="assessmentForm"
         :project-id="projectId"
         :api-base-url="apiBaseUrl"
         :access-token="accessToken"
@@ -327,7 +401,7 @@ onMounted(loadAssessment);
             <span>评估时间：{{ detailAssessmentTime }}</span>
           </div>
         </header>
-        <DynamicFormRecordTable compact :form="admissionNursingAssessmentForm" :values="selectedValues" />
+        <DynamicFormRecordTable v-if="assessmentForm" compact :form="assessmentForm" :values="selectedValues" />
         <footer class="assessment-print-signature">
           <span>评估护士：{{ firstValue(selectedRecord, ['createName', 'assessorName']) }}</span>
           <span>签名：________________</span>
@@ -336,7 +410,7 @@ onMounted(loadAssessment);
       <template #footer>
         <div class="assessment-drawer-actions">
           <ElButton @click="detailVisible = false">关闭</ElButton>
-          <ElButton type="primary" :icon="Printer" @click="printAssessment">打印 A4</ElButton>
+          <ElButton type="primary" :icon="Printer" :disabled="!assessmentForm" @click="printAssessment">打印 A4</ElButton>
         </div>
       </template>
     </EmisDrawer>

@@ -4,6 +4,7 @@ import {VueQueryPlugin, authStore, queryClient} from '@emis/shared-store';
 import {EmisLoadingPlugin} from '@emis/ui-vue';
 import App from './App.vue';
 import '@emis/ui-vue/style.css';
+import '@emis/dynamic-form-vue/dist/index.css';
 import './styles.css';
 
 const startupUrl = new URL(window.location.href);

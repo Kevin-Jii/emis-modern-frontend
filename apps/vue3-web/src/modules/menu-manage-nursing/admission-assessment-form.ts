@@ -2,6 +2,7 @@ import admissionAssessmentTemplate from '../../../../../docs/dynamic-forms/admis
 import {
   DEFAULT_FORM_SETTINGS,
   flattenFormFields,
+  normalizeFormDefinition,
   normalizeFormFields,
   type DynamicFormDefinition,
   type DynamicFormField,
@@ -23,7 +24,8 @@ type AdmissionAssessmentTemplate = {
 const template = admissionAssessmentTemplate as unknown as AdmissionAssessmentTemplate;
 const fields = normalizeFormFields(template.fields);
 const settings: DynamicFormSettings = {...DEFAULT_FORM_SETTINGS, ...template.settings};
-const inputFields = flattenFormFields(fields).filter(field => !['section', 'divider', 'layout'].includes(field.type));
+
+export const ADMISSION_NURSING_ASSESSMENT_FORM_CODE = 'ADMISSION_NURSING_ASSESSMENT';
 
 export const admissionNursingAssessmentForm: DynamicFormDefinition = {
   id: 'builtin_admission_nursing_assessment',
@@ -42,29 +44,63 @@ export const admissionNursingAssessmentForm: DynamicFormDefinition = {
   updatedBy: 'system'
 };
 
+export function resolvePublishedAdmissionAssessmentForm(
+  forms: readonly DynamicFormDefinition[]
+): DynamicFormDefinition {
+  const form = forms.find(item => item.code.trim().toUpperCase() === ADMISSION_NURSING_ASSESSMENT_FORM_CODE);
+  if (!form) {
+    throw new Error(`未找到动态表单 ${ADMISSION_NURSING_ASSESSMENT_FORM_CODE}，请先在动态表单设计器中创建并发布`);
+  }
+
+  const publishedVersion = Number(form.publishedVersion);
+  if (!Number.isInteger(publishedVersion) || publishedVersion <= 0) {
+    throw new Error(`动态表单 ${ADMISSION_NURSING_ASSESSMENT_FORM_CODE} 尚未发布，请发布后再使用`);
+  }
+
+  const version = form.versions.find(item => item.version === publishedVersion);
+  if (!version) {
+    throw new Error(`动态表单 ${ADMISSION_NURSING_ASSESSMENT_FORM_CODE} 的已发布版本 V${publishedVersion} 数据缺失，请重新发布`);
+  }
+
+  return normalizeFormDefinition({
+    ...form,
+    status: 'published',
+    fields: version.fields,
+    settings: version.settings
+  });
+}
+
 export function mapAdmissionAssessmentRecord(
   record: NursingRecord,
-  fallbackAssessorName = ''
+  fallbackAssessorName = '',
+  form: DynamicFormDefinition = admissionNursingAssessmentForm
 ): DynamicFormValues {
   const source = unwrapLegacyRecord(record);
   const values: DynamicFormValues = {};
+  const inputFields = flattenFormFields(form.fields)
+    .filter(field => !['section', 'divider', 'layout'].includes(field.type));
+  const fieldKeys = new Set(inputFields.map(field => field.key));
 
   for (const field of inputFields) {
     if (!Object.prototype.hasOwnProperty.call(source, field.key)) continue;
     values[field.key] = normalizeValue(field, source[field.key]);
   }
 
-  if (!String(values.homeDate ?? '').trim() && record.RSSJ !== undefined && record.RSSJ !== null) {
+  if (fieldKeys.has('homeDate') && !String(values.homeDate ?? '').trim() && record.RSSJ !== undefined && record.RSSJ !== null) {
     values.homeDate = String(record.RSSJ);
   }
 
   const scores = parseScoreRecord(source.pfjl);
-  assignScore(values, 'bradenScore', scores.score_Braden, scores.score_BradenQs, scores.score_NSARS);
-  assignScore(values, 'fallRiskScore', scores.score_DD);
-  assignScore(values, 'painScore', scores.score_TT);
+  if (fieldKeys.has('bradenScore')) {
+    assignScore(values, 'bradenScore', scores.score_Braden, scores.score_BradenQs, scores.score_NSARS);
+  }
+  if (fieldKeys.has('fallRiskScore')) assignScore(values, 'fallRiskScore', scores.score_DD);
+  if (fieldKeys.has('painScore')) assignScore(values, 'painScore', scores.score_TT);
 
   const assessorName = String(values.createName ?? '').trim();
-  if (!assessorName && fallbackAssessorName.trim()) values.createName = fallbackAssessorName.trim();
+  if (fieldKeys.has('createName') && !assessorName && fallbackAssessorName.trim()) {
+    values.createName = fallbackAssessorName.trim();
+  }
 
   return values;
 }

@@ -3,17 +3,41 @@ import test from 'node:test';
 import admissionNursingAssessmentTemplate from '../../../docs/dynamic-forms/admission-nursing-assessment-form.json';
 import nursingConditionRecordTemplate from '../../../docs/dynamic-forms/nursing-condition-record-form.json';
 import {
+  ADMISSION_NURSING_ASSESSMENT_FORM_CODE,
   admissionNursingAssessmentForm,
-  mapAdmissionAssessmentRecord
+  mapAdmissionAssessmentRecord,
+  resolvePublishedAdmissionAssessmentForm
 } from '../src/modules/menu-manage-nursing/admission-assessment-form';
 import {
+  createRemoteDynamicFormRepository,
   createField,
   flattenFormFields,
   normalizeFormField,
   normalizeFormFields,
   formToRuntimeSchema,
+  type DynamicFormDefinition,
   type DynamicFormField
 } from '@emis/dynamic-form-vue/core';
+
+test('remote dynamic form repository uses the global definition endpoint', async () => {
+  const originalFetch = globalThis.fetch;
+  const requests: string[] = [];
+  globalThis.fetch = (async input => {
+    requests.push(String(input));
+    return new Response(JSON.stringify({code: 200, data: []}), {
+      status: 200,
+      headers: {'Content-Type': 'application/json'}
+    });
+  }) as typeof fetch;
+
+  try {
+    const repository = createRemoteDynamicFormRepository({apiBaseUrl: '/api', accessToken: 'test-token'});
+    await repository.list();
+    assert.deepEqual(requests, ['/api/v1/dynamic-forms']);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
 
 test('nursing condition record template is importable and has valid linkage references', () => {
   assert.equal(nursingConditionRecordTemplate.code, 'EMERGENCY_NURSING_CONDITION_RECORD');
@@ -120,6 +144,62 @@ test('legacy admission assessment records hydrate dynamic form values', () => {
   assert.equal(values.fallRiskScore, 25);
   assert.equal(values.painScore, 6);
   assert.equal(values.createName, '张护士');
+});
+
+test('admission assessment runtime resolves the configured published version by code', () => {
+  const publishedField = createField('number', 0);
+  publishedField.key = 'customScore';
+  publishedField.label = '自定义评分';
+  const draftField = createField('text', 0);
+  draftField.key = 'draftOnly';
+  draftField.label = '未发布字段';
+  const remoteForm: DynamicFormDefinition = {
+    ...admissionNursingAssessmentForm,
+    id: 'remote_admission_assessment',
+    projectId: '1',
+    status: 'draft',
+    draftVersion: 3,
+    publishedVersion: 2,
+    fields: [draftField],
+    versions: [{
+      version: 2,
+      note: '护理评估发布版',
+      publishedAt: '2026-07-29T08:00:00.000Z',
+      publishedBy: '系统管理员',
+      fields: [publishedField],
+      settings: {...admissionNursingAssessmentForm.settings, columns: 4}
+    }]
+  };
+
+  const resolved = resolvePublishedAdmissionAssessmentForm([
+    {...admissionNursingAssessmentForm, id: 'other_form', code: 'OTHER_FORM'},
+    remoteForm
+  ]);
+  const values = mapAdmissionAssessmentRecord({customScore: '8', draftOnly: '不可见'}, '张护士', resolved);
+
+  assert.equal(resolved.id, 'remote_admission_assessment');
+  assert.equal(resolved.status, 'published');
+  assert.equal(resolved.settings.columns, 4);
+  assert.deepEqual(resolved.fields.map(field => field.key), ['customScore']);
+  assert.equal(values.customScore, 8);
+  assert.equal('draftOnly' in values, false);
+  assert.equal('createName' in values, false);
+});
+
+test('admission assessment runtime reports missing and unpublished form definitions', () => {
+  assert.throws(
+    () => resolvePublishedAdmissionAssessmentForm([]),
+    new RegExp(`未找到动态表单 ${ADMISSION_NURSING_ASSESSMENT_FORM_CODE}`)
+  );
+  assert.throws(
+    () => resolvePublishedAdmissionAssessmentForm([{
+      ...admissionNursingAssessmentForm,
+      id: 'unpublished_admission_assessment',
+      publishedVersion: null,
+      versions: []
+    }]),
+    /尚未发布/
+  );
 });
 
 test('advanced dynamic fields keep table, score, facial score and API lookup contracts', () => {

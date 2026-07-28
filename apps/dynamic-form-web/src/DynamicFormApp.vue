@@ -62,11 +62,7 @@ onBeforeUnmount(() => unsubscribeAuth?.());
           <div class="dynamic-form-brand"><span>动态表单平台</span></div>
         </template>
         <template #content>
-          <section v-if="!projectId" class="context-state" role="alert">
-            <strong>缺少项目上下文</strong>
-            <span>请从统一身份门户进入动态表单平台。</span>
-          </section>
-          <RouterView v-else v-slot="{ Component }">
+          <RouterView v-slot="{ Component }">
             <component :is="Component" :project-id="projectId" :api-base-url="apiBaseUrl"
               :access-token="authSnapshot.token" :user="authSnapshot.user" />
           </RouterView>

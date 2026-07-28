@@ -24,6 +24,9 @@ export type FirstAidBootstrap = {
   capabilities: FirstAidCapability[];
   permissions: {
     bootstrap: boolean;
+    patientQuery: boolean;
+    patientCreate: boolean;
+    patientUpdate: boolean;
     formQuery: boolean;
     formCreate: boolean;
     formUpdate: boolean;

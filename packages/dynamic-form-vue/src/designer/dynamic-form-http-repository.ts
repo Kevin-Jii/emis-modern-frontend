@@ -28,7 +28,7 @@ export class DynamicFormRepositoryError extends Error {
 function repositoryErrorMessage(status: number, message?: string) {
   if (status === 401) return '登录已失效，请从统一身份门户重新进入当前项目';
   if (status === 501 && message?.includes('项目维护接口暂不支持')) {
-    return '动态表单接口未加载：请重启最新 emis-Unified-go 后端，并确认已执行 075、077 数据库迁移';
+    return '动态表单接口未加载：请重启最新 emis-Unified-go 后端，并确认已执行 075、077、081 数据库迁移';
   }
   return message || `动态表单请求失败（HTTP ${status}）`;
 }
@@ -60,9 +60,9 @@ export function createRemoteDynamicFormRepository(options: RemoteRepositoryOptio
   }
 
   return {
-    async list(projectId) {
+    async list() {
       const forms = await request<DynamicFormDefinition[]>(
-        `/v1/projects/${encodeURIComponent(projectId)}/dynamic-forms`
+        '/v1/dynamic-forms'
       );
       const normalized = (forms || []).map(normalizeFormDefinition);
       for (const form of normalized) {
@@ -70,18 +70,18 @@ export function createRemoteDynamicFormRepository(options: RemoteRepositoryOptio
       }
       return normalized;
     },
-    async save(projectId, form) {
+    async save(form) {
       const saved = await request<DynamicFormDefinition>(
-        `/v1/projects/${encodeURIComponent(projectId)}/dynamic-forms/${encodeURIComponent(form.id)}`,
+        `/v1/dynamic-forms/${encodeURIComponent(form.id)}`,
         {method: 'PUT', body: JSON.stringify(form)}
       );
       const normalized = normalizeFormDefinition(saved);
       if (normalized.storageVersion) versions.set(normalized.id, normalized.storageVersion);
       return normalized;
     },
-    async remove(projectId, id) {
+    async remove(id) {
       await request<null>(
-        `/v1/projects/${encodeURIComponent(projectId)}/dynamic-forms/${encodeURIComponent(id)}?version=${versions.get(id) || 0}`,
+        `/v1/dynamic-forms/${encodeURIComponent(id)}?version=${versions.get(id) || 0}`,
         {method: 'DELETE'}
       );
       versions.delete(id);
