@@ -1,7 +1,7 @@
 import {createApp} from 'vue';
 import {createRouter, createWebHistory} from 'vue-router';
 import {VueQueryPlugin, bootstrapProjectAuth, queryClient} from '@emis/shared-store';
-import '@emis/ui-vue/dist/index.css';
+import '@emis/ui-vue/style.css';
 import DoctorApp from './DoctorApp.vue';
 import './preview.css';
 

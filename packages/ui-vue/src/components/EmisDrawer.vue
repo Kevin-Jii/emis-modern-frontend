@@ -2,16 +2,11 @@
 import {computed, ref, useAttrs, watch} from 'vue';
 import {ElDrawer} from 'element-plus';
 import EmisOverlayHeader from './EmisOverlayHeader.vue';
+import type {EmisDrawerProps, EmisOverlayCloseHook} from './emis-overlay-types';
 
 defineOptions({inheritAttrs: false});
 
-type CloseHook = (done: () => void) => void;
-
-const props = withDefaults(defineProps<{
-  modelValue: boolean;
-  title: string;
-  size?: string | number;
-}>(), {
+const props = withDefaults(defineProps<EmisDrawerProps>(), {
   size: 'min(760px, 96vw)'
 });
 
@@ -27,7 +22,7 @@ const visible = computed({
 });
 
 function close() {
-  const beforeClose = (attrs.beforeClose || attrs['before-close']) as CloseHook | undefined;
+  const beforeClose = (attrs.beforeClose || attrs['before-close']) as EmisOverlayCloseHook | undefined;
   if (beforeClose) {
     beforeClose(() => { visible.value = false; });
     return;
@@ -38,6 +33,8 @@ function close() {
 function toggleFullscreen() {
   isFullscreen.value = !isFullscreen.value;
 }
+
+defineExpose({close, toggleFullscreen});
 
 watch(() => props.modelValue, value => {
   if (!value) isFullscreen.value = false;
@@ -54,16 +51,18 @@ watch(() => props.modelValue, value => {
     :show-close="false"
   >
     <template #header="headerProps">
-      <slot name="header" v-bind="headerProps">
-        <EmisOverlayHeader
-          :title="props.title"
-          :title-id="headerProps.titleId"
-          :title-class="headerProps.titleClass"
-          :fullscreen="isFullscreen"
-          @toggle-fullscreen="toggleFullscreen"
-          @close="close"
-        />
-      </slot>
+      <EmisOverlayHeader
+        :title="props.title"
+        :title-id="headerProps.titleId"
+        :title-class="headerProps.titleClass"
+        :fullscreen="isFullscreen"
+        @toggle-fullscreen="toggleFullscreen"
+        @close="close"
+      >
+        <slot name="header" v-bind="headerProps">
+          <span :class="[headerProps.titleClass, 'emis-overlay-title-text']">{{ props.title }}</span>
+        </slot>
+      </EmisOverlayHeader>
     </template>
     <slot />
     <template #footer>

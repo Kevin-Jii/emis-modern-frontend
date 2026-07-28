@@ -2,7 +2,7 @@ import {createApp} from 'vue';
 import {createRouter, createWebHistory} from 'vue-router';
 import {VueQueryPlugin, bootstrapProjectAuth, queryClient} from '@emis/shared-store';
 import {EmisLoadingPlugin} from '@emis/ui-vue';
-import '@emis/ui-vue/dist/index.css';
+import '@emis/ui-vue/style.css';
 import '@emis/dynamic-form-vue/dist/index.css';
 import DynamicFormApp from './DynamicFormApp.vue';
 import DynamicFormWorkspacePage from './pages/DynamicFormWorkspacePage.vue';

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import {ElButton} from 'element-plus';
+import {Close, FullScreen, ScaleToOriginal} from '@element-plus/icons-vue';
+import {ElButton, ElIcon} from 'element-plus';
 import {emisProjectIconUrl} from '@emis/ui-wc';
 
 const props = withDefaults(defineProps<{
@@ -23,7 +24,11 @@ const emit = defineEmits<{
   <div class="emis-overlay-header" :id="props.titleId || undefined">
     <div class="emis-overlay-title">
       <img class="emis-overlay-icon" :src="emisProjectIconUrl" alt="" aria-hidden="true" />
-      <span :class="[props.titleClass, 'emis-overlay-title-text']">{{ props.title }}</span>
+      <div class="emis-overlay-title-content">
+        <slot>
+          <span :class="[props.titleClass, 'emis-overlay-title-text']">{{ props.title }}</span>
+        </slot>
+      </div>
     </div>
     <div class="emis-overlay-actions">
       <ElButton
@@ -33,7 +38,10 @@ const emit = defineEmits<{
         :title="props.fullscreen ? '退出全屏' : '全屏显示'"
         @click="emit('toggleFullscreen')"
       >
-        <span aria-hidden="true">⛶</span>
+        <ElIcon :size="18" aria-hidden="true">
+          <ScaleToOriginal v-if="props.fullscreen" />
+          <FullScreen v-else />
+        </ElIcon>
       </ElButton>
       <ElButton
         text
@@ -42,13 +50,13 @@ const emit = defineEmits<{
         title="关闭"
         @click="emit('close')"
       >
-        <span aria-hidden="true">×</span>
+        <ElIcon :size="19" aria-hidden="true"><Close /></ElIcon>
       </ElButton>
     </div>
   </div>
 </template>
 
-<style scoped>
+<style>
 .emis-overlay-header {
   display: flex;
   width: 100%;
@@ -68,8 +76,14 @@ const emit = defineEmits<{
 }
 
 .emis-overlay-title {
+  flex: 1 1 auto;
   min-width: 0;
   gap: 9px;
+}
+
+.emis-overlay-title-content {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .emis-overlay-icon {
@@ -80,6 +94,7 @@ const emit = defineEmits<{
 }
 
 .emis-overlay-title-text {
+  display: block;
   overflow: hidden;
   color: #fff;
   font-size: 15px;
@@ -93,15 +108,16 @@ const emit = defineEmits<{
 .emis-overlay-icon-button {
   --el-button-text-color: #fff;
   --el-button-hover-link-text-color: #fff;
+  width: 34px;
+  height: 34px;
+  padding: 0;
   margin: 0;
   color: #fff !important;
-  font-size: 23px;
   line-height: 1;
 }
-.emis-overlay-icon-button :deep(.el-button__text) { display: inline-flex; color: #fff !important; line-height: 1; }
+.emis-overlay-icon-button .el-button__text { display: inline-flex; color: #fff !important; line-height: 1; }
 .emis-overlay-icon-button:hover { color: #fff !important; background: transparent !important; }
 .emis-overlay-icon-button:focus-visible { color: #fff !important; background: transparent !important; outline: 2px solid rgb(255 255 255 / 72%); outline-offset: 2px; }
-.emis-overlay-icon-button:hover :deep(.el-button__text),
-.emis-overlay-icon-button:focus-visible :deep(.el-button__text) { color: #fff !important; }
-.emis-overlay-close-button { font-size: 29px; }
+.emis-overlay-icon-button:hover .el-button__text,
+.emis-overlay-icon-button:focus-visible .el-button__text { color: #fff !important; }
 </style>

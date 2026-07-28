@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import {computed, onBeforeUnmount, onMounted, ref} from 'vue';
-import {RouterView, useRoute, useRouter} from 'vue-router';
-import {Document} from '@element-plus/icons-vue';
-import {ElConfigProvider} from 'element-plus';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { RouterView, useRoute, useRouter } from 'vue-router';
+import { Document } from '@element-plus/icons-vue';
+import { ElConfigProvider } from 'element-plus';
 import zhCn from 'element-plus/es/locale/lang/zh-cn';
-import {authStore, fetchAuthUser, queryClient, type AuthStoreState} from '@emis/shared-store';
-import {AdminShell, EmisLoadingHost, type AdminMenu} from '@emis/ui-vue';
+import { authStore, fetchAuthUser, queryClient, type AuthStoreState } from '@emis/shared-store';
+import { AdminShell, EmisLoadingHost, type AdminMenu } from '@emis/ui-vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -19,7 +19,7 @@ const requestParams = computed(() => ({
   hospitalrdn: authSnapshot.value.user?.hospitalRdn || undefined
 }));
 const menus: AdminMenu[] = [
-  {path: '/dynamic-forms', name: '表单设计', meta: {title: '表单设计'}}
+  { path: '/dynamic-forms', name: '表单设计', meta: { title: '表单设计' } }
 ];
 let unsubscribeAuth: (() => void) | undefined;
 
@@ -37,7 +37,7 @@ async function loadCurrentUser() {
   authStore.getState().setUser(user);
 }
 
-function handleMenuSelected(detail: {path: string}) {
+function handleMenuSelected(detail: { path: string }) {
   if (detail.path && route.path !== detail.path) void router.push(detail.path);
 }
 
@@ -53,33 +53,22 @@ onBeforeUnmount(() => unsubscribeAuth?.());
   <ElConfigProvider :locale="zhCn">
     <EmisLoadingHost />
     <main class="dynamic-form-app">
-      <AdminShell
-        :local-menus="menus"
-        :system-id="systemId"
-        system-name="动态表单平台"
+      <AdminShell :local-menus="menus" :system-id="systemId" system-name="动态表单平台"
         :user-name="String(authSnapshot.user?.empName || authSnapshot.user?.userName || '')"
         :department-name="String(authSnapshot.user?.deptName || '')"
-        :hospital-name="String(authSnapshot.user?.hospitalName || '')"
-        :request-params="requestParams"
-        :user-info-url="`${apiBaseUrl}/v1/auth/me`"
-        @menu-selected="handleMenuSelected"
-      >
+        :hospital-name="String(authSnapshot.user?.hospitalName || '')" :request-params="requestParams"
+        :user-info-url="`${apiBaseUrl}/v1/auth/me`" @menu-selected="handleMenuSelected">
         <template #brand>
-          <div class="dynamic-form-brand"><Document /><span>动态表单平台</span></div>
+          <div class="dynamic-form-brand"><span>动态表单平台</span></div>
         </template>
         <template #content>
           <section v-if="!projectId" class="context-state" role="alert">
             <strong>缺少项目上下文</strong>
             <span>请从统一身份门户进入动态表单平台。</span>
           </section>
-          <RouterView v-else v-slot="{Component}">
-            <component
-              :is="Component"
-              :project-id="projectId"
-              :api-base-url="apiBaseUrl"
-              :access-token="authSnapshot.token"
-              :user="authSnapshot.user"
-            />
+          <RouterView v-else v-slot="{ Component }">
+            <component :is="Component" :project-id="projectId" :api-base-url="apiBaseUrl"
+              :access-token="authSnapshot.token" :user="authSnapshot.user" />
           </RouterView>
         </template>
       </AdminShell>

@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import {computed, nextTick, onMounted, reactive, ref, watch} from 'vue';
 import {useRoute, useRouter} from 'vue-router';
+import {EmisDialog, EmisDrawer} from '@emis/ui-vue';
 import {
   ElAlert,
   ElButton,
   ElDatePicker,
   ElDescriptions,
   ElDescriptionsItem,
-  ElDialog,
   ElDivider,
-  ElDrawer,
   ElEmpty,
   ElForm,
   ElFormItem,
@@ -677,7 +676,7 @@ onMounted(refreshWorkspace);
       </ElEmpty>
     </section>
 
-    <ElDrawer v-model="formOpen" :title="formMode === 'edit' ? '编辑协同记录' : '新建协同记录'" size="min(680px, 96vw)" destroy-on-close>
+    <EmisDrawer v-model="formOpen" :title="formMode === 'edit' ? '编辑协同记录' : '新建协同记录'" size="min(680px, 96vw)" destroy-on-close>
       <ElForm ref="formRef" :model="recordForm" :rules="formRules" label-position="top" class="record-form">
         <div class="form-grid">
           <ElFormItem label="急诊患者" prop="emgSeq" class="form-wide">
@@ -745,9 +744,9 @@ onMounted(refreshWorkspace);
         <ElButton @click="formOpen = false">取消</ElButton>
         <ElButton type="primary" :loading="formSaving" @click="saveRecord">保存</ElButton>
       </template>
-    </ElDrawer>
+    </EmisDrawer>
 
-    <ElDrawer v-model="detailOpen" size="min(820px, 98vw)" destroy-on-close>
+    <EmisDrawer v-model="detailOpen" :title="selectedRecord?.title || '记录详情'" size="min(820px, 98vw)" destroy-on-close>
       <template #header>
         <div class="detail-drawer-heading">
           <div><strong>{{ selectedRecord?.title || '记录详情' }}</strong><span v-if="selectedRecord">{{ selectedRecord.patientName }} / {{ selectedRecord.visitCard || '无就诊卡' }} / {{ selectedRecord.emgSeq }}</span></div>
@@ -831,9 +830,9 @@ onMounted(refreshWorkspace);
           <ElEmpty v-else :image-size="60" description="暂无事件记录" />
         </section>
       </div>
-    </ElDrawer>
+    </EmisDrawer>
 
-    <ElDialog v-model="transitionOpen" title="确认状态流转" width="min(520px, 94vw)" destroy-on-close>
+    <EmisDialog v-model="transitionOpen" title="确认状态流转" width="min(520px, 94vw)" destroy-on-close>
       <ElAlert
         :title="`${emergencyStatusLabel(selectedRecord?.status || '')} → ${emergencyStatusLabel(transitionForm.targetStatus)}`"
         type="warning"
@@ -845,7 +844,7 @@ onMounted(refreshWorkspace);
         <ElFormItem label="流转说明"><ElInput v-model="transitionForm.note" type="textarea" :rows="3" maxlength="2000" show-word-limit /></ElFormItem>
       </ElForm>
       <template #footer><ElButton @click="transitionOpen = false">取消</ElButton><ElButton type="primary" :loading="transitionSaving" @click="submitTransition">确认流转</ElButton></template>
-    </ElDialog>
+    </EmisDialog>
   </div>
 </template>
 
@@ -900,8 +899,8 @@ onMounted(refreshWorkspace);
 
 .detail-drawer-heading { display: flex; width: 100%; min-width: 0; align-items: center; justify-content: space-between; gap: 16px; padding-right: 18px; }
 .detail-drawer-heading > div { display: grid; min-width: 0; gap: 4px; }
-.detail-drawer-heading strong { overflow: hidden; color: #26343e; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
-.detail-drawer-heading span { color: #6d7983; font-size: 12px; }
+.detail-drawer-heading strong { overflow: hidden; color: #fff; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.detail-drawer-heading span { color: rgb(255 255 255 / 78%); font-size: 12px; }
 .detail-content { min-width: 0; }
 .detail-status-line { display: flex; min-width: 0; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .detail-status-line code { color: #687681; font-size: 11px; }

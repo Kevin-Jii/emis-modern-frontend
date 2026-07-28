@@ -2,17 +2,11 @@
 import {computed, ref, useAttrs, watch} from 'vue';
 import {ElDialog} from 'element-plus';
 import EmisOverlayHeader from './EmisOverlayHeader.vue';
+import type {EmisDialogProps, EmisOverlayCloseHook} from './emis-overlay-types';
 
 defineOptions({inheritAttrs: false});
 
-type CloseHook = (done: () => void) => void;
-
-const props = withDefaults(defineProps<{
-  modelValue: boolean;
-  title: string;
-  width?: string | number;
-  closeOnClickModal?: boolean;
-}>(), {
+const props = withDefaults(defineProps<EmisDialogProps>(), {
   width: 'min(560px, calc(100vw - 32px))',
   closeOnClickModal: false
 });
@@ -29,7 +23,7 @@ const visible = computed({
 });
 
 function close() {
-  const beforeClose = (attrs.beforeClose || attrs['before-close']) as CloseHook | undefined;
+  const beforeClose = (attrs.beforeClose || attrs['before-close']) as EmisOverlayCloseHook | undefined;
   if (beforeClose) {
     beforeClose(() => { visible.value = false; });
     return;
@@ -40,6 +34,8 @@ function close() {
 function toggleFullscreen() {
   isFullscreen.value = !isFullscreen.value;
 }
+
+defineExpose({close, toggleFullscreen});
 
 watch(() => props.modelValue, value => {
   if (!value) isFullscreen.value = false;
@@ -57,16 +53,18 @@ watch(() => props.modelValue, value => {
     :close-on-click-modal="props.closeOnClickModal"
   >
     <template #header="headerProps">
-      <slot name="header" v-bind="headerProps">
-        <EmisOverlayHeader
-          :title="props.title"
-          :title-id="headerProps.titleId"
-          :title-class="headerProps.titleClass"
-          :fullscreen="isFullscreen"
-          @toggle-fullscreen="toggleFullscreen"
-          @close="close"
-        />
-      </slot>
+      <EmisOverlayHeader
+        :title="props.title"
+        :title-id="headerProps.titleId"
+        :title-class="headerProps.titleClass"
+        :fullscreen="isFullscreen"
+        @toggle-fullscreen="toggleFullscreen"
+        @close="close"
+      >
+        <slot name="header" v-bind="headerProps">
+          <span :class="[headerProps.titleClass, 'emis-overlay-title-text']">{{ props.title }}</span>
+        </slot>
+      </EmisOverlayHeader>
     </template>
     <slot />
     <template #footer>
