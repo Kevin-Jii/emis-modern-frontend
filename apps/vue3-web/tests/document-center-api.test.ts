@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  getTemplate,
   listProjectDepartments,
   listTemplates,
   saveTemplate,
@@ -130,6 +131,41 @@ test('template list keeps legacy array responses and always requests pagination'
   }
 });
 
+test('getTemplate loads one complete template by its stable id', async () => {
+  const originalFetch = globalThis.fetch;
+  let requestedUrl = '';
+  globalThis.fetch = (async input => {
+    requestedUrl = String(input);
+    return jsonResponse({
+      id: 18,
+      projectId: 42,
+      code: 'ADMISSION',
+      name: '入院记录',
+      description: '',
+      version: 2,
+      status: 'DRAFT',
+      paperSize: 'A4',
+      orientation: 'PORTRAIT',
+      bodyHtml: '<p>{{document.content}}</p>',
+      printCss: '',
+      headerHtml: '',
+      footerHtml: '',
+      updatedAt: '',
+      updatedBy: ''
+    });
+  }) as typeof fetch;
+
+  try {
+    const template = await getTemplate(context, 18);
+    assert.equal(new URL(requestedUrl).pathname, '/v1/projects/42/document-center/templates/18');
+    assert.equal(template.id, 18);
+    assert.equal(template.code, 'ADMISSION');
+    assert.deepEqual(template.margins, {top: 16, right: 16, bottom: 16, left: 16});
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('saveTemplate sends template maintenance metadata and open protected fields', async () => {
   const originalFetch = globalThis.fetch;
   let requestInit: RequestInit | undefined;
@@ -171,6 +207,54 @@ test('saveTemplate sends template maintenance metadata and open protected fields
     assert.equal(payload.sortOrder, 8);
     assert.equal(payload.enabled, false);
     assert.deepEqual(payload.protectedFields, [{key: 'chiefComplaint', arbitraryMetadata: ['a', 1]}]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('saveTemplate updates metadata without dropping designed template content', async () => {
+  const originalFetch = globalThis.fetch;
+  let requestedUrl = '';
+  let requestInit: RequestInit | undefined;
+  globalThis.fetch = (async (input, init) => {
+    requestedUrl = String(input);
+    requestInit = init;
+    return jsonResponse({
+      projectId: 42,
+      status: 'DRAFT',
+      updatedAt: '',
+      updatedBy: '',
+      permissions: [],
+      ...JSON.parse(String(init?.body))
+    });
+  }) as typeof fetch;
+
+  try {
+    await saveTemplate(context, {
+      id: 18,
+      version: 7,
+      code: 'ADMISSION-UPDATED',
+      name: '入院记录（修订）',
+      paperSize: 'A4',
+      orientation: 'PORTRAIT',
+      margins: {top: 12, right: 14, bottom: 16, left: 18},
+      protectedFields: [{id: 'fixed-title', locked: true}],
+      headerHtml: '<p>院区页眉</p>',
+      footerHtml: '<p>{{page.number}}</p>',
+      bodyHtml: '<article>{{document.content}}</article>',
+      printCss: '@page { size: A4 portrait; }'
+    });
+
+    assert.equal(new URL(requestedUrl).pathname, '/v1/projects/42/document-center/templates');
+    assert.equal(requestInit?.method, 'PUT');
+    const payload = JSON.parse(String(requestInit?.body));
+    assert.equal(payload.id, 18);
+    assert.equal(payload.version, 7);
+    assert.equal(payload.bodyHtml, '<article>{{document.content}}</article>');
+    assert.equal(payload.headerHtml, '<p>院区页眉</p>');
+    assert.equal(payload.footerHtml, '<p>{{page.number}}</p>');
+    assert.equal(payload.printCss, '@page { size: A4 portrait; }');
+    assert.deepEqual(payload.protectedFields, [{id: 'fixed-title', locked: true}]);
   } finally {
     globalThis.fetch = originalFetch;
   }

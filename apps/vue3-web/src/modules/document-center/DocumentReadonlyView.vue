@@ -8,6 +8,7 @@ import {
   createTemplateDesignerCss, DOCUMENT_FOOTER_HEIGHT_MM, DOCUMENT_HEADER_HEIGHT_MM, measureTemplatePagination,
   resolveTemplatePaperLayout
 } from './template-paper-layout';
+import {periodontalChartScaleForContentWidth} from './periodontal-chart';
 
 const PAGE_GAP_PX = 20;
 
@@ -44,6 +45,7 @@ const regions = computed(() => renderReadonlyDocumentRegions({
 }));
 const pageNumbers = computed(() => Array.from({length: pageCount.value}, (_, index) => index + 1));
 const paperStyle = computed(() => ({
+  '--periodontal-chart-scale': periodontalChartScaleForContentWidth(paperLayout.value.contentWidthMm),
   '--document-paper-width': `${paperLayout.value.widthMm}mm`,
   '--document-paper-height': `${paperLayout.value.heightMm}mm`,
   '--document-content-width': `${paperLayout.value.contentWidthMm}mm`,
@@ -272,6 +274,12 @@ onBeforeUnmount(() => {
 }
 .document-readonly-deck:not(.is-label) .document-readonly-body :deep(figure[data-periodontal-chart]) {
   break-inside: auto !important;
+}
+.document-readonly-deck:not(.is-label) .document-readonly-body :deep(figure[data-periodontal-chart-type="periodontal"]) {
+  width: 1100px !important;
+  max-width: none !important;
+  overflow: visible !important;
+  zoom: var(--periodontal-chart-scale) !important;
 }
 .document-readonly-body :deep(.document-inline-entry) {
   display: grid;

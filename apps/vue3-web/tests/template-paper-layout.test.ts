@@ -4,7 +4,8 @@ import {
   flowPageCountFromScrollWidth,
   paginationRectOverflowsColumn,
   pseudoContentIsRendered,
-  resolveTemplatePaperLayout
+  resolveTemplatePaperLayout,
+  synchronizeTemplatePageCss
 } from '../src/modules/document-center/template-paper-layout.ts';
 
 test('A3 and A4 paper layouts retain their physical dimensions', () => {
@@ -16,6 +17,18 @@ test('A3 and A4 paper layouts retain their physical dimensions', () => {
     [a3Landscape.widthMm, a3Landscape.heightMm, a3Landscape.contentWidthMm, a3Landscape.contentHeightMm],
     [420, 297, 392, 273]
   );
+});
+
+test('controlled print CSS scales periodontal sheets to the printable paper width', () => {
+  const a4 = resolveTemplatePaperLayout('A4', 'PORTRAIT', {top: 16, right: 16, bottom: 16, left: 16});
+  const a3 = resolveTemplatePaperLayout('A3', 'PORTRAIT', {top: 16, right: 16, bottom: 16, left: 16});
+  const a4Css = synchronizeTemplatePageCss('', 'A4', 'PORTRAIT', a4);
+  const a3Css = synchronizeTemplatePageCss('', 'A3', 'PORTRAIT', a3);
+
+  assert.match(a4Css, /figure\[data-periodontal-chart-type="periodontal"\]/);
+  assert.match(a4Css, /width: 1100px !important/);
+  assert.match(a4Css, /zoom: 0\.6115962777380101 !important/);
+  assert.match(a3Css, /zoom: 0\.910522548317824 !important/);
 });
 
 test('pagination recovers page count from the actual multicolumn flow width', () => {

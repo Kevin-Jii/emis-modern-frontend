@@ -11,9 +11,9 @@ import {
   flattenFormFields,
   normalizeFormField,
   normalizeFormFields,
+  formToRuntimeSchema,
   type DynamicFormField
-} from '../src/modules/dynamic-form-designer/dynamic-form-types';
-import {formToRuntimeSchema} from '../src/modules/dynamic-form-designer/dynamic-form-schema';
+} from '@emis/dynamic-form-vue/core';
 
 test('nursing condition record template is importable and has valid linkage references', () => {
   assert.equal(nursingConditionRecordTemplate.code, 'EMERGENCY_NURSING_CONDITION_RECORD');

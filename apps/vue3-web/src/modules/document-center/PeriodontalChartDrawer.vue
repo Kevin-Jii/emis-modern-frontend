@@ -7,6 +7,7 @@ import PeriodontalToothIcon from './PeriodontalToothIcon.vue';
 import {
   createEmptyPeriodontalChartPayload,
   createPeriodontalChartPayload,
+  DEFAULT_PERIODONTAL_CONTENT_WIDTH_MM,
   PERIODONTAL_LOWER_TEETH as LOWER_TEETH,
   PERIODONTAL_SURFACES as SURFACES,
   PERIODONTAL_TEETH as ALL_TEETH,
@@ -25,9 +26,11 @@ const props = withDefaults(defineProps<{
   modelValue: boolean;
   patientName?: string;
   mode?: PeriodontalChartMode;
+  paperContentWidthMm?: number;
 }>(), {
   patientName: '',
-  mode: 'periodontal'
+  mode: 'periodontal',
+  paperContentWidthMm: DEFAULT_PERIODONTAL_CONTENT_WIDTH_MM
 });
 
 const emit = defineEmits<{
@@ -109,7 +112,9 @@ function handleToothKeydown(event: KeyboardEvent, arch: Arch, index: number) {
 }
 
 function printableHtml() {
-  if (props.mode === 'periodontal') return renderPeriodontalChartHtml(clinicalPayload.value);
+  if (props.mode === 'periodontal') return renderPeriodontalChartHtml(clinicalPayload.value, {
+    contentWidthMm: props.paperContentWidthMm
+  });
   return renderPeriodontalChartHtml(createPeriodontalChartPayload(
     selections,
     ALL_TEETH.filter(tooth => selectedTeeth[tooth]),

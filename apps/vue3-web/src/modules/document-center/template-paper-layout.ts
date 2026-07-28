@@ -1,4 +1,8 @@
 import type {PaperOrientation, PaperSize} from './document-center-api';
+import {
+  PERIODONTAL_SHEET_WIDTH_PX,
+  periodontalChartScaleForContentWidth
+} from './periodontal-chart';
 
 export type TemplatePaperMargins = {top: number; right: number; bottom: number; left: number};
 
@@ -282,6 +286,7 @@ export function synchronizeTemplatePageCss(
   const effectiveBottom = bottom + Math.max(0, reserved.footerMm || 0);
   const margin = `${effectiveTop}mm ${right}mm ${effectiveBottom}mm ${left}mm`;
   const userCss = removeControlledPageRules(css);
-  const controlledRule = `${CONTROLLED_PAGE_RULE_START}\n@page {\n  size: ${size} !important;\n  margin: ${margin} !important;\n}\n${CONTROLLED_PAGE_RULE_END}`;
+  const periodontalScale = periodontalChartScaleForContentWidth(layout.contentWidthMm);
+  const controlledRule = `${CONTROLLED_PAGE_RULE_START}\n@page {\n  size: ${size} !important;\n  margin: ${margin} !important;\n}\nfigure[data-periodontal-chart-type="periodontal"] {\n  width: ${PERIODONTAL_SHEET_WIDTH_PX}px !important;\n  max-width: none !important;\n  overflow: visible !important;\n  zoom: ${periodontalScale} !important;\n}\n${CONTROLLED_PAGE_RULE_END}`;
   return userCss ? `${userCss}\n\n${controlledRule}` : controlledRule;
 }

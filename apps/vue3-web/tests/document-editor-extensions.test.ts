@@ -113,6 +113,33 @@ test('medical expression nodes round trip menstrual history and permanent dentit
   } as never), '恒牙牙位图');
 });
 
+test('periodontal nodes preserve the printable paper width through editor serialization', () => {
+  const payload = createPeriodontalChartPayload({}, [], 'periodontal');
+  const editor = new Editor({
+    extensions: [StarterKit, ...createDocumentFormattingExtensions()],
+    content: {type: 'doc', content: [{type: 'paragraph'}]}
+  });
+  try {
+    const parsed = ProseMirrorDOMParser.fromSchema(editor.schema).parse(parsedTestBody(
+      renderPeriodontalChartHtml(payload, {contentWidthMm: 265})
+    ));
+    assert.equal(parsed.child(0).type.name, 'periodontalChart');
+    assert.equal(parsed.child(0).attrs.contentWidthMm, 265);
+    assert.equal(editor.commands.setContent(parsed.toJSON()), true);
+
+    const outputDocument = new BrowserLikeDOMParser().parseFromString('', 'text/html');
+    const container = outputDocument.createElement('div');
+    container.appendChild(ProseMirrorDOMSerializer.fromSchema(editor.schema).serializeFragment(
+      editor.state.doc.content,
+      {document: outputDocument}
+    ));
+    assert.match(container.innerHTML, /data-periodontal-content-width-mm="265"/);
+    assert.match(container.innerHTML, /zoom:var\(--periodontal-chart-scale,0\.910522548317824\)/);
+  } finally {
+    editor.destroy();
+  }
+});
+
 test('medical expression imports keep dedicated protection kinds and editable notes', () => {
   const menstrual = renderMenstrualHistoryHtml(createMenstrualHistoryPayload({top: '13岁'}));
   const permanentDentition = renderPeriodontalChartHtml(

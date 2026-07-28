@@ -7,7 +7,11 @@ import type {Node as ProseMirrorNode} from '@tiptap/pm/model';
 import {NodeSelection, Plugin, PluginKey, type EditorState, type Transaction} from '@tiptap/pm/state';
 import {Decoration, DecorationSet} from '@tiptap/pm/view';
 import {decodeMenstrualHistoryPayload, renderMenstrualHistoryHtml} from './menstrual-history';
-import {decodePeriodontalChartPayload, renderPeriodontalChartHtml} from './periodontal-chart';
+import {
+  DEFAULT_PERIODONTAL_CONTENT_WIDTH_MM,
+  decodePeriodontalChartPayload,
+  renderPeriodontalChartHtml
+} from './periodontal-chart';
 import {
   createProtectedImportHtml,
   type DocumentProtectedSourceKind,
@@ -1291,6 +1295,16 @@ export const PeriodontalChartNode = TiptapNode.create({
           'data-periodontal-chart': attributes.payload,
           'data-schema-version': '1'
         } : {}
+      },
+      contentWidthMm: {
+        default: DEFAULT_PERIODONTAL_CONTENT_WIDTH_MM,
+        parseHTML: element => {
+          const value = Number(element.getAttribute('data-periodontal-content-width-mm'));
+          return Number.isFinite(value) && value > 0 ? value : DEFAULT_PERIODONTAL_CONTENT_WIDTH_MM;
+        },
+        renderHTML: attributes => ({
+          'data-periodontal-content-width-mm': attributes.contentWidthMm
+        })
       }
     };
   },
@@ -1301,7 +1315,9 @@ export const PeriodontalChartNode = TiptapNode.create({
 
   renderHTML({node}) {
     const payload = decodePeriodontalChartPayload(String(node.attrs.payload || ''));
-    const parsed = new DOMParser().parseFromString(renderPeriodontalChartHtml(payload), 'text/html');
+    const parsed = new DOMParser().parseFromString(renderPeriodontalChartHtml(payload, {
+      contentWidthMm: Number(node.attrs.contentWidthMm)
+    }), 'text/html');
     return parsed.body.firstElementChild as HTMLElement;
   },
 

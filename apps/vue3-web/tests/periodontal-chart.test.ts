@@ -5,6 +5,7 @@ import {
   createPeriodontalChartPayload,
   decodePeriodontalChartPayload,
   encodePeriodontalChartPayload,
+  periodontalChartScaleForContentWidth,
   PERIODONTAL_SITE_CODES,
   periodontalAttachmentLevel,
   periodontalChartSummary,
@@ -98,7 +99,7 @@ test('periodontal decoder normalizes invalid clinical values and missing implant
   });
 });
 
-test('periodontal chart renders printable six-site arches, plots, and status cues', () => {
+test('periodontal chart renders the reference four-image sheet, exact row order, and status cues', () => {
   const payload = createPeriodontalChartPayload({}, [], 'periodontal', {
     18: {status: 'missing'},
     16: {
@@ -112,19 +113,86 @@ test('periodontal chart renders printable six-site arches, plots, and status cue
     }
   });
   const html = renderPeriodontalChartHtml(payload);
+  const rowOrder = Array.from(html.matchAll(/data-row-order="([^"]+)"/g), match => match[1]);
 
-  assert.equal((html.match(/data-tooth-kind=/g) || []).length, 32);
-  assert.equal((html.match(/data-periodontal-arch=/g) || []).length, 2);
-  assert.equal((html.match(/data-periodontal-plot=/g) || []).length, 2);
-  assert.equal((html.match(/<table/g) || []).length, 2);
+  assert.equal((html.match(/data-tooth-status=/g) || []).length, 32);
+  assert.equal((html.match(/data-periodontal-plot=/g) || []).length, 4);
+  assert.equal((html.match(/<svg/g) || []).length, 4);
+  assert.equal((html.match(/<table/g) || []).length, 0);
+  assert.deepEqual(rowOrder, [
+    'upper-top:tooth',
+    'upper-top:mobility',
+    'upper-top:implant',
+    'upper-top:furcation-facial',
+    'upper-top:bop-facial',
+    'upper-top:plaque-facial',
+    'upper-top:gm-facial',
+    'upper-top:pd-facial',
+    'upper-top:al-facial',
+    'upper:plots',
+    'upper-bottom:gm-oral',
+    'upper-bottom:pd-oral',
+    'upper-bottom:al-oral',
+    'upper-bottom:plaque-oral',
+    'upper-bottom:bop-oral',
+    'upper-bottom:furcation-oral',
+    'upper-bottom:note',
+    'lower-top:note',
+    'lower-top:furcation-oral',
+    'lower-top:bop-oral',
+    'lower-top:plaque-oral',
+    'lower-top:gm-oral',
+    'lower-top:pd-oral',
+    'lower-top:al-oral',
+    'lower:plots',
+    'lower-bottom:gm-facial',
+    'lower-bottom:pd-facial',
+    'lower-bottom:al-facial',
+    'lower-bottom:plaque-facial',
+    'lower-bottom:bop-facial',
+    'lower-bottom:furcation-facial',
+    'lower-bottom:implant',
+    'lower-bottom:mobility',
+    'lower-bottom:tooth'
+  ]);
   assert.match(html, /data-periodontal-chart-type="periodontal"/);
   assert.match(html, /<figcaption[^>]*>牙周检查表<\/figcaption>/);
+  assert.match(html, /data-periodontal-sheet="true"/);
+  assert.match(html, /\/assets\/periodontal\/ok-teeth-01\.jpg/);
+  assert.match(html, /\/assets\/periodontal\/ok-teeth-02\.jpg/);
+  assert.match(html, /\/assets\/periodontal\/uk-teeth-01\.jpg/);
+  assert.match(html, /\/assets\/periodontal\/uk-teeth-02\.jpg/);
+  assert.match(html, /width:787px;height:162\.5px/);
+  assert.match(html, /min-height:355px/);
+  assert.match(html, /padding:15px 0 15px 31px/);
+  assert.match(html, /margin:18px 0 18px 166px/);
+  assert.match(html, /margin:2px 0 0 169px/);
   assert.match(html, /平均探诊深度/);
   assert.match(html, /data-tooth="18"[^>]*data-tooth-status="missing"/);
   assert.match(html, /data-tooth="16"[^>]*data-tooth-status="present"/);
-  assert.match(html, /fill="#bb2631"/);
+  assert.match(html, /\/assets\/periodontal\/implants\/16b\.png/);
+  assert.match(html, /\/assets\/periodontal\/implants\/16p\.png/);
+  assert.match(html, /stroke="#ff0000"/);
+  assert.match(html, /stroke="#0000ff"/);
+  assert.match(html, /background:#f66/);
   assert.match(html, /远中深袋/);
   assert.match(html, /class="document-periodontal-chart"[^>]*break-inside:auto/);
+  assert.match(html, /style="width:1100px;max-width:none;[^\"]*overflow:visible;zoom:var\(--periodontal-chart-scale,/);
+  assert.doesNotMatch(html, /overflow-x:auto/);
+});
+
+test('periodontal sheet scales proportionally to A4 and A3 printable widths', () => {
+  const payload = createEmptyPeriodontalChartPayload();
+  const a4Scale = periodontalChartScaleForContentWidth(178);
+  const a3Scale = periodontalChartScaleForContentWidth(265);
+  const html = renderPeriodontalChartHtml(payload, {contentWidthMm: 265});
+
+  assert.ok(Math.abs(a4Scale - 0.6115963) < 0.0000001);
+  assert.ok(Math.abs(a3Scale - 0.9105225) < 0.0000001);
+  assert.equal(periodontalChartScaleForContentWidth(400), 1);
+  assert.match(html, new RegExp(`zoom:var\\(--periodontal-chart-scale,${a3Scale}\\)`));
+  assert.match(html, /data-periodontal-content-width-mm="265"/);
+  assert.match(html, /data-periodontal-sheet="true" style="width:1100px/);
 });
 
 test('permanent dentition chart keeps the dedicated tooth and surface view', () => {
@@ -144,6 +212,7 @@ test('permanent dentition chart keeps the dedicated tooth and surface view', () 
   assert.match(html, /<figcaption[^>]*>恒牙牙位图<\/figcaption>/);
   assert.match(html, /data-tooth="18" data-surface="P"/);
   assert.match(html, /data-tooth="31" data-surface="D"/);
+  assert.doesNotMatch(html, /--periodontal-chart-scale/);
 });
 
 test('chart decoder accepts mode aliases while old payloads default to periodontal', () => {

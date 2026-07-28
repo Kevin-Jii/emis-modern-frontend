@@ -7,6 +7,11 @@ import {
   withAllTemplateMaintenanceFilter
 } from '../src/modules/document-center/document-template-maintenance';
 import documentPlatformSource from '../src/modules/document-center/DocumentPlatformPage.vue?raw';
+import documentTemplateCreateDialogSource from '../src/modules/document-center/DocumentTemplateCreateDialog.vue?raw';
+import documentTemplateDesignerPageSource from '../src/modules/document-center/DocumentTemplateDesignerPage.vue?raw';
+import documentTemplateMaintenanceLayoutSource from '../src/modules/document-center/DocumentTemplateMaintenanceLayout.vue?raw';
+import applicationRegistrySource from '../src/application-registry.ts?raw';
+import appSource from '../src/App.vue?raw';
 import documentReadonlySource from '../src/modules/document-center/DocumentReadonlyView.vue?raw';
 import documentToolbarSource from '../src/modules/document-center/DocumentEditorToolbar.vue?raw';
 
@@ -73,21 +78,94 @@ test('template drafts isolate margins and load the complete catalog without stal
   assert.match(documentPlatformSource, /loadTemplates\(query, \{refreshCatalog: false\}\)/);
 });
 
-test('template drawer follows the maintenance form order and guards unsaved work', () => {
-  const drawerStart = documentPlatformSource.indexOf('<EmisDrawer\n      v-model="templateDrawerVisible"');
-  const drawerEnd = documentPlatformSource.indexOf('</EmisDrawer>', drawerStart);
-  const source = documentPlatformSource.slice(drawerStart, drawerEnd);
+test('template creation saves metadata in EmisDialog before opening the dedicated designer', () => {
+  const dialogStart = documentTemplateCreateDialogSource.indexOf('<EmisDialog');
+  const dialogEnd = documentTemplateCreateDialogSource.indexOf('</EmisDialog>', dialogStart);
+  const source = documentTemplateCreateDialogSource.slice(dialogStart, dialogEnd);
   const labels = ['模板编码', '模板名称', '纸张', '方向', '上边距（mm）', '右边距（mm）', '下边距（mm）', '左边距（mm）'];
   const positions = labels.map(label => source.indexOf(label));
+  const createStart = documentPlatformSource.indexOf('async function createTemplateFromBasicInfo');
+  const createEnd = documentPlatformSource.indexOf('async function updateTemplateBasicInfo', createStart);
+  const createSource = documentPlatformSource.slice(createStart, createEnd);
 
-  assert.ok(drawerStart >= 0 && drawerEnd > drawerStart);
+  assert.ok(dialogStart >= 0 && dialogEnd > dialogStart);
   assert.equal(positions.every(position => position >= 0), true);
   assert.equal(positions.every((position, index) => index === 0 || position > positions[index - 1]!), true);
-  assert.match(source, /:before-close="beforeCloseTemplateDrawer"/);
-  assert.match(source, /:show-actions="false"/);
-  assert.equal((source.match(/@click="saveCurrentTemplate"/g) || []).length, 1);
-  assert.equal((source.match(/@click="printCurrentTemplate"/g) || []).length, 1);
-  assert.match(documentPlatformSource, /hasUnsavedChanges = computed\(\(\) => isDirty\.value \|\| \(templateDrawerVisible\.value && templateDirty\.value\)\)/);
+  assert.match(documentTemplateCreateDialogSource, /submitLabel = computed\(\(\) => props\.mode === 'edit' \? '保存信息' : '保存并进入设计'\)/);
+  assert.match(documentTemplateCreateDialogSource, /dialogTitle = computed\(\(\) => props\.mode === 'edit' \? '编辑文书模板信息' : '新增文书模板'\)/);
+  assert.match(source, /\{\{ submitLabel \}\}/);
+  assert.match(source, /:close-on-click-modal="false"/);
+  assert.match(source, /:before-close="beforeClose"/);
+  assert.match(documentTemplateCreateDialogSource, /if \(!props\.saving\) done\(\)/);
+  assert.ok(createStart >= 0 && createEnd > createStart);
+  assert.ok(createSource.indexOf('await saveTemplate(') < createSource.indexOf('await openTemplateDesigner(created)'));
+  assert.match(createSource, /bodyHtml: DEFAULT_TEMPLATE_BODY_HTML/);
+  assert.match(createSource, /const requestSnapshot = captureTemplateInfoRequestSnapshot\(\)/);
+  assert.match(createSource, /const requestContext = \{\.\.\.context\.value\}/);
+  assert.match(createSource, /if \(!templateInfoRequestMatches\(requestSnapshot\)\) return/);
+  assert.match(documentPlatformSource, /route\.fullPath === snapshot\.fullPath[\s\S]*props\.projectId === snapshot\.projectId[\s\S]*props\.apiBaseUrl === snapshot\.apiBaseUrl[\s\S]*props\.accessToken === snapshot\.accessToken/);
+  assert.match(documentPlatformSource, /path: '\/documents\/templates\/designer'/);
+  assert.match(documentPlatformSource, /templateId: String\(templateId\), templateCode/);
+  assert.match(documentPlatformSource, /getTemplate\(requestContext, identity\.templateId\)/);
+  assert.match(documentPlatformSource, /template\.code !== identity\.templateCode/);
+  assert.match(documentPlatformSource, /sequence !== templateDesignerLoadSequence \|\| !templateDesignerRouteMatches\(snapshot\)/);
+  assert.match(documentPlatformSource, /const \[template, loadedDepartments\] = await Promise\.all\(\[[\s\S]*getTemplate\(requestContext, identity\.templateId\)[\s\S]*requestDepartments\(requestContext\)[\s\S]*departments\.value = loadedDepartments;[\s\S]*setTemplateDraft\(template\)/);
+  assert.match(documentPlatformSource, /hasUnsavedChanges = computed\(\(\) => isDirty\.value \|\| \(templateDesignerActive\.value && templateDirty\.value\)\)/);
+  assert.match(documentPlatformSource, /onBeforeRouteLeave\(\(\) => confirmDiscardUnsavedTemplate\(\)\)/);
+  assert.match(documentPlatformSource, /onBeforeRouteUpdate\(\(\) => confirmDiscardUnsavedTemplate\(\)\)/);
+  const publishStart = documentPlatformSource.indexOf('async function publishCurrentTemplate');
+  const publishEnd = documentPlatformSource.indexOf('function applySavedPermissions', publishStart);
+  const publishSource = documentPlatformSource.slice(publishStart, publishEnd);
+  assert.match(publishSource, /if \(templateDirty\.value\) \{[\s\S]*saveCurrentTemplate\(\{updateRoute: false, showSuccess: false\}\)/);
+  assert.ok(publishSource.indexOf('await saveCurrentTemplate(') < publishSource.indexOf('await publishTemplate('));
+  assert.match(publishSource, /lastSuccessfulTemplate = result/);
+  assert.match(publishSource, /finally \{[\s\S]*replaceTemplateDesignerRoute\(lastSuccessfulTemplate, routeSnapshot\)/);
+  assert.match(documentPlatformSource, /route\.fullPath === snapshot\.fullPath/);
+  assert.match(documentPlatformSource, /Number\(route\.query\.templateId \|\| 0\) === snapshot\.templateId/);
+  assert.match(documentPlatformSource, /String\(route\.query\.templateCode \|\| ''\) === snapshot\.templateCode/);
+  assert.match(documentPlatformSource, /props\.projectId === snapshot\.projectId[\s\S]*props\.apiBaseUrl === snapshot\.apiBaseUrl[\s\S]*props\.accessToken === snapshot\.accessToken/);
+  assert.match(documentPlatformSource, /saveTemplate\(requestContext, templateDraft\)/);
+  assert.match(publishSource, /publishTemplate\(requestContext, selectedTemplateId\.value, Number\(templateDraft\.version \|\| 1\)\)/);
+  assert.match(publishSource, /if \(!templateDesignerRouteMatches\(routeSnapshot\)\) return/);
+  assert.match(documentTemplateDesignerPageSource, /template-designer-only/);
+  assert.doesNotMatch(documentPlatformSource, /v-model="templateDrawerVisible"/);
+});
+
+test('template information editing is separate from document design', () => {
+  const updateStart = documentPlatformSource.indexOf('async function updateTemplateBasicInfo');
+  const updateEnd = documentPlatformSource.indexOf('async function confirmDiscardUnsavedTemplate', updateStart);
+  const updateSource = documentPlatformSource.slice(updateStart, updateEnd);
+  const designerStart = documentPlatformSource.indexOf('<section v-else-if="activeView === \'template-designer\'"');
+  const designerEnd = documentPlatformSource.indexOf('</main>', designerStart);
+  const designerSource = documentPlatformSource.slice(designerStart, designerEnd);
+
+  assert.match(documentTemplateMaintenanceLayoutSource, /edit: \[row: DocumentTemplateMaintenanceRow\]/);
+  assert.match(documentTemplateMaintenanceLayoutSource, /design: \[row: DocumentTemplateMaintenanceRow\]/);
+  assert.match(documentTemplateMaintenanceLayoutSource, />编辑<\/ElButton>/);
+  assert.match(documentTemplateMaintenanceLayoutSource, />设计文书<\/ElButton>/);
+  assert.match(documentPlatformSource, /@edit="openTemplateInfoEditor"/);
+  assert.match(documentPlatformSource, /@design="openTemplateDesigner"/);
+  assert.match(documentPlatformSource, /async function openTemplateInfoEditor[\s\S]*getTemplate\(requestContext, templateId\)/);
+  assert.match(documentPlatformSource, /:mode="templateInfoDialogMode"/);
+  assert.match(documentPlatformSource, /:initial-value="templateInfoTarget"/);
+  assert.match(documentPlatformSource, /@update="updateTemplateBasicInfo"/);
+  assert.ok(updateStart >= 0 && updateEnd > updateStart);
+  assert.match(updateSource, /saveTemplate\(requestContext, \{[\s\S]*\.\.\.source,[\s\S]*\.\.\.metadata,[\s\S]*protectedFields:[\s\S]*permissions:[\s\S]*printCss/);
+  assert.match(updateSource, /replaceTemplateInMemory\(updated\)/);
+  assert.match(updateSource, /templateCreateDialogVisible\.value = false/);
+  assert.doesNotMatch(updateSource, /openTemplateDesigner/);
+  assert.ok(designerStart >= 0 && designerEnd > designerStart);
+  assert.doesNotMatch(designerSource, /template-maintenance-form|template-code-grid|HTML \/ CSS/);
+  assert.equal((designerSource.match(/<DocumentEditorToolbar/g) || []).length, 1);
+  assert.equal((designerSource.match(/class="template-visual-designer"/g) || []).length, 1);
+  assert.match(designerSource, />文书内容设计<\/strong>/);
+  assert.match(designerSource, /class="template-token-strip"/);
+});
+
+test('template designer is registered as a dedicated full-width application component', () => {
+  assert.match(applicationRegistrySource, /'document-template-designer': DocumentTemplateDesignerPage/);
+  assert.match(applicationRegistrySource, /key: 'document-template-designer', label: '文书模板设计器', permissionModule: 'DOCUMENT_CENTER'/);
+  assert.match(appSource, /'doctor-order-entry', 'document-template-designer'/);
 });
 
 test('clinical context imports stay inside editable slots and receive unique instance ids', () => {
@@ -154,6 +232,7 @@ test('clinical and template designers share one complete toolbar capability cont
     assert.equal(templateToolbar.includes(`@${eventName}="${templateHandler}"`), true, `template ${eventName}`);
   });
   assert.match(clinicalToolbar, /:can-mutate="editorCanMutate"/);
+  assert.match(templateToolbar, /:can-mutate="true"/);
   assert.match(documentToolbarSource, /canMutate\?: boolean/);
   assert.match(documentToolbarSource, /<fieldset class="document-mutation-tools"[^>]*:disabled="mutationsDisabled"/);
   assert.doesNotMatch(templateToolbar, /v-if="templateDesignerRegion === 'body'"/);
@@ -180,4 +259,10 @@ test('clinical A3 and A4 editors paginate the actual TipTap flow and allow table
   assert.match(documentPlatformSource, /figure\[data-periodontal-chart\][^{]*\{[^}]*break-inside: auto !important/);
   assert.match(documentReadonlySource, /:where\(article, aside, blockquote, div, dl, fieldset, form, main, nav, ol, section, ul\):not\(figure \*\)[^{]*\{[^}]*height: auto !important;[^}]*overflow: visible !important/);
   assert.match(documentReadonlySource, /figure\[data-periodontal-chart\][^{]*\{[^}]*break-inside: auto !important/);
+  assert.match(documentPlatformSource, /--periodontal-chart-scale[^\n]*periodontalChartScaleForContentWidth\(templatePaperLayout\.value\.contentWidthMm\)/);
+  assert.match(documentPlatformSource, /--periodontal-chart-scale[^\n]*periodontalChartScaleForContentWidth\(documentPaperLayout\.value\.contentWidthMm\)/);
+  assert.match(documentPlatformSource, /paper-content-width-mm="periodontalInsertTarget === 'template'/);
+  assert.match(documentPlatformSource, /figure\[data-periodontal-chart-type="periodontal"\][^{]*\{[^}]*zoom: var\(--periodontal-chart-scale\) !important/);
+  assert.match(documentReadonlySource, /--periodontal-chart-scale[^\n]*periodontalChartScaleForContentWidth\(paperLayout\.value\.contentWidthMm\)/);
+  assert.match(documentReadonlySource, /figure\[data-periodontal-chart-type="periodontal"\][^{]*\{[^}]*zoom: var\(--periodontal-chart-scale\) !important/);
 });

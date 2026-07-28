@@ -354,6 +354,13 @@ export function listTemplates(context: DocumentCenterContext, query: {
   });
 }
 
+export function getTemplate(context: DocumentCenterContext, id: number) {
+  if (!Number.isInteger(id) || id <= 0) {
+    throw new DocumentCenterApiError(400, 'TEMPLATE_ID_INVALID', '模板 ID 无效。');
+  }
+  return request<DocumentTemplatePayload>(context, `/templates/${id}`).then(normalizeTemplate);
+}
+
 export function listDocuments(context: DocumentCenterContext, query: {
   keyword?: string;
   status?: DocumentStatus;

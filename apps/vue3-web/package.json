@@ -16,6 +16,7 @@
     "@emis/plugin-contract": "workspace:*",
     "@emis/plugin-gradeforms": "workspace:*",
     "@emis/plugin-runtime": "workspace:*",
+    "@emis/dynamic-form-vue": "workspace:*",
     "@emis/runtime-contract": "workspace:*",
     "@emis/shared-store": "workspace:*",
     "@emis/ui-vue": "workspace:*",

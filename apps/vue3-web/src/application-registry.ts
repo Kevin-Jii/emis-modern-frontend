@@ -38,13 +38,14 @@ const NurseWorkstationPage = defineAsyncComponent(() => import('./modules/menu_w
 const NursePatientDirectoryPage = defineAsyncComponent(() => import('./modules/workstation-patient-directory/NursePatientDirectoryPage.vue'));
 const InfusionLabelsPage = defineAsyncComponent(() => import('./modules/menu_workstation_nurse/InfusionLabelsPage.vue'));
 const DocumentPlatformPage = defineDocumentAsyncComponent(() => import('./modules/document-center/DocumentPlatformPage.vue'));
+const DocumentTemplateDesignerPage = defineDocumentAsyncComponent(() => import('./modules/document-center/DocumentTemplateDesignerPage.vue'));
 const BasicDeviceManagePage = defineAsyncComponent(() => import('./modules/menu-manage-basic/BasicDeviceManagePage.vue'));
 const BasicManageDictionaryPage = defineAsyncComponent(() => import('./modules/menu-basic-manage/BasicManageDictionaryPage.vue'));
 const PersonnelMaintainPage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/PersonnelMaintainPage.vue'));
 const NurseSchedulingPage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/NurseSchedulingPage.vue'));
 const PersonnelShiftMaintenancePage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/PersonnelShiftMaintenancePage.vue'));
 const ApplicationCenterConfigPage = defineAsyncComponent(() => import('./modules/application-center/ApplicationCenterConfigPage.vue'));
-const DynamicFormDesignerPage = defineAsyncComponent(() => import('./modules/dynamic-form-designer/DynamicFormDesignerPage.vue'));
+const DynamicFormDesignerPage = defineAsyncComponent(() => import('./modules/dynamic-form/DynamicFormWorkspacePage.vue'));
 const NotificationMaintenancePage = defineAsyncComponent(() => import('./modules/notification-maintenance/NotificationMaintenancePage.vue'));
 const PreTriageRegistrationPage = defineAsyncComponent(() => import('./modules/pre-triage/PreTriageRegistrationPage.vue'));
 const ObservationRoomPage = defineAsyncComponent(() => import('./modules/menu_room_observation/ObservationRoomPage.vue'));
@@ -122,6 +123,7 @@ const componentRegistry: Record<string, Component> = {
   'doctor-order-entry': DoctorOrderEntryPage,
   'doctor-workstation': DoctorWorkstationPage,
   'document-platform': DocumentPlatformPage,
+  'document-template-designer': DocumentTemplateDesignerPage,
   'dynamic-form-designer': DynamicFormDesignerPage,
   ...applicationPluginRegistry.componentsFor('vue'),
   'nurse-infusion-labels': InfusionLabelsPage,
@@ -166,6 +168,7 @@ export const applicationComponentOptions = [
   {key: 'doctor-order-entry', label: '开设医嘱', permissionModule: 'DOCTOR_ORDER'},
   {key: 'doctor-workstation', label: '医生工作站', permissionModule: 'DOCTOR_ORDER'},
   {key: 'document-platform', label: '文书平台', permissionModule: 'DOCUMENT_CENTER'},
+  {key: 'document-template-designer', label: '文书模板设计器', permissionModule: 'DOCUMENT_CENTER'},
   {key: 'dynamic-form-designer', label: '动态表单设计器', permissionModule: 'DYNAMIC_FORM_DESIGNER'},
   ...applicationPluginRegistry.manifests().flatMap(manifest => manifest.components.map(component => ({
     key: component.key,

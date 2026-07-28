@@ -14,9 +14,11 @@ import {
 } from 'element-plus';
 import type {AuthUser} from '@emis/shared-store';
 import {EmisDrawer, Pagination, type PaginationModel} from '@emis/ui-vue';
-import DynamicFormPreview from '../dynamic-form-designer/DynamicFormPreview.vue';
-import DynamicFormRecordTable from '../dynamic-form-designer/DynamicFormRecordTable.vue';
-import type {DynamicFormValues} from '../dynamic-form-designer/dynamic-form-types';
+import {
+  DynamicFormPreview,
+  DynamicFormRecordTable,
+  type DynamicFormValues
+} from '@emis/dynamic-form-vue';
 import {admissionNursingAssessmentForm, mapAdmissionAssessmentRecord} from './admission-assessment-form';
 import {
   createAdmissionAssessment,

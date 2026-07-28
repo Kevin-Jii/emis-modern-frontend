@@ -10,7 +10,7 @@ import {
   ElTableColumn,
   ElTooltip
 } from 'element-plus';
-import {Document, EditPen, Plus, Refresh, Search} from '@element-plus/icons-vue';
+import {Brush, Document, EditPen, Plus, Refresh, Search} from '@element-plus/icons-vue';
 import {Pagination, type PaginationModel} from '@emis/ui-vue';
 import {
   formatTemplateMaintenanceDate,
@@ -39,6 +39,7 @@ const props = withDefaults(defineProps<{
   pageSizes?: number[];
   selectedIds?: DocumentTemplateMaintenanceKey[];
   activeTemplateId?: DocumentTemplateMaintenanceKey;
+  editLoadingId?: DocumentTemplateMaintenanceKey;
   canCreate?: boolean;
   showSelection?: boolean;
   statusChangingIds?: DocumentTemplateMaintenanceKey[];
@@ -57,6 +58,7 @@ const props = withDefaults(defineProps<{
   pageSizes: () => [10, 20, 50, 100],
   selectedIds: () => [],
   activeTemplateId: undefined,
+  editLoadingId: undefined,
   canCreate: true,
   showSelection: true,
   statusChangingIds: () => [],
@@ -78,6 +80,7 @@ const emit = defineEmits<{
   create: [];
   select: [row: DocumentTemplateMaintenanceRow];
   edit: [row: DocumentTemplateMaintenanceRow];
+  design: [row: DocumentTemplateMaintenanceRow];
   statusChange: [payload: DocumentTemplateMaintenanceStatusChange];
 }>();
 
@@ -171,6 +174,10 @@ function editRow(row: unknown) {
   emit('edit', maintenanceRow(row));
 }
 
+function designRow(row: unknown) {
+  emit('design', maintenanceRow(row));
+}
+
 function changeStatus(row: unknown, enabled: string | number | boolean) {
   emit('statusChange', {row: maintenanceRow(row), enabled: Boolean(enabled)});
 }
@@ -186,6 +193,11 @@ function rowClassName({row}: {row: DocumentTemplateMaintenanceRow}) {
 
 function isStatusChanging(row: unknown) {
   return statusChangingSet.value.has(templateMaintenanceKey(maintenanceRow(row).id));
+}
+
+function isEditLoading(row: unknown) {
+  return props.editLoadingId !== undefined
+    && templateMaintenanceKey(maintenanceRow(row).id) === templateMaintenanceKey(props.editLoadingId);
 }
 
 async function syncSelection() {
@@ -313,12 +325,17 @@ onMounted(syncSelection);
           <ElTableColumn label="更新时间" prop="updatedAt" width="152">
             <template #default="{row}">{{ formatTemplateMaintenanceDate(row.updatedAt) }}</template>
           </ElTableColumn>
-          <ElTableColumn label="操作" width="76" align="center" fixed="right">
+          <ElTableColumn label="操作" width="176" align="center" fixed="right">
             <template #default="{row}">
               <slot name="operation" :row="row">
-                <ElTooltip content="编辑模板" placement="left">
-                  <ElButton link type="primary" :icon="EditPen" :aria-label="`编辑${row.name || '模板'}`" @click.stop="editRow(row)" />
-                </ElTooltip>
+                <div class="operation-buttons">
+                  <ElTooltip content="编辑模板信息" placement="top">
+                    <ElButton link type="primary" :icon="EditPen" :loading="isEditLoading(row)" :aria-label="`编辑${row.name || '模板'}信息`" @click.stop="editRow(row)">编辑</ElButton>
+                  </ElTooltip>
+                  <ElTooltip content="设计文书内容" placement="top">
+                    <ElButton link type="primary" :icon="Brush" :aria-label="`设计${row.name || '模板'}文书内容`" @click.stop="designRow(row)">设计文书</ElButton>
+                  </ElTooltip>
+                </div>
               </slot>
             </template>
           </ElTableColumn>
@@ -479,6 +496,8 @@ onMounted(syncSelection);
 .template-name-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .template-name-copy strong { color: #16669a; font-size: 13px; font-weight: 650; }
 .template-name-copy small { margin-top: 1px; color: #7e8b95; font-size: 10px; }
+.operation-buttons { display: flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+.operation-buttons :deep(.el-button + .el-button) { margin-left: 0; }
 .table-skeleton { padding: 16px; }
 .table-region :deep(.el-empty) { height: 100%; min-height: 280px; }
 .table-loading {

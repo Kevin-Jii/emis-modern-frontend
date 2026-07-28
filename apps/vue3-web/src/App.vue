@@ -296,7 +296,7 @@ onBeforeUnmount(() => {
       :api-base-url="apiBaseUrl"
       :access-token="authSnapshot.token"
       :notification-stream-url="notificationStreamUrl"
-      :show-navigation="currentMenu.componentKey !== 'doctor-order-entry'"
+      :show-navigation="!['doctor-order-entry', 'document-template-designer'].includes(currentMenu.componentKey)"
       @home="goHome"
       @navigate="navigate"
       @logout="logout"

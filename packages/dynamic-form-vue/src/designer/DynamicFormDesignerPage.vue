@@ -44,7 +44,11 @@ import {
 } from 'element-plus';
 import DynamicFormCanvasNode from './DynamicFormCanvasNode.vue';
 import DynamicFormPreview from './DynamicFormPreview.vue';
-import {createFormDefinition, localDynamicFormRepository} from './dynamic-form-repository';
+import {
+  createFormDefinition,
+  localDynamicFormRepository,
+  type DynamicFormRepository
+} from './dynamic-form-repository';
 import {runtimeSchemaJson} from './dynamic-form-schema';
 import {
   FIELD_PALETTE,
@@ -70,10 +74,14 @@ const props = defineProps<{
   apiBaseUrl: string;
   accessToken?: string;
   user?: {empName?: string; userName?: string} | null;
+  repository?: DynamicFormRepository;
 }>();
+
+const formRepository = computed(() => props.repository || localDynamicFormRepository);
 
 const forms = ref<DynamicFormDefinition[]>([]);
 const loading = ref(false);
+const loadErrorMessage = ref('');
 const view = ref<'list' | 'designer'>('list');
 const currentForm = ref<DynamicFormDefinition | null>(null);
 const selectedFieldId = ref('');
@@ -145,8 +153,12 @@ watch(() => props.projectId, loadForms);
 
 async function loadForms() {
   loading.value = true;
+  loadErrorMessage.value = '';
   try {
-    forms.value = await localDynamicFormRepository.list(props.projectId);
+    forms.value = await formRepository.value.list(props.projectId);
+  } catch (error) {
+    forms.value = [];
+    loadErrorMessage.value = error instanceof Error ? error.message : '动态表单加载失败';
   } finally {
     loading.value = false;
   }
@@ -171,7 +183,7 @@ async function createForm() {
     return;
   }
   const form = createFormDefinition(props.projectId, createDraft);
-  const saved = await localDynamicFormRepository.save(props.projectId, form);
+  const saved = await formRepository.value.save(props.projectId, form);
   forms.value.unshift(saved);
   createDialogVisible.value = false;
   openDesigner(saved);
@@ -273,7 +285,7 @@ async function saveDraft(showMessage = true) {
   currentForm.value.draftVersion = Math.max(currentForm.value.draftVersion, previous?.draftVersion || 0) + (dirty.value ? 1 : 0);
   currentForm.value.status = currentForm.value.publishedVersion ? 'draft' : currentForm.value.status;
   currentForm.value.updatedBy = props.user?.empName || props.user?.userName || '当前用户';
-  const saved = await localDynamicFormRepository.save(props.projectId, currentForm.value);
+  const saved = await formRepository.value.save(props.projectId, currentForm.value);
   currentForm.value = saved;
   savedSnapshot.value = JSON.stringify(saved);
   const index = forms.value.findIndex(form => form.id === saved.id);
@@ -305,7 +317,7 @@ async function publishForm() {
     currentForm.value.versions.unshift(version);
     currentForm.value.publishedVersion = nextVersion;
     currentForm.value.status = 'published';
-    const saved = await localDynamicFormRepository.save(props.projectId, currentForm.value);
+    const saved = await formRepository.value.save(props.projectId, currentForm.value);
     currentForm.value = saved;
     savedSnapshot.value = JSON.stringify(saved);
     checkpoint(resetHistoryToken);
@@ -341,7 +353,8 @@ async function duplicateForm(form: DynamicFormDefinition) {
   copy.versions = [];
   copy.createdAt = new Date().toISOString();
   copy.updatedAt = copy.createdAt;
-  const saved = await localDynamicFormRepository.save(props.projectId, copy);
+  delete copy.storageVersion;
+  const saved = await formRepository.value.save(props.projectId, copy);
   forms.value.unshift(saved);
   ElMessage.success('表单已复制');
 }
@@ -349,15 +362,15 @@ async function duplicateForm(form: DynamicFormDefinition) {
 async function archiveForm(form: DynamicFormDefinition) {
   const updated = cloneValue(form);
   updated.status = form.status === 'archived' ? 'draft' : 'archived';
-  await localDynamicFormRepository.save(props.projectId, updated);
+  await formRepository.value.save(props.projectId, updated);
   await loadForms();
   ElMessage.success(updated.status === 'archived' ? '表单已归档' : '表单已恢复为草稿');
 }
 
 async function deleteForm(form: DynamicFormDefinition) {
   try {
-    await ElMessageBox.confirm(`删除“${form.name}”后，本地草稿和版本记录将无法恢复。`, '删除表单', {type: 'warning'});
-    await localDynamicFormRepository.remove(props.projectId, form.id);
+    await ElMessageBox.confirm(`删除“${form.name}”后，草稿和版本记录将无法恢复。`, '删除表单', {type: 'warning'});
+    await formRepository.value.remove(props.projectId, form.id);
     await loadForms();
     ElMessage.success('表单已删除');
   } catch {
@@ -675,7 +688,7 @@ async function applyImport() {
       });
       definition.fields = importedFields;
       definition.settings = importedSettings;
-      const saved = await localDynamicFormRepository.save(props.projectId, definition);
+      const saved = await formRepository.value.save(props.projectId, definition);
       forms.value.unshift(saved);
       ElMessage.success('表单已导入为新草稿');
     }
@@ -799,7 +812,11 @@ function rowStatus(row: unknown) {
               <ElButton link type="danger" :icon="Delete" @click="deleteForm(asForm(row))">删除</ElButton>
             </template>
           </ElTableColumn>
-          <template #empty><ElEmpty description="没有符合条件的动态表单" /></template>
+          <template #empty>
+            <ElEmpty :description="loadErrorMessage || '没有符合条件的动态表单'">
+              <ElButton v-if="loadErrorMessage" type="primary" @click="loadForms">重试</ElButton>
+            </ElEmpty>
+          </template>
         </ElTable>
       </main>
       <footer class="list-footer">共 {{ filteredForms.length }} 个表单</footer>
@@ -1049,7 +1066,7 @@ function rowStatus(row: unknown) {
       </main>
     </template>
 
-    <ElDialog v-model="createDialogVisible" title="新建动态表单" width="520px" destroy-on-close>
+    <ElDialog v-model="createDialogVisible" title="新建动态表单" width="min(520px, 92vw)" destroy-on-close>
       <ElForm label-position="top">
         <ElFormItem label="表单名称" required><ElInput v-model="createDraft.name" autofocus placeholder="例如：患者接诊信息表" @keyup.enter="createForm" /></ElFormItem>
         <ElFormItem label="表单编码" required><ElInput v-model="createDraft.code" placeholder="例如：PATIENT_INTAKE" @keyup.enter="createForm" /></ElFormItem>
@@ -1058,7 +1075,7 @@ function rowStatus(row: unknown) {
       <template #footer><ElButton @click="createDialogVisible = false">取消</ElButton><ElButton type="primary" @click="createForm">创建并设计</ElButton></template>
     </ElDialog>
 
-    <ElDialog v-model="metadataDialogVisible" title="表单基本信息" width="520px">
+    <ElDialog v-model="metadataDialogVisible" title="表单基本信息" width="min(520px, 92vw)">
       <ElForm label-position="top">
         <ElFormItem label="表单名称" required><ElInput v-model="metadataDraft.name" /></ElFormItem>
         <ElFormItem label="表单编码" required><ElInput v-model="metadataDraft.code" /></ElFormItem>
@@ -1089,7 +1106,7 @@ function rowStatus(row: unknown) {
       <ElInput :model-value="runtimeSchema" type="textarea" :rows="30" readonly spellcheck="false" class="json-editor" />
     </ElDrawer>
 
-    <ElDrawer v-if="currentForm" v-model="versionVisible" title="版本记录" size="460px">
+    <ElDrawer v-if="currentForm" v-model="versionVisible" title="版本记录" size="min(460px, 92vw)">
       <div v-if="currentForm.versions.length" class="version-list">
         <article v-for="version in currentForm.versions" :key="version.version">
           <span class="version-mark">V{{ version.version }}</span>
@@ -1288,10 +1305,12 @@ button { font: inherit; }
 }
 
 @media (max-width: 680px) {
-  .dynamic-form-page { height: auto; min-height: 100%; overflow: visible; }
+  .dynamic-form-page { height: auto; min-height: 100%; grid-template-rows: auto minmax(520px, 1fr) 36px; overflow: visible; }
+  .dynamic-form-page.is-designer { grid-template-rows: auto minmax(0, 1fr); }
   .list-toolbar { min-height: 96px; align-items: stretch; flex-direction: column; padding: 10px; }
   .list-toolbar__filters { align-items: stretch; flex-direction: column; }
   .list-toolbar__filters :deep(.el-input) { width: 100%; }
+  .toolbar-actions { justify-content: flex-end; }
   .form-list-area { min-height: 520px; overflow: auto; }
   .designer-toolbar { position: sticky; top: 0; min-height: 104px; align-items: flex-start; flex-wrap: wrap; padding: 8px; }
   .designer-title { flex: 1; }

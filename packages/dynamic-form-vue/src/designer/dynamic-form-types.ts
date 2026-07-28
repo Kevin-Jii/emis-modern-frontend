@@ -194,6 +194,7 @@ export type DynamicFormDefinition = {
   createdAt: string;
   updatedAt: string;
   updatedBy: string;
+  storageVersion?: number;
 };
 
 export type DynamicFormDraftInput = Pick<DynamicFormDefinition, 'code' | 'name' | 'description'>;

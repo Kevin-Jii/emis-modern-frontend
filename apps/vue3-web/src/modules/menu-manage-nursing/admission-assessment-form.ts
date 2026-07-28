@@ -9,7 +9,7 @@ import {
   type DynamicFormTableRow,
   type DynamicFormValue,
   type DynamicFormValues
-} from '../dynamic-form-designer/dynamic-form-types';
+} from '@emis/dynamic-form-vue/core';
 import type {NursingRecord} from './nursing-api';
 
 type AdmissionAssessmentTemplate = {

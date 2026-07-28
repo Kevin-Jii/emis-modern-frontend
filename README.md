@@ -6,10 +6,13 @@
 
 - `apps/vue3-web`：急诊综合系统应用中心。根路径展示可访问应用，进入应用后只显示该应用自己的左侧菜单。
 - `apps/doctor-remote`：医生工作站独立构建入口，可单独部署；同一页面也可由应用中心直接加载。
+- `apps/first-aid-web`：急救中心管理系统独立应用，承接旧 `emergency-vue` 的分阶段迁移。
+- `apps/dynamic-form-web`：动态表单平台独立应用，为急诊、急救及后续业务项目提供共享表单能力。
 - `apps/identity-web`：独立的统一身份门户前端实验项目，不是急诊综合系统应用中心。
 - `plugins`：框架无关的业务插件；评分评估是首个接入插件运行时的业务模块。
 - `packages/plugin-contract`：插件 manifest、路由、权限、宿主上下文、适配器和生命周期契约。
 - `packages/plugin-runtime`：插件注册、校验、启停、卸载和跨框架组件解析器。
+- `packages/dynamic-form-vue`：动态表单设计、预览、记录展示和本地/远程仓储适配器。
 - `packages/runtime-contract`：医生工作站等业务应用的稳定页面与接口契约。
 - `packages/ui-wc`：基于 Lit 的自定义元素，是共享行为和样式的唯一事实来源。
 - `packages/ui-vue`：Web Components 的 Vue 3 适配器。后台壳层左侧显示认证接口返回的完整菜单树，使用 Element Plus 的 `el-menu` 和 `el-sub-menu` 展开业务子页面。
@@ -24,7 +27,7 @@ pnpm build
 pnpm typecheck
 ```
 
-急诊综合系统应用中心运行在 `8706` 端口，医生工作站独立构建入口运行在 `8710` 端口。
+急诊综合系统应用中心运行在 `8706` 端口，医生工作站独立构建入口运行在 `8710` 端口，急救中心管理系统运行在 `8711` 端口，动态表单平台运行在 `8712` 端口。
 
 编码规范见 [CODING_STANDARDS.md](CODING_STANDARDS.md)。它以旧版 Vue 2 项目的实际代码风格为基础，同时规定 Vue 3、Lit、动态菜单、院区变体和清晰注释的迁移边界。
 
@@ -54,6 +57,8 @@ legacy `src/components` 的公共控件迁移清单见 [`COMPONENT-MIGRATION.md`
 应用中心使用同源 `/api`，Vite 默认代理到 `http://127.0.0.1:8921`。认证平台进入急诊综合系统时继续使用现有 `access_token`、`project_id` 和 `systemid` 参数；应用中心读取后保存到当前会话，并从地址栏移除 Token。
 
 用户信息来自 `GET /api/v1/auth/me`，项目列表来自 `GET /api/v1/projects`。业务页面继续调用 `/api/v1/projects/{projectId}/...`，所有数据和权限仍由后端按 `projectId` 校验。应用注册表只负责急诊内部的信息架构，不能替代服务端按钮权限或数据范围校验。
+
+急诊综合系统、急救中心和动态表单平台是身份门户中的三个独立项目。三者复用 `@emis/dynamic-form-vue` 与通用动态表单 REST 契约；表单定义和业务记录仍按调用方 `projectId` 隔离，不允许项目间隐式读取。
 
 ## 后端接口契约
 

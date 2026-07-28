@@ -1,144 +1,228 @@
 <script setup lang="ts">
 import {computed} from 'vue';
 import {
-  PERIODONTAL_SITE_CODES,
-  periodontalAttachmentLevel,
+  PERIODONTAL_CHART_ASSET_BASE,
+  PERIODONTAL_IMPLANT_COORDINATES,
+  PERIODONTAL_PLOT_CONFIG,
+  PERIODONTAL_PLOT_DISPLAY_HEIGHT,
+  PERIODONTAL_PLOT_DISPLAY_WIDTH,
+  PERIODONTAL_PLOT_HEIGHT,
+  PERIODONTAL_PLOT_SCALE,
+  PERIODONTAL_PLOT_WIDTH,
+  PERIODONTAL_TOOTH_WIDTHS,
+  PERIODONTAL_TOOTH_X_COORDINATES,
+  type PeriodontalPlotView,
+  type PeriodontalSiteCode,
   type PeriodontalToothCode,
   type PeriodontalToothEntry
 } from './periodontal-chart';
 
 const props = defineProps<{
+  view: PeriodontalPlotView;
   teeth: readonly PeriodontalToothCode[];
   entries: readonly PeriodontalToothEntry[];
 }>();
 
-const WIDTH = 992;
-const HEIGHT = 116;
-const BASELINE = 30;
-const SCALE = 4;
-const toothWidth = computed(() => WIDTH / props.teeth.length);
+type PlotPoint = {x: number; y: number};
+type ToothShape = {
+  tooth: PeriodontalToothCode;
+  gingival: PlotPoint[];
+  pocket: PlotPoint[];
+  polygon: PlotPoint[];
+};
+
+const config = computed(() => PERIODONTAL_PLOT_CONFIG[props.view]);
 const entriesByTooth = computed(() => new Map(props.entries.map(entry => [entry.tooth, entry] as const)));
+const oralView = computed(() => props.view === 'upper-oral' || props.view === 'lower-oral');
 
-function clampedY(value: number) {
-  return Math.max(6, Math.min(HEIGHT - 6, value));
+function siteOrder(tooth: PeriodontalToothCode): readonly PeriodontalSiteCode[] {
+  const patientRight = tooth[0] === '1' || tooth[0] === '4';
+  if (oralView.value) return patientRight ? ['DO', 'O', 'MO'] : ['MO', 'O', 'DO'];
+  return patientRight ? ['DB', 'B', 'MB'] : ['MB', 'B', 'DB'];
 }
 
-function plotSegments(kind: 'gingival' | 'attachment') {
-  const segments: string[] = [];
-  let points: string[] = [];
-  const flush = () => {
-    if (points.length > 1) segments.push(points.join(' '));
-    points = [];
+function pointFor(entry: PeriodontalToothEntry, site: PeriodontalSiteCode) {
+  const measurement = entry.sites[site];
+  const direction = config.value.direction;
+  const gingivalY = config.value.zeroLine - direction * measurement.gingivalMargin * PERIODONTAL_PLOT_SCALE;
+  const pocketY = gingivalY + direction * measurement.probingDepth * PERIODONTAL_PLOT_SCALE;
+  return {
+    gingival: {x: PERIODONTAL_TOOTH_X_COORDINATES[entry.tooth][site] || 0, y: gingivalY},
+    pocket: {x: PERIODONTAL_TOOTH_X_COORDINATES[entry.tooth][site] || 0, y: pocketY}
   };
-  props.teeth.forEach((tooth, toothIndex) => {
-    const entry = entriesByTooth.value.get(tooth);
-    if (!entry || entry.status === 'missing') {
-      flush();
-      return;
-    }
-    PERIODONTAL_SITE_CODES.forEach((siteCode, siteIndex) => {
-      const site = entry.sites[siteCode];
-      const x = toothIndex * toothWidth.value + (siteIndex + .5) * toothWidth.value / PERIODONTAL_SITE_CODES.length;
-      const measurement = kind === 'gingival' ? site.gingivalMargin : periodontalAttachmentLevel(site);
-      const y = kind === 'gingival' ? BASELINE - measurement * SCALE : BASELINE + measurement * SCALE;
-      points.push(`${x.toFixed(1)},${clampedY(y).toFixed(1)}`);
-    });
-  });
-  flush();
-  return segments;
 }
 
-const gingivalSegments = computed(() => plotSegments('gingival'));
-const attachmentSegments = computed(() => plotSegments('attachment'));
-const pocketPoints = computed(() => props.teeth.flatMap((tooth, toothIndex) => {
+const toothShapes = computed<ToothShape[]>(() => props.teeth.flatMap(tooth => {
   const entry = entriesByTooth.value.get(tooth);
   if (!entry || entry.status === 'missing') return [];
-  return PERIODONTAL_SITE_CODES.flatMap((siteCode, siteIndex) => {
-    const site = entry.sites[siteCode];
-    if (site.probingDepth < 4) return [];
-    return [{
-      depth: site.probingDepth,
-      x: toothIndex * toothWidth.value + (siteIndex + .5) * toothWidth.value / PERIODONTAL_SITE_CODES.length,
-      y: clampedY(BASELINE + periodontalAttachmentLevel(site) * SCALE)
-    }];
-  });
+  const points = siteOrder(tooth).map(site => pointFor(entry, site));
+  const gingival = points.map(point => point.gingival);
+  const pocket = points.map(point => point.pocket);
+  return [{tooth, gingival, pocket, polygon: [...gingival, ...pocket.slice().reverse()]}];
 }));
-const missingTeeth = computed(() => props.teeth.flatMap((tooth, index) => (
-  entriesByTooth.value.get(tooth)?.status === 'missing' ? [{tooth, index}] : []
+
+const bridges = computed(() => props.teeth.slice(0, -1).flatMap((tooth, index) => {
+  const nextTooth = props.teeth[index + 1];
+  if ((tooth === '11' && nextTooth === '21') || (tooth === '41' && nextTooth === '31')) return [];
+  const current = toothShapes.value.find(shape => shape.tooth === tooth);
+  const next = toothShapes.value.find(shape => shape.tooth === nextTooth);
+  if (!current || !next) return [];
+  const gingival = [current.gingival[2], next.gingival[0]];
+  const pocket = [current.pocket[2], next.pocket[0]];
+  return [{
+    key: `${tooth}-${nextTooth}`,
+    gingival,
+    pocket,
+    polygon: [...gingival, ...pocket.slice().reverse()]
+  }];
+}));
+
+const guideLines = computed(() => Array.from({length: 17}, (_, index) => (
+  config.value.zeroLine + index * PERIODONTAL_PLOT_SCALE * config.value.direction
 )));
+
+const missingTeeth = computed(() => props.teeth.flatMap(tooth => {
+  const entry = entriesByTooth.value.get(tooth);
+  if (entry?.status !== 'missing') return [];
+  const coords = Object.values(PERIODONTAL_TOOTH_X_COORDINATES[tooth]).filter((value): value is number => typeof value === 'number');
+  const center = coords.reduce((total, value) => total + value, 0) / coords.length;
+  const width = PERIODONTAL_TOOTH_WIDTHS[tooth];
+  return [{tooth, x: center - width / 2, center, width}];
+}));
+
+const implantMarkers = computed(() => props.teeth.flatMap(tooth => {
+  const entry = entriesByTooth.value.get(tooth);
+  if (!entry?.implant || entry.status === 'missing') return [];
+  const suffix = config.value.implantSurface;
+  const key = `${tooth}${suffix}`;
+  const coordinates = PERIODONTAL_IMPLANT_COORDINATES[key];
+  if (!coordinates) return [];
+  return [{tooth, key, ...coordinates, src: `${PERIODONTAL_CHART_ASSET_BASE}/implants/${key}.png`}];
+}));
+
+function points(value: readonly PlotPoint[]) {
+  return value.map(point => `${point.x},${point.y}`).join(' ');
+}
 </script>
 
 <template>
-  <svg
+  <div
     class="periodontal-arch-plot"
-    :viewBox="`0 0 ${WIDTH} ${HEIGHT}`"
-    :width="WIDTH"
-    :height="HEIGHT"
-    role="img"
-    aria-label="龈缘与附着水平曲线"
+    :data-periodontal-plot="props.view"
+    :style="{width: `${PERIODONTAL_PLOT_DISPLAY_WIDTH}px`, height: `${PERIODONTAL_PLOT_DISPLAY_HEIGHT}px`}"
   >
-    <rect width="100%" height="100%" fill="#fff" />
-    <rect
-      v-for="item in missingTeeth"
-      :key="item.tooth"
-      :x="item.index * toothWidth"
-      y="0"
-      :width="toothWidth"
-      :height="HEIGHT"
-      class="missing-band"
-    />
-    <line
-      v-for="depth in [0, 4, 8, 12, 16, 20]"
-      :key="depth"
-      x1="0"
-      :y1="clampedY(BASELINE + depth * SCALE)"
-      :x2="WIDTH"
-      :y2="clampedY(BASELINE + depth * SCALE)"
-      :class="['depth-guide', {baseline: depth === 0}]"
-    />
-    <line
-      v-for="index in props.teeth.length + 1"
-      :key="`tooth-${index}`"
-      :x1="(index - 1) * toothWidth"
-      y1="0"
-      :x2="(index - 1) * toothWidth"
-      :y2="HEIGHT"
-      class="tooth-guide"
-    />
-    <polyline v-for="(points, index) in gingivalSegments" :key="`gm-${index}`" :points="points" class="gingival-line" />
-    <polyline v-for="(points, index) in attachmentSegments" :key="`al-${index}`" :points="points" class="attachment-line" />
-    <circle
-      v-for="(point, index) in pocketPoints"
-      :key="`pocket-${index}`"
-      :cx="point.x"
-      :cy="point.y"
-      :r="point.depth >= 6 ? 3 : 2.25"
-      :class="point.depth >= 6 ? 'deep-pocket' : 'moderate-pocket'"
-    />
-  </svg>
+    <img class="background-image" :src="config.image" alt="" draggable="false" />
+
+    <div class="implant-layer" aria-hidden="true">
+      <img
+        v-for="marker in implantMarkers"
+        :key="marker.key"
+        class="implant-marker"
+        :src="marker.src"
+        alt=""
+        :style="{left: `${marker.x}px`, top: `${marker.y}px`}"
+      />
+    </div>
+
+    <svg
+      class="plot-overlay"
+      :viewBox="`0 0 ${PERIODONTAL_PLOT_WIDTH} ${PERIODONTAL_PLOT_HEIGHT}`"
+      role="img"
+      aria-label="牙周龈缘与探诊深度曲线"
+    >
+      <line
+        v-for="(y, index) in guideLines"
+        :key="`guide-${index}`"
+        x1="0"
+        :y1="y"
+        :x2="PERIODONTAL_PLOT_WIDTH"
+        :y2="y"
+        class="millimetre-line"
+      />
+
+      <template v-for="bridge in bridges" :key="bridge.key">
+        <polygon :points="points(bridge.polygon)" class="pocket-fill" />
+        <polyline :points="points(bridge.pocket)" class="pocket-line" />
+        <polyline :points="points(bridge.gingival)" class="gingival-line" />
+      </template>
+
+      <template v-for="shape in toothShapes" :key="shape.tooth">
+        <polygon :points="points(shape.polygon)" class="pocket-fill" :data-tooth="shape.tooth" />
+        <polyline :points="points(shape.pocket)" class="pocket-line" :data-tooth="shape.tooth" />
+        <polyline :points="points(shape.gingival)" class="gingival-line" :data-tooth="shape.tooth" />
+      </template>
+
+      <g v-for="item in missingTeeth" :key="item.tooth" :data-missing-tooth="item.tooth">
+        <rect :x="item.x" y="0" :width="item.width" :height="PERIODONTAL_PLOT_HEIGHT" class="missing-mask" />
+        <line :x1="item.x" y1="0" :x2="item.x + item.width" :y2="PERIODONTAL_PLOT_HEIGHT" class="missing-diagonal" />
+      </g>
+    </svg>
+  </div>
 </template>
 
 <style scoped>
 .periodontal-arch-plot {
-  display: block;
-  width: 992px;
-  height: 116px;
-  overflow: visible;
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  background: #fff;
 }
-.missing-band { fill: #eef1f3; }
-.depth-guide { stroke: #e4e9ec; stroke-width: 1; }
-.depth-guide.baseline { stroke: #87969e; stroke-width: 1.25; }
-.tooth-guide { stroke: #f0f3f5; stroke-width: 1; }
-.gingival-line,
-.attachment-line {
+.background-image {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: -9px;
+  width: 102.5%;
+  height: 102.5%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}
+.implant-layer {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  aspect-ratio: 790 / 162;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.implant-marker {
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+.plot-overlay {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.millimetre-line {
+  stroke: #101010;
+  stroke-width: 1.25;
+}
+.pocket-fill {
+  fill: #000080;
+  fill-opacity: .5;
+  stroke: none;
+}
+.pocket-line,
+.gingival-line {
   fill: none;
+  stroke-width: 3;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-width: 2.2;
-  vector-effect: non-scaling-stroke;
 }
-.gingival-line { stroke: #187d6d; }
-.attachment-line { stroke: #256c9e; }
-.moderate-pocket { fill: #d87816; }
-.deep-pocket { fill: #ba2732; }
+.pocket-line { stroke: #0000ff; }
+.gingival-line { stroke: #ff0000; }
+.missing-mask { fill: rgb(255 255 255 / 82%); }
+.missing-diagonal {
+  stroke: #101010;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
 </style>

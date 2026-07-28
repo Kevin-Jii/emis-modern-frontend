@@ -3,6 +3,8 @@
   "files": [],
   "references": [
     { "path": "./apps/vue3-web" },
+    { "path": "./apps/first-aid-web" },
+    { "path": "./packages/dynamic-form-vue" },
     { "path": "./packages/shared-store" },
     { "path": "./packages/ui-wc" },
     { "path": "./packages/ui-vue" }

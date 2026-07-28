@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useId, watch} from 'vue';
-import {useRoute} from 'vue-router';
+import {onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter} from 'vue-router';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import {Editor, EditorContent} from '@tiptap/vue-3';
@@ -9,9 +9,9 @@ import {listGradeRecords, type GradeformsMode, type GradeRecord} from '@emis/plu
 import type {AuthUser} from '@emis/shared-store';
 import {EmisDrawer} from '@emis/ui-vue';
 import {ElAlert, ElButton, ElCheckbox, ElCheckboxGroup, ElEmpty, ElInput, ElInputNumber, ElMessage, ElMessageBox, ElOption, ElSelect, ElSkeleton, ElSwitch} from 'element-plus';
-import {Check, Clock, Delete, Document, EditPen, Files, Grid, Lock, Plus, Printer, Refresh, Search, View} from '@element-plus/icons-vue';
+import {Back, Calendar, Check, Clock, Delete, Document, EditPen, Files, Grid, Lock, Plus, Printer, Refresh, Search, View} from '@element-plus/icons-vue';
 import {
-  DocumentCenterApiError, getDocument, getKnowledgeBaseNodes, getRenderJob, getRenderJobFile, listDocuments,
+  DocumentCenterApiError, getDocument, getKnowledgeBaseNodes, getRenderJob, getRenderJobFile, getTemplate, listDocuments,
   listKnowledgeBaseLibraries, listPatientExamResults, listPatientVitalSigns, listProjectDepartments, listProjectRoles, listRenderJobs,
   listTemplates, publishTemplate,
   renderDocument, saveDocument, saveTemplate, updateTemplatePermissions,
@@ -54,8 +54,16 @@ import {
 } from './document-protected-content';
 import {normalizeDocumentEditorHtml, renderPageTokens, sanitizeDocumentHtml} from './document-rendering';
 import {renderMenstrualHistoryHtml} from './menstrual-history';
-import type {PeriodontalChartMode} from './periodontal-chart';
+import {
+  periodontalChartScaleForContentWidth,
+  type PeriodontalChartMode
+} from './periodontal-chart';
 import DocumentTemplateMaintenanceLayout from './DocumentTemplateMaintenanceLayout.vue';
+import DocumentTemplateCreateDialog, {
+  type DocumentTemplateCreateMetadata,
+  type DocumentTemplateInfoMetadata,
+  type DocumentTemplateInfoMode
+} from './DocumentTemplateCreateDialog.vue';
 import type {
   DocumentTemplateMaintenanceFilter,
   DocumentTemplateMaintenanceMode,
@@ -79,9 +87,8 @@ import {
   resolveTemplatePaperLayout, synchronizeTemplatePageCss
 } from './template-paper-layout';
 
-type Props = {projectId: string; apiBaseUrl: string; accessToken?: string; user?: AuthUser | null; embedded?: boolean};
-type ViewKey = 'workspace' | 'editor' | 'templates' | 'rendering';
-type TemplateDesignerMode = 'visual' | 'code';
+type Props = {projectId: string; apiBaseUrl: string; accessToken?: string; user?: AuthUser | null; embedded?: boolean; templateDesignerOnly?: boolean};
+type ViewKey = 'workspace' | 'editor' | 'templates' | 'template-designer' | 'rendering';
 type TemplateDesignerRegion = 'body' | 'header' | 'footer';
 type EditorInsertTarget = 'document' | 'template';
 type PermissionAction = 'create' | 'delete' | 'update' | 'query' | 'import' | 'export';
@@ -89,8 +96,33 @@ type PatientImportKind = 'vitals' | 'exam' | 'imaging';
 type PatientImportItem = {id: string; title: string; meta: string; summary: string; html: string};
 type DocumentTableOptions = {rows: number; cols: number; withHeaderRow: boolean};
 type TemplateLoadOptions = {refreshCatalog?: boolean};
+type TemplateSaveOptions = {updateRoute?: boolean; showSuccess?: boolean};
+type TemplateDesignerRouteSnapshot = {
+  path: string;
+  fullPath: string;
+  templateId: number;
+  templateCode: string;
+  projectId: string;
+  apiBaseUrl: string;
+  accessToken?: string;
+};
+type TemplateInfoRequestSnapshot = {
+  sequence: number;
+  fullPath: string;
+  projectId: string;
+  apiBaseUrl: string;
+  accessToken?: string;
+};
 const UNSAVED_DOCUMENT_MESSAGE = '文书还未保存，确定要刷新页面吗？';
 const UNSAVED_TEMPLATE_MESSAGE = '模板还未保存，确定要关闭吗？';
+const DEFAULT_TEMPLATE_BODY_HTML = '<article><h1 data-template-fixed-field="document-title">{{document.title}}</h1><p data-template-fixed-field="patient-summary"><strong>患者：</strong>{{patient.name}}　<strong>就诊号：</strong>{{patient.visitNo}}　<strong>记录日期：</strong>{{document.date}}</p><hr><h2 data-template-fixed-field="chief-complaint">主诉</h2><div>{{document.content}}</div><hr><p data-template-fixed-field="author-summary"><strong>记录医师：</strong>{{doctor.name}}　<strong>记录时间：</strong>{{document.date}}</p></article>';
+const DEFAULT_TEMPLATE_PRINT_CSS = 'body { font-family: serif; font-size: 14px; line-height: 1.7; }\nh1 { text-align: center; font-size: 22px; }';
+const DEFAULT_TEMPLATE_PROTECTED_FIELDS = [
+  {id: 'document-title', label: '文书标题', kind: 'template', source: 'bodyHtml', locked: true, allowRemarks: false},
+  {id: 'patient-summary', label: '患者信息', kind: 'template', source: 'bodyHtml', locked: true, allowRemarks: false},
+  {id: 'chief-complaint', label: '主诉', kind: 'template', source: 'bodyHtml', locked: true, allowRemarks: false},
+  {id: 'author-summary', label: '记录医师与时间', kind: 'template', source: 'bodyHtml', locked: true, allowRemarks: false}
+] satisfies DocumentTemplate['protectedFields'];
 const SURGERY_KNOWLEDGE_PATTERN = /(?:手术|术式|手术编码|cm3|icd[-_ ]?9[-_ ]?pcs|operation|surgery|procedure)/i;
 const DISEASE_KNOWLEDGE_PATTERN = /(?:疾病|诊断|病种|icd[-_ ]?10|disease|diagnos)/i;
 const KNOWLEDGE_SEARCH_OPTION_LIMIT = 80;
@@ -116,6 +148,7 @@ const commonTemplateTypes = [
 ] as const;
 const props = defineProps<Props>();
 const route = useRoute();
+const router = useRouter();
 const context = computed<DocumentCenterContext>(() => ({apiBaseUrl: props.apiBaseUrl, projectId: props.projectId, accessToken: props.accessToken}));
 const patientContext = computed(() => {
   const patientId = Number(route.query.patientId || 0);
@@ -133,11 +166,13 @@ const hasPatientContext = computed(() => Boolean(
 function viewForPath(path: string): ViewKey {
   const normalized = decodeURIComponent(path).toLowerCase().replaceAll('_', '-');
   if (/print-?jobs?|render(?:ing)?|archive/.test(normalized)) return 'rendering';
+  if (/templates?\/designer|template-designer/.test(normalized)) return 'template-designer';
   if (/template/.test(normalized)) return 'templates';
   if (/documents?\/records?|clinical-?documents?|document-?printing/.test(normalized)) return 'editor';
   return 'workspace';
 }
-const activeView = ref<ViewKey>(viewForPath(route.path));
+const activeView = ref<ViewKey>(props.templateDesignerOnly ? 'template-designer' : viewForPath(route.path));
+const templateDesignerActive = computed(() => props.templateDesignerOnly || activeView.value === 'template-designer');
 const templates = ref<DocumentTemplate[]>([]);
 const templateRows = ref<DocumentTemplate[]>([]);
 const templateTotal = ref(0);
@@ -157,6 +192,7 @@ const documentKeyword = ref('');
 const documentStatus = ref<DocumentStatus | ''>('');
 const isLoading = ref(false);
 const isSaving = ref(false);
+const templatePublishing = ref(false);
 const isRendering = ref(false);
 const templateSwitching = ref(false);
 const serviceError = ref('');
@@ -170,9 +206,14 @@ const templatePermissions = ref<DocumentTemplatePermission[]>([]);
 const permissionRoleId = ref<number>();
 const permissionActions = ref<PermissionAction[]>([]);
 const permissionBaseMask = ref('0000000');
-const templateDrawerVisible = ref(false);
-const templateDrawerCreating = ref(false);
+const templateCreateDialogVisible = ref(false);
+const templateCreating = ref(false);
+const templateCreateError = ref('');
+const templateInfoDialogMode = ref<DocumentTemplateInfoMode>('create');
+const templateInfoTarget = ref<DocumentTemplate>();
+const templateInfoLoadingId = ref<number>();
 const templateDirty = ref(false);
+let componentMounted = false;
 const contextMenu = reactive({visible: false, x: 0, y: 0, insertPos: 0});
 const contextMenuElement = ref<HTMLElement>();
 const periodontalDrawerVisible = ref(false);
@@ -215,6 +256,9 @@ let importRequestSequence = 0;
 let protectedImportInstanceSequence = 0;
 let templateCatalogRequestSequence = 0;
 let templatePageRequestSequence = 0;
+let templateDesignerLoadSequence = 0;
+let templateInfoLoadSequence = 0;
+let templateInfoRequestSequence = 0;
 const pdfUrl = ref('');
 const pdfObjectUrl = ref('');
 const previewJobId = ref<string>();
@@ -228,7 +272,6 @@ const editorShellHost = ref<HTMLElement>();
 const editorContentTarget = shallowRef<HTMLElement | null>(null);
 const documentEditorScopeId = `document-editor-${useId().replaceAll(':', '')}`;
 const documentPageCount = ref(1);
-const templateDesignerMode = ref<TemplateDesignerMode>('visual');
 const templateDesignerRegion = ref<TemplateDesignerRegion>('body');
 const templateVisualHost = ref<HTMLElement>();
 const templateLogoInput = ref<HTMLInputElement>();
@@ -255,7 +298,7 @@ const templateDraft = reactive<Omit<Partial<DocumentTemplate>, 'margins'> & Pick
   bodyHtml: '',
   printCss: ''
 });
-const hasUnsavedChanges = computed(() => isDirty.value || (templateDrawerVisible.value && templateDirty.value));
+const hasUnsavedChanges = computed(() => isDirty.value || (templateDesignerActive.value && templateDirty.value));
 const publishedTemplates = computed(() => templates.value.filter(item => item.status === 'PUBLISHED').length);
 const readyDocuments = computed(() => documents.value.filter(item => item.status === 'FINAL' || item.status === 'READY').length);
 const previewJob = computed(() => renderJobs.value.find(job => String(job.id) === previewJobId.value));
@@ -282,6 +325,7 @@ const templatePaperLayout = computed(() => resolveTemplatePaperLayout(
 ));
 const templatePageNumbers = computed(() => Array.from({length: templatePageCount.value}, (_, index) => index + 1));
 const templatePaperStyle = computed(() => ({
+  '--periodontal-chart-scale': periodontalChartScaleForContentWidth(templatePaperLayout.value.contentWidthMm),
   '--template-paper-width': `${templatePaperLayout.value.widthMm}mm`,
   '--template-paper-height': `${templatePaperLayout.value.heightMm}mm`,
   '--template-content-width': `${templatePaperLayout.value.contentWidthMm}mm`,
@@ -306,6 +350,7 @@ const documentHeaderHeightMm = computed(() => selectedDocumentTemplate.value?.he
 const documentFooterHeightMm = computed(() => selectedDocumentTemplate.value?.footerHtml?.trim() ? DOCUMENT_FOOTER_HEIGHT_MM : 0);
 const documentPageNumbers = computed(() => Array.from({length: documentPageCount.value}, (_, index) => index + 1));
 const documentPaperStyle = computed(() => ({
+  '--periodontal-chart-scale': periodontalChartScaleForContentWidth(documentPaperLayout.value.contentWidthMm),
   '--document-paper-width': `${documentPaperLayout.value.widthMm}mm`,
   '--document-paper-height': `${documentPaperLayout.value.heightMm}mm`,
   '--document-content-width': `${documentPaperLayout.value.contentWidthMm}mm`,
@@ -375,11 +420,11 @@ function setView(value: ViewKey) { activeView.value = value; }
 function handleBeforeUnload(event: BeforeUnloadEvent) {
   if (!hasUnsavedChanges.value) return;
   event.preventDefault();
-  event.returnValue = templateDrawerVisible.value && templateDirty.value ? UNSAVED_TEMPLATE_MESSAGE : UNSAVED_DOCUMENT_MESSAGE;
+  event.returnValue = templateDesignerActive.value && templateDirty.value ? UNSAVED_TEMPLATE_MESSAGE : UNSAVED_DOCUMENT_MESSAGE;
 }
 async function refreshAllWithConfirmation() {
   if (hasUnsavedChanges.value) {
-    const templateIsDirty = templateDrawerVisible.value && templateDirty.value;
+    const templateIsDirty = templateDesignerActive.value && templateDirty.value;
     try {
       await ElMessageBox.confirm(templateIsDirty ? UNSAVED_TEMPLATE_MESSAGE : UNSAVED_DOCUMENT_MESSAGE, templateIsDirty ? '未保存模板' : '未保存文书', {
         type: 'warning',
@@ -633,16 +678,34 @@ async function loadTemplates(query = currentTemplateMaintenanceQuery(), options:
   }
   return pageSequence;
 }
-async function loadDepartments() {
+async function requestDepartments(
+  requestContext: DocumentCenterContext,
+  fallback = {
+    departmentId: Number(props.user?.deptId || 0),
+    departmentName: String(props.user?.deptName || '').trim()
+  }
+) {
   try {
-    departments.value = await listProjectDepartments(context.value);
+    return await listProjectDepartments(requestContext);
   } catch {
-    const departmentId = Number(props.user?.deptId || 0);
-    const departmentName = String(props.user?.deptName || '').trim();
-    departments.value = departmentId > 0 && departmentName
-      ? [{departmentId, projectId: Number(props.projectId || 0), departmentName, departmentCode: '', parentId: 0, orderNum: 0, status: '0'}]
+    return fallback.departmentId > 0 && fallback.departmentName
+      ? [{
+          departmentId: fallback.departmentId,
+          projectId: Number(requestContext.projectId || 0),
+          departmentName: fallback.departmentName,
+          departmentCode: '',
+          parentId: 0,
+          orderNum: 0,
+          status: '0'
+        }]
       : [];
   }
+}
+async function loadDepartments() {
+  const requestContext = {...context.value};
+  const result = await requestDepartments(requestContext);
+  if (isRequestContextCurrent(requestContext)) departments.value = result;
+  return result;
 }
 async function handleTemplateMaintenanceQuery(query: DocumentTemplateMaintenanceQuery) {
   templateFilterMode.value = query.mode;
@@ -673,9 +736,58 @@ async function loadRenderJobs() {
     renderJobs.value = result.rows;
   } catch (error) { serviceError.value = errorText(error, '渲染任务接口不可用'); }
 }
+function routeTemplateIdentity() {
+  const templateId = Number(route.query.templateId || 0);
+  const templateCode = String(route.query.templateCode || '').trim();
+  if (!Number.isInteger(templateId) || templateId <= 0 || !templateCode) return undefined;
+  return {templateId, templateCode};
+}
+async function loadTemplateDesignerPage(
+  identity: ReturnType<typeof routeTemplateIdentity>,
+  snapshot: TemplateDesignerRouteSnapshot,
+  sequence: number
+) {
+  if (!identity) {
+    if (sequence === templateDesignerLoadSequence && templateDesignerRouteMatches(snapshot)) {
+      selectedTemplateId.value = undefined;
+      serviceError.value = '模板设计器缺少有效的模板 ID 或模板编码，请从模板中心重新进入。';
+    }
+    return;
+  }
+  const requestContext = templateDesignerRequestContext(snapshot);
+  const [template, loadedDepartments] = await Promise.all([
+    getTemplate(requestContext, identity.templateId),
+    requestDepartments(requestContext)
+  ]);
+  if (sequence !== templateDesignerLoadSequence || !templateDesignerRouteMatches(snapshot)) return;
+  if (template.code !== identity.templateCode) {
+    selectedTemplateId.value = undefined;
+    throw new DocumentCenterApiError(409, 'TEMPLATE_IDENTITY_MISMATCH', '模板 ID 与模板编码不一致，请从模板中心重新进入。');
+  }
+  departments.value = loadedDepartments;
+  setTemplateDraft(template);
+}
 async function loadAll() {
   isLoading.value = true;
   serviceError.value = '';
+  if (templateDesignerActive.value) {
+    const identity = routeTemplateIdentity();
+    const snapshot = captureTemplateDesignerRouteSnapshot(
+      identity?.templateId || Number(route.query.templateId || 0),
+      identity?.templateCode || String(route.query.templateCode || '')
+    );
+    const sequence = ++templateDesignerLoadSequence;
+    try {
+      await loadTemplateDesignerPage(identity, snapshot, sequence);
+    } catch (error) {
+      if (sequence === templateDesignerLoadSequence && templateDesignerRouteMatches(snapshot)) {
+        serviceError.value = errorText(error, '模板信息加载失败');
+      }
+    } finally {
+      if (sequence === templateDesignerLoadSequence) isLoading.value = false;
+    }
+    return;
+  }
   await Promise.all([loadTemplates(), loadDepartments(), loadDocuments(), loadRenderJobs()]);
   isLoading.value = false;
   if (activeView.value === 'editor' && hasPatientContext.value && route.query.mode === 'edit') {
@@ -737,7 +849,7 @@ function updateTemplatePagination() {
   const host = templateDesignerRegion.value === 'body'
     ? templateEditor.value?.view.dom || templateVisualHost.value
     : templateVisualHost.value;
-  if (!host || templateDesignerMode.value !== 'visual') return;
+  if (!host) return;
   if (!templatePaperLayout.value.isContentAreaValid || templatePaperLayout.value.contentHeightMm <= templateHeaderHeightMm.value + templateFooterHeightMm.value) {
     templatePageCount.value = 1;
     templatePaginationIssue.value = '页边距已占满纸张，请减小左右或上下边距。';
@@ -816,10 +928,10 @@ function mountTemplateEditor(source: string) {
       ...createDocumentFormattingExtensions({preserveTemplateStructure: true})
     ],
     content,
-    editable: templateDesignerMode.value === 'visual',
+    editable: true,
     onUpdate: ({editor: instance}) => {
       setTemplateRegionHtml(region, instance.getHTML());
-      if (templateDrawerVisible.value) templateDirty.value = true;
+      if (templateDesignerActive.value) templateDirty.value = true;
       templateEditorRevision.value += 1;
       synchronizeTemplatePrintCss();
       scheduleTemplatePagination();
@@ -864,7 +976,6 @@ function setTemplateDraft(template: DocumentTemplate) {
   synchronizeTemplatePrintCss();
   templatePermissions.value = (template.permissions || []).map(permission => ({...permission}));
   if (permissionRoleId.value) selectPermissionRole(permissionRoleId.value);
-  templateDesignerMode.value = 'visual';
   templateDesignerRegion.value = 'body';
   refreshTemplateDesigner(template.bodyHtml);
   templateDirty.value = false;
@@ -872,75 +983,245 @@ function setTemplateDraft(template: DocumentTemplate) {
     if (selectedTemplateId.value === template.id) templateDirty.value = false;
   });
 }
-function openTemplateDrawer(row: DocumentTemplateMaintenanceRow | DocumentTemplate) {
-  const template = templates.value.find(item => item.id === Number(row.id))
-    || templateRows.value.find(item => item.id === Number(row.id));
-  if (!template) return;
-  templateDrawerCreating.value = false;
-  setTemplateDraft(template);
-  templateDrawerVisible.value = true;
+function templateCenterQuery() {
+  const query = {...route.query};
+  delete query.patientId;
+  delete query.emgSeq;
+  delete query.patientName;
+  delete query.vstCad;
+  delete query.mode;
+  delete query.templateId;
+  delete query.templateCode;
+  return query;
 }
-function startNewTemplate() {
-  selectedTemplateId.value = undefined;
-  const departmentId = Number(props.user?.deptId || 0);
-  const departmentName = String(props.user?.deptName || '').trim();
-  Object.assign(templateDraft, {
-    id: undefined,
-    projectId: undefined,
-    code: '',
-    name: '',
-    description: '',
-    templateType: '其他',
-    departmentId,
-    departmentName,
-    sortOrder: templates.value.length,
-    enabled: true,
-    protectedFields: [
-      {id: 'document-title', label: '文书标题', kind: 'template', source: 'bodyHtml', locked: true, allowRemarks: false},
-      {id: 'patient-summary', label: '患者信息', kind: 'template', source: 'bodyHtml', locked: true, allowRemarks: false},
-      {id: 'chief-complaint', label: '主诉', kind: 'template', source: 'bodyHtml', locked: true, allowRemarks: false},
-      {id: 'author-summary', label: '记录医师与时间', kind: 'template', source: 'bodyHtml', locked: true, allowRemarks: false}
-    ],
-    version: undefined,
-    status: undefined,
-    paperSize: 'A4',
-    orientation: 'PORTRAIT',
-    margins: {top: 16, right: 16, bottom: 16, left: 16},
-    headerHtml: '',
-    footerHtml: '',
-    bodyHtml: '<article><h1 data-template-fixed-field="document-title">{{document.title}}</h1><p data-template-fixed-field="patient-summary"><strong>患者：</strong>{{patient.name}}　<strong>就诊号：</strong>{{patient.visitNo}}　<strong>记录日期：</strong>{{document.date}}</p><hr><h2 data-template-fixed-field="chief-complaint">主诉</h2><div>{{document.content}}</div><hr><p data-template-fixed-field="author-summary"><strong>记录医师：</strong>{{doctor.name}}　<strong>记录时间：</strong>{{document.date}}</p></article>',
-    printCss: 'body { font-family: serif; font-size: 14px; line-height: 1.7; }\nh1 { text-align: center; font-size: 22px; }',
-    updatedAt: undefined,
-    updatedBy: undefined
-  });
-  synchronizeTemplatePrintCss();
-  templatePermissions.value = [];
-  selectPermissionRole(undefined);
-  templateDesignerMode.value = 'visual';
-  templateDesignerRegion.value = 'body';
-  refreshTemplateDesigner();
-  setView('templates');
-  templateDrawerCreating.value = true;
-  templateDirty.value = true;
-  templateDrawerVisible.value = true;
+function captureTemplateDesignerRouteSnapshot(
+  templateId = Number(route.query.templateId || templateDraft.id || 0),
+  templateCode = String(route.query.templateCode || templateDraft.code || '')
+): TemplateDesignerRouteSnapshot {
+  return {
+    path: route.path,
+    fullPath: route.fullPath,
+    templateId,
+    templateCode,
+    projectId: props.projectId,
+    apiBaseUrl: props.apiBaseUrl,
+    accessToken: props.accessToken
+  };
 }
-async function beforeCloseTemplateDrawer(done: () => void) {
-  if (isSaving.value) return;
-  if (!templateDirty.value) {
-    done();
+function templateDesignerRequestContext(snapshot: TemplateDesignerRouteSnapshot): DocumentCenterContext {
+  return {
+    projectId: snapshot.projectId,
+    apiBaseUrl: snapshot.apiBaseUrl,
+    accessToken: snapshot.accessToken
+  };
+}
+function templateDesignerRouteMatches(snapshot: TemplateDesignerRouteSnapshot) {
+  return componentMounted
+    && route.fullPath === snapshot.fullPath
+    && Number(route.query.templateId || 0) === snapshot.templateId
+    && String(route.query.templateCode || '') === snapshot.templateCode
+    && props.projectId === snapshot.projectId
+    && props.apiBaseUrl === snapshot.apiBaseUrl
+    && props.accessToken === snapshot.accessToken;
+}
+async function replaceTemplateDesignerRoute(template: DocumentTemplate, snapshot: TemplateDesignerRouteSnapshot) {
+  if (!templateDesignerRouteMatches(snapshot)) return false;
+  try {
+    await router.replace({
+      path: snapshot.path,
+      query: {...templateCenterQuery(), templateId: String(template.id), templateCode: template.code}
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+function selectTemplateMaintenanceRow(row: DocumentTemplateMaintenanceRow | DocumentTemplate) {
+  const templateId = Number(row.id || 0);
+  if (!Number.isInteger(templateId) || templateId <= 0) return;
+  selectedTemplateId.value = templateId;
+  const template = templates.value.find(item => item.id === templateId)
+    || templateRows.value.find(item => item.id === templateId);
+  templatePermissions.value = (template?.permissions || []).map(permission => ({...permission}));
+}
+async function openTemplateDesigner(row: DocumentTemplateMaintenanceRow | DocumentTemplate) {
+  const templateId = Number(row.id || 0);
+  const templateCode = String(row.code || '').trim();
+  if (!Number.isInteger(templateId) || templateId <= 0 || !templateCode) {
+    ElMessage.error('模板 ID 或模板编码无效，无法进入设计器。');
     return;
   }
+  await router.push({
+    path: '/documents/templates/designer',
+    query: {...templateCenterQuery(), templateId: String(templateId), templateCode}
+  });
+}
+function startNewTemplate() {
+  templateInfoLoadSequence += 1;
+  templateInfoLoadingId.value = undefined;
+  templateInfoDialogMode.value = 'create';
+  templateInfoTarget.value = undefined;
+  templateCreateError.value = '';
+  templateCreateDialogVisible.value = true;
+}
+async function openTemplateInfoEditor(row: DocumentTemplateMaintenanceRow | DocumentTemplate) {
+  const templateId = Number(row.id || 0);
+  if (!Number.isInteger(templateId) || templateId <= 0) {
+    ElMessage.error('模板 ID 无效，无法编辑模板信息。');
+    return;
+  }
+  const requestContext = {...context.value};
+  const requestFullPath = route.fullPath;
+  const sequence = ++templateInfoLoadSequence;
+  templateInfoLoadingId.value = templateId;
+  try {
+    const template = await getTemplate(requestContext, templateId);
+    if (!componentMounted
+      || sequence !== templateInfoLoadSequence
+      || route.fullPath !== requestFullPath
+      || !isRequestContextCurrent(requestContext)) return;
+    templateInfoDialogMode.value = 'edit';
+    templateInfoTarget.value = template;
+    templateCreateError.value = '';
+    selectTemplateMaintenanceRow(template);
+    templateCreateDialogVisible.value = true;
+  } catch (error) {
+    if (componentMounted
+      && sequence === templateInfoLoadSequence
+      && route.fullPath === requestFullPath
+      && isRequestContextCurrent(requestContext)) {
+      ElMessage.error(errorText(error, '模板信息加载失败'));
+    }
+  } finally {
+    if (sequence === templateInfoLoadSequence) templateInfoLoadingId.value = undefined;
+  }
+}
+function captureTemplateInfoRequestSnapshot(): TemplateInfoRequestSnapshot {
+  return {
+    sequence: ++templateInfoRequestSequence,
+    fullPath: route.fullPath,
+    projectId: props.projectId,
+    apiBaseUrl: props.apiBaseUrl,
+    accessToken: props.accessToken
+  };
+}
+function templateInfoRequestMatches(snapshot: TemplateInfoRequestSnapshot) {
+  return componentMounted
+    && snapshot.sequence === templateInfoRequestSequence
+    && route.fullPath === snapshot.fullPath
+    && props.projectId === snapshot.projectId
+    && props.apiBaseUrl === snapshot.apiBaseUrl
+    && props.accessToken === snapshot.accessToken;
+}
+async function createTemplateFromBasicInfo(metadata: DocumentTemplateCreateMetadata) {
+  if (templateCreating.value) return;
+  const layout = resolveTemplatePaperLayout(metadata.paperSize, metadata.orientation, metadata.margins);
+  if (!layout.isContentAreaValid) {
+    templateCreateError.value = '页边距已占满纸张，请调整后再保存。';
+    return;
+  }
+  const printCss = synchronizeTemplatePageCss(
+    DEFAULT_TEMPLATE_PRINT_CSS,
+    metadata.paperSize,
+    metadata.orientation,
+    layout,
+    {headerMm: 0, footerMm: 0}
+  );
+  const requestSnapshot = captureTemplateInfoRequestSnapshot();
+  const requestContext = {...context.value};
+  templateCreating.value = true;
+  templateCreateError.value = '';
+  try {
+    const created = await saveTemplate(requestContext, {
+      ...metadata,
+      margins: {...layout.margins},
+      protectedFields: DEFAULT_TEMPLATE_PROTECTED_FIELDS.map(field => ({...field})),
+      headerHtml: '',
+      footerHtml: '',
+      bodyHtml: DEFAULT_TEMPLATE_BODY_HTML,
+      printCss
+    });
+    if (!templateInfoRequestMatches(requestSnapshot)) return;
+    templateCreateDialogVisible.value = false;
+    ElMessage.success('模板基本信息已创建，正在进入设计器。');
+    await openTemplateDesigner(created);
+  } catch (error) {
+    if (templateInfoRequestMatches(requestSnapshot)) {
+      templateCreateError.value = errorText(error, '模板创建失败');
+    }
+  } finally {
+    if (componentMounted && requestSnapshot.sequence === templateInfoRequestSequence) {
+      templateCreating.value = false;
+    }
+  }
+}
+async function updateTemplateBasicInfo(metadata: DocumentTemplateInfoMetadata) {
+  const source = templateInfoTarget.value;
+  if (templateCreating.value || templateInfoDialogMode.value !== 'edit' || !source) return;
+  const layout = resolveTemplatePaperLayout(metadata.paperSize, metadata.orientation, metadata.margins);
+  if (!layout.isContentAreaValid) {
+    templateCreateError.value = '页边距已占满纸张，请调整后再保存。';
+    return;
+  }
+  const requestSnapshot = captureTemplateInfoRequestSnapshot();
+  const requestContext = {...context.value};
+  const targetId = source.id;
+  const printCss = synchronizeTemplatePageCss(
+    source.printCss,
+    metadata.paperSize,
+    metadata.orientation,
+    layout,
+    {
+      headerMm: source.headerHtml.trim() ? DOCUMENT_HEADER_HEIGHT_MM : 0,
+      footerMm: source.footerHtml.trim() ? DOCUMENT_FOOTER_HEIGHT_MM : 0
+    }
+  );
+  templateCreating.value = true;
+  templateCreateError.value = '';
+  try {
+    const updated = await saveTemplate(requestContext, {
+      ...source,
+      ...metadata,
+      margins: {...layout.margins},
+      protectedFields: (source.protectedFields || []).map(field => ({...field})),
+      permissions: (source.permissions || []).map(permission => ({...permission})),
+      printCss
+    });
+    if (!templateInfoRequestMatches(requestSnapshot)
+      || templateInfoDialogMode.value !== 'edit'
+      || templateInfoTarget.value?.id !== targetId) return;
+    templateInfoTarget.value = updated;
+    replaceTemplateInMemory(updated);
+    selectTemplateMaintenanceRow(updated);
+    templateCreateDialogVisible.value = false;
+    ElMessage.success('模板信息已保存');
+  } catch (error) {
+    if (templateInfoRequestMatches(requestSnapshot)) {
+      templateCreateError.value = errorText(error, '模板信息保存失败');
+    }
+  } finally {
+    if (componentMounted && requestSnapshot.sequence === templateInfoRequestSequence) {
+      templateCreating.value = false;
+    }
+  }
+}
+async function confirmDiscardUnsavedTemplate() {
+  if (!templateDesignerActive.value || !templateDirty.value) return true;
   try {
     await ElMessageBox.confirm(UNSAVED_TEMPLATE_MESSAGE, '未保存模板', {
       type: 'warning',
       confirmButtonText: '放弃修改',
       cancelButtonText: '继续编辑'
     });
-    templateDirty.value = false;
-    done();
   } catch {
-    // Keep the drawer open so the current template can still be saved.
+    return false;
   }
+  templateDirty.value = false;
+  return true;
+}
+async function returnToTemplateCenter() {
+  if (!await confirmDiscardUnsavedTemplate()) return;
+  await router.push({path: '/documents/templates', query: templateCenterQuery()});
 }
 function updateTemplateDepartment(departmentId: number) {
   templateDraft.departmentId = Number(departmentId || 0);
@@ -2156,17 +2437,16 @@ function insertSelectedPatientData() {
   ElMessage.success(`已插入 ${items.length} 条只读患者记录，可在每条记录下方填写备注`);
 }
 function syncTemplateVisualHtml() {
-  if (templateDesignerMode.value !== 'visual') return;
   const instance = templateEditor.value;
   if (!instance) return;
   setTemplateRegionHtml(templateDesignerRegion.value, instance.getHTML());
-  if (templateDrawerVisible.value) templateDirty.value = true;
+  if (templateDesignerActive.value) templateDirty.value = true;
   synchronizeTemplatePrintCss();
   scheduleTemplatePagination();
 }
 function setTemplateDesignerRegion(region: TemplateDesignerRegion) {
   if (region === templateDesignerRegion.value) return;
-  if (templateDesignerMode.value === 'visual') syncTemplateVisualHtml();
+  syncTemplateVisualHtml();
   if (region === 'header' && !templateDraft.headerHtml.trim()) {
     templateDraft.headerHtml = '<div data-document-header-content style="height:100%;border-bottom:1px solid #8b98a1"><p style="display:flex;align-items:center;gap:10mm;height:100%;margin:0"><strong>{{hospital.name}}</strong></p></div>';
   }
@@ -2175,10 +2455,10 @@ function setTemplateDesignerRegion(region: TemplateDesignerRegion) {
   }
   templateDesignerRegion.value = region;
   synchronizeTemplatePrintCss();
-  if (templateDesignerMode.value === 'visual') refreshTemplateDesigner(templateRegionHtml(region));
+  refreshTemplateDesigner(templateRegionHtml(region));
   void nextTick(() => {
     scheduleTemplatePagination();
-    if (templateDesignerMode.value === 'visual') templateEditor.value?.commands.focus('end');
+    templateEditor.value?.commands.focus('end');
   });
 }
 function removeTemplateRegion(region: TemplateDesignerRegion) {
@@ -2187,32 +2467,13 @@ function removeTemplateRegion(region: TemplateDesignerRegion) {
   else templateDraft.footerHtml = '';
   templateDesignerRegion.value = 'body';
   synchronizeTemplatePrintCss();
-  if (templateDesignerMode.value === 'visual') refreshTemplateDesigner(templateDraft.bodyHtml);
+  refreshTemplateDesigner(templateDraft.bodyHtml);
   void nextTick(scheduleTemplatePagination);
 }
-function setTemplateDesignerMode(mode: TemplateDesignerMode) {
-  if (mode === templateDesignerMode.value) return;
-  if (templateDesignerMode.value === 'visual') syncTemplateVisualHtml();
-  templateDesignerMode.value = mode;
-  if (mode === 'visual') {
-    templateDraft.bodyHtml = sanitizeTemplateHtml(templateDraft.bodyHtml || '<p></p>');
-    templateDraft.headerHtml = sanitizeTemplateHtml(templateDraft.headerHtml || '');
-    templateDraft.footerHtml = sanitizeTemplateHtml(templateDraft.footerHtml || '');
-    refreshTemplateDesigner(templateRegionHtml());
-  } else {
-    templateEditor.value?.setEditable(false);
-  }
-}
 function insertTemplateToken(token: string) {
-  if (templateDesignerMode.value === 'visual') {
-    if (templateEditor.value?.chain().focus().insertContent(`{{${token}}}`).run()) {
-      finishTemplateInsertion(`变量 {{${token}}} 已插入`);
-    }
-    return;
+  if (templateEditor.value?.chain().focus().insertContent(`{{${token}}}`).run()) {
+    finishTemplateInsertion(`变量 {{${token}}} 已插入`);
   }
-  if (templateDesignerRegion.value === 'header') templateDraft.headerHtml += `{{${token}}}`;
-  else if (templateDesignerRegion.value === 'footer') templateDraft.footerHtml += `{{${token}}}`;
-  else templateDraft.bodyHtml += `{{${token}}}`;
 }
 function chooseTemplateLogo() {
   templateLogoInput.value?.click();
@@ -2330,20 +2591,24 @@ async function pollRenderJob(jobId: string): Promise<RenderJob> {
   }
   throw new Error('PDF 渲染超时，请在渲染归档中查看任务状态。');
 }
-async function saveCurrentTemplate() {
-  const wasCreating = templateDrawerCreating.value;
+async function saveCurrentTemplate(options: TemplateSaveOptions = {}): Promise<DocumentTemplate | undefined> {
+  if (isSaving.value || templatePublishing.value) return undefined;
+  const routeSnapshot = captureTemplateDesignerRouteSnapshot();
+  const requestContext = templateDesignerRequestContext(routeSnapshot);
+  if (!templateDraft.id || !templateDraft.version) {
+    ElMessage.warning('模板基础信息尚未创建，请从模板中心重新进入。');
+    return undefined;
+  }
   syncTemplateVisualHtml();
   synchronizeTemplatePrintCss();
-  if (!templatePaperLayout.value.isContentAreaValid || templatePaperLayout.value.contentHeightMm <= templateHeaderHeightMm.value + templateFooterHeightMm.value) { ElMessage.warning('页边距和页眉页脚已占满纸张，请调整后再保存。'); return; }
-  if (templateDesignerMode.value === 'visual') {
-    updateTemplatePagination();
-    if (templatePaginationIssue.value) { ElMessage.warning(templatePaginationIssue.value); return; }
-  }
-  if (!templateDraft.code?.trim() || !templateDraft.name?.trim()) { ElMessage.warning('请填写模板编码和模板名称。'); return; }
-  if (!templateDraft.templateType?.trim()) { ElMessage.warning('请选择文书类型。'); return; }
+  if (!templatePaperLayout.value.isContentAreaValid || templatePaperLayout.value.contentHeightMm <= templateHeaderHeightMm.value + templateFooterHeightMm.value) { ElMessage.warning('页边距和页眉页脚已占满纸张，请调整后再保存。'); return undefined; }
+  updateTemplatePagination();
+  if (templatePaginationIssue.value) { ElMessage.warning(templatePaginationIssue.value); return undefined; }
+  if (!templateDraft.code?.trim() || !templateDraft.name?.trim()) { ElMessage.warning('请填写模板编码和模板名称。'); return undefined; }
+  if (!templateDraft.templateType?.trim()) { ElMessage.warning('请选择文书类型。'); return undefined; }
   if (!/\{\{\s*document\.content\s*\}\}/i.test(templateDraft.bodyHtml) && !/data-document-editable=["']true["']/i.test(templateDraft.bodyHtml)) {
     ElMessage.warning('模板正文必须保留 {{document.content}}，临床文书才有可填写区域。');
-    return;
+    return undefined;
   }
   updateTemplateDepartment(Number(templateDraft.departmentId || 0));
   if (!templateDraft.protectedFields?.length) {
@@ -2358,20 +2623,52 @@ async function saveCurrentTemplate() {
   }
   isSaving.value = true; serviceError.value = '';
   try {
-    const result = await saveTemplate(context.value, templateDraft);
-    setTemplateDraft(result);
-    await loadTemplates();
-    templateDrawerCreating.value = false;
-    templateDirty.value = false;
-    templateDrawerVisible.value = false;
-    ElMessage.success(wasCreating ? '模板已保存，新增维护已完成' : '模板已保存为新版本草稿');
+    const result = await saveTemplate(requestContext, templateDraft);
+    if (templateDesignerRouteMatches(routeSnapshot)) {
+      setTemplateDraft(result);
+      templateDirty.value = false;
+      if (options.updateRoute !== false) await replaceTemplateDesignerRoute(result, routeSnapshot);
+      if (options.showSuccess !== false && componentMounted) ElMessage.success('模板内容已保存为新版本草稿');
+    }
+    return result;
   }
-  catch (error) { serviceError.value = errorText(error, '模板保存失败'); } finally { isSaving.value = false; }
+  catch (error) {
+    if (templateDesignerRouteMatches(routeSnapshot)) serviceError.value = errorText(error, '模板保存失败');
+    return undefined;
+  } finally {
+    isSaving.value = false;
+  }
 }
 async function publishCurrentTemplate() {
   if (!selectedTemplateId.value) { ElMessage.warning('请先选择已保存的模板。'); return; }
-  try { const result = await publishTemplate(context.value, selectedTemplateId.value, Number(templateDraft.version || 1)); setTemplateDraft(result); await loadTemplates(); ElMessage.success('模板版本已发布'); }
-  catch (error) { serviceError.value = errorText(error, '模板发布失败'); }
+  if (isSaving.value || templatePublishing.value) return;
+  const routeSnapshot = captureTemplateDesignerRouteSnapshot();
+  const requestContext = templateDesignerRequestContext(routeSnapshot);
+  let lastSuccessfulTemplate: DocumentTemplate | undefined;
+  if (templateDirty.value) {
+    lastSuccessfulTemplate = await saveCurrentTemplate({updateRoute: false, showSuccess: false});
+    if (!lastSuccessfulTemplate) return;
+  }
+  if (!templateDesignerRouteMatches(routeSnapshot)) return;
+  templatePublishing.value = true;
+  try {
+    const result = await publishTemplate(requestContext, selectedTemplateId.value, Number(templateDraft.version || 1));
+    lastSuccessfulTemplate = result;
+    if (templateDesignerRouteMatches(routeSnapshot)) {
+      setTemplateDraft(result);
+      ElMessage.success('模板版本已发布');
+    }
+  }
+  catch (error) {
+    if (templateDesignerRouteMatches(routeSnapshot)) {
+      serviceError.value = errorText(error, '模板发布失败');
+      ElMessage.error(serviceError.value);
+    }
+  }
+  finally {
+    templatePublishing.value = false;
+    if (lastSuccessfulTemplate) await replaceTemplateDesignerRoute(lastSuccessfulTemplate, routeSnapshot);
+  }
 }
 function applySavedPermissions(permissions: DocumentTemplatePermission[]) {
   const saved = permissions.map(permission => ({...permission}));
@@ -2576,7 +2873,7 @@ watch(() => templateDraft.printCss, () => {
   void nextTick(scheduleTemplatePagination);
 });
 watch(templateDraft, () => {
-  if (templateDrawerVisible.value) templateDirty.value = true;
+  if (templateDesignerActive.value) templateDirty.value = true;
 }, {deep: true});
 watch(() => [
   templateDraft.paperSize,
@@ -2609,11 +2906,18 @@ watch(() => [
 });
 watch(() => [props.projectId, props.apiBaseUrl, props.accessToken], () => {
   roleRequestSequence += 1;
+  templateInfoLoadSequence += 1;
+  templateInfoRequestSequence += 1;
   roles.value = [];
   roleLoading.value = false;
   roleError.value = '';
   permissionError.value = '';
   permissionDrawerVisible.value = false;
+  templateInfoLoadingId.value = undefined;
+  templateInfoTarget.value = undefined;
+  templateCreateDialogVisible.value = false;
+  templateCreating.value = false;
+  templateCreateError.value = '';
   invalidatePatientImport();
   invalidateKnowledgeImport();
   invalidateScoreImport();
@@ -2625,6 +2929,9 @@ watch(() => [route.query.patientId, route.query.emgSeq, route.query.patientName,
   invalidateScoreImport();
   closeContextMenu();
   void loadAll();
+});
+watch(() => [route.query.templateId, route.query.templateCode], () => {
+  if (templateDesignerActive.value) void loadAll();
 });
 watch(importDrawerVisible, value => {
   if (!value && importSourceKey.value) {
@@ -2652,6 +2959,8 @@ watch(periodontalDrawerVisible, (value, previous) => {
   });
 });
 watch(() => route.path, path => { activeView.value = viewForPath(path); });
+onBeforeRouteLeave(() => confirmDiscardUnsavedTemplate());
+onBeforeRouteUpdate(() => confirmDiscardUnsavedTemplate());
 watch(() => [documentDraft.title, documentDraft.patientName, documentDraft.visitNo], () => {
   if (activeView.value === 'editor' && documentDraft.templateId) refreshDocumentEditorShell();
 });
@@ -2666,6 +2975,7 @@ watch(() => activeView.value, value => {
   if (value === 'rendering') void loadRenderJobs();
 });
 onMounted(() => {
+  componentMounted = true;
   documentEditorStyleElement = document.createElement('style');
   documentEditorStyleElement.dataset.documentEditorStyle = documentEditorScopeId;
   document.head.append(documentEditorStyleElement);
@@ -2689,6 +2999,10 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   scoreRequestSequence += 1;
+  templateDesignerLoadSequence += 1;
+  templateInfoLoadSequence += 1;
+  templateInfoRequestSequence += 1;
+  componentMounted = false;
   templateCatalogRequestSequence += 1;
   templatePageRequestSequence += 1;
   scoreDialogVisible.value = false;
@@ -2716,7 +3030,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="document-platform-page" :class="{embedded: props.embedded}">
+  <section class="document-platform-page" :class="{embedded: props.embedded, 'template-designer-only': templateDesignerActive}">
     <aside v-if="!props.embedded" class="document-platform-sidebar">
       <div class="document-platform-brand"><span class="brand-mark"><Document /></span><div><strong>文书中心</strong><small>Document Platform</small></div></div>
       <nav class="document-platform-nav" aria-label="文书中心导航">
@@ -2729,10 +3043,22 @@ onBeforeUnmount(() => {
     </aside>
     <main class="document-platform-main">
       <header class="document-platform-toolbar">
-        <div class="toolbar-context"><span class="toolbar-kicker">DOCUMENT CENTER</span><strong>{{ activeView === 'templates' ? '模板中心' : activeView === 'rendering' ? '渲染与归档' : activeView === 'editor' ? '文书编辑' : '文书工作台' }}</strong></div>
+        <div class="toolbar-context">
+          <span class="toolbar-kicker">DOCUMENT CENTER</span>
+          <strong>{{ activeView === 'template-designer' ? '模板设计器' : activeView === 'templates' ? '模板中心' : activeView === 'rendering' ? '渲染与归档' : activeView === 'editor' ? '文书编辑' : '文书工作台' }}</strong>
+          <small v-if="activeView === 'template-designer' && selectedTemplateId">{{ templateDraft.name }} | {{ templateDraft.code }} | v{{ templateDraft.version || 1 }}</small>
+        </div>
         <div class="toolbar-actions">
-          <ElButton v-if="activeView !== 'templates'" text :icon="Refresh" :loading="isLoading" @click="refreshAllWithConfirmation">刷新</ElButton>
-          <ElButton v-if="activeView !== 'templates'" type="primary" :icon="Plus" @click="startNewDocument">新建文书</ElButton>
+          <template v-if="activeView === 'template-designer'">
+            <ElButton :icon="Back" :disabled="isSaving || templatePublishing" @click="returnToTemplateCenter">返回模板中心</ElButton>
+            <ElButton :icon="Printer" :disabled="!templateDraft.bodyHtml.trim() || isLoading || isSaving || templatePublishing" @click="printCurrentTemplate">试打模板</ElButton>
+            <ElButton :loading="templatePublishing" :disabled="!selectedTemplateId || isLoading || isSaving || templatePublishing" @click="publishCurrentTemplate">发布版本</ElButton>
+            <ElButton type="primary" :loading="isSaving" :disabled="!selectedTemplateId || isLoading || templatePublishing" @click="saveCurrentTemplate()">保存模板</ElButton>
+          </template>
+          <template v-else>
+            <ElButton v-if="activeView !== 'templates'" text :icon="Refresh" :loading="isLoading" @click="refreshAllWithConfirmation">刷新</ElButton>
+            <ElButton v-if="activeView !== 'templates'" type="primary" :icon="Plus" @click="startNewDocument">新建文书</ElButton>
+          </template>
         </div>
       </header>
       <ElAlert v-if="serviceError" class="document-platform-alert" type="warning" :closable="false" show-icon :title="serviceError" />
@@ -2826,6 +3152,7 @@ onBeforeUnmount(() => {
           :loading="isLoading"
           :total="templateTotal"
           :active-template-id="selectedTemplateId"
+          :edit-loading-id="templateInfoLoadingId"
           :status-changing-ids="statusChangingTemplateIds"
           height="calc(100vh - 118px)"
           @filter-change="handleTemplateMaintenanceQuery"
@@ -2833,8 +3160,9 @@ onBeforeUnmount(() => {
           @refresh="handleTemplateMaintenanceQuery"
           @page-change="handleTemplateMaintenanceQuery"
           @create="startNewTemplate"
-          @select="openTemplateDrawer"
-          @edit="openTemplateDrawer"
+          @select="selectTemplateMaintenanceRow"
+          @edit="openTemplateInfoEditor"
+          @design="openTemplateDesigner"
           @status-change="handleTemplateStatusChange"
         >
           <template #actions>
@@ -2842,61 +3170,18 @@ onBeforeUnmount(() => {
           </template>
         </DocumentTemplateMaintenanceLayout>
       </section>
-      <section v-else class="platform-view rendering-view"><div class="rendering-toolbar"><div><strong>渲染与归档</strong><span>Go 渲染服务负责生成 PDF；浏览器加载真实 PDF 后打开打印对话框。</span></div><ElButton :icon="Refresh" @click="loadRenderJobs">刷新任务</ElButton></div><div class="rendering-grid"><section class="rendering-jobs"><ElEmpty v-if="!renderJobs.length" description="暂无渲染任务" /><div v-for="job in renderJobs" :key="job.id" class="render-job-row" :class="{active: previewJobId === String(job.id)}" @click="void previewPdf(job)"><span class="job-icon"><Check v-if="job.status === 'SUCCEEDED'" /><Clock v-else /></span><span><strong>文书 #{{ job.documentId }}</strong><small>{{ formatDate(job.createdAt) }} · {{ job.status === 'SUCCEEDED' ? 'PDF 已生成' : job.status === 'FAILED' ? job.errorMessage : '等待渲染服务处理' }}</small></span><ElButton v-if="job.hasOutput" text :icon="Printer" @click.stop="printPdf(job)">打印</ElButton></div></section><section class="pdf-preview-panel"><div class="panel-heading"><div><h2>PDF 预览</h2><span>预览文件来自渲染服务</span></div><ElButton v-if="previewJob?.hasOutput" type="primary" :icon="Printer" @click="printPdf(previewJob)">打印 PDF</ElButton></div><iframe v-if="pdfUrl" :src="pdfUrl" title="文书 PDF 预览"></iframe><ElEmpty v-else description="选择一个已完成的渲染任务查看 PDF" /></section></div></section>
-    </main>
+      <section v-else-if="activeView === 'rendering'" class="platform-view rendering-view"><div class="rendering-toolbar"><div><strong>渲染与归档</strong><span>Go 渲染服务负责生成 PDF；浏览器加载真实 PDF 后打开打印对话框。</span></div><ElButton :icon="Refresh" @click="loadRenderJobs">刷新任务</ElButton></div><div class="rendering-grid"><section class="rendering-jobs"><ElEmpty v-if="!renderJobs.length" description="暂无渲染任务" /><div v-for="job in renderJobs" :key="job.id" class="render-job-row" :class="{active: previewJobId === String(job.id)}" @click="void previewPdf(job)"><span class="job-icon"><Check v-if="job.status === 'SUCCEEDED'" /><Clock v-else /></span><span><strong>文书 #{{ job.documentId }}</strong><small>{{ formatDate(job.createdAt) }} · {{ job.status === 'SUCCEEDED' ? 'PDF 已生成' : job.status === 'FAILED' ? job.errorMessage : '等待渲染服务处理' }}</small></span><ElButton v-if="job.hasOutput" text :icon="Printer" @click.stop="printPdf(job)">打印</ElButton></div></section><section class="pdf-preview-panel"><div class="panel-heading"><div><h2>PDF 预览</h2><span>预览文件来自渲染服务</span></div><ElButton v-if="previewJob?.hasOutput" type="primary" :icon="Printer" @click="printPdf(previewJob)">打印 PDF</ElButton></div><iframe v-if="pdfUrl" :src="pdfUrl" title="文书 PDF 预览"></iframe><ElEmpty v-else description="选择一个已完成的渲染任务查看 PDF" /></section></div></section>
 
-    <EmisDrawer
-      v-model="templateDrawerVisible"
-      :title="templateDrawerCreating ? '新增文书模板' : `编辑模板 · ${templateDraft.name || templateDraft.code || ''}`"
-      size="min(1480px, 98vw)"
-      append-to-body
-      destroy-on-close
-      :before-close="beforeCloseTemplateDrawer"
-    >
-      <section class="template-detail template-drawer-content">
-        <div class="detail-toolbar">
-          <div><strong>{{ templateDraft.name || '新增模板' }}</strong><span>{{ templateDrawerCreating ? '保存后即完成新增' : `当前版本 v${templateDraft.version || 1}，保存后生成新草稿版本` }}</span></div>
-          <div>
-            <ElButton :icon="Printer" :disabled="!templateDraft.bodyHtml.trim()" @click="printCurrentTemplate">试打模板</ElButton>
-            <ElButton v-if="!templateDrawerCreating" :disabled="!selectedTemplateId" @click="publishCurrentTemplate">发布版本</ElButton>
-            <ElButton type="primary" :loading="isSaving" @click="saveCurrentTemplate">保存模板</ElButton>
-          </div>
-        </div>
-
-        <div class="template-form-grid template-maintenance-form">
-          <label>模板编码<ElInput v-model="templateDraft.code" placeholder="例如 emergency-first-course" /></label>
-          <label>模板名称<ElInput v-model="templateDraft.name" placeholder="例如 急诊首次病程记录" /></label>
-          <label>纸张<ElSelect v-model="templateDraft.paperSize"><ElOption label="A4" value="A4" /><ElOption label="A3" value="A3" /><ElOption label="标签纸" value="LABEL" /></ElSelect></label>
-          <label>方向<ElSelect v-model="templateDraft.orientation"><ElOption label="纵向" value="PORTRAIT" /><ElOption label="横向" value="LANDSCAPE" /></ElSelect></label>
-          <label>上边距（mm）<ElInputNumber v-model="templateDraft.margins.top" :min="0" :max="100" controls-position="right" /></label>
-          <label>右边距（mm）<ElInputNumber v-model="templateDraft.margins.right" :min="0" :max="100" controls-position="right" /></label>
-          <label>下边距（mm）<ElInputNumber v-model="templateDraft.margins.bottom" :min="0" :max="100" controls-position="right" /></label>
-          <label>左边距（mm）<ElInputNumber v-model="templateDraft.margins.left" :min="0" :max="100" controls-position="right" /></label>
-          <label>文书类型
-            <ElSelect v-model="templateDraft.templateType" filterable allow-create default-first-option placeholder="选择或输入文书类型">
-              <ElOption v-for="type in templateTypeOptions" :key="type" :label="type" :value="type" />
-            </ElSelect>
-          </label>
-          <label>适用科室
-            <ElSelect :model-value="Number(templateDraft.departmentId || 0)" filterable @change="updateTemplateDepartment">
-              <ElOption label="全部科室" :value="0" />
-              <ElOption v-for="department in departments" :key="department.departmentId" :label="department.departmentName" :value="department.departmentId" />
-            </ElSelect>
-          </label>
-          <label>排序<ElInputNumber v-model="templateDraft.sortOrder" :min="0" :max="9999" controls-position="right" /></label>
-          <label class="template-enabled-field">模板状态<ElSwitch v-model="templateDraft.enabled" inline-prompt active-text="启用" inactive-text="停用" /></label>
-          <label class="template-description-field">模板说明<ElInput v-model="templateDraft.description" type="textarea" :rows="2" placeholder="说明模板用途和适用范围" /></label>
-        </div>
-
+      <section v-else-if="activeView === 'template-designer'" class="platform-view template-designer-view">
+        <ElEmpty v-if="!isLoading && !selectedTemplateId" description="模板信息不可用，请从模板中心重新进入">
+          <ElButton type="primary" :icon="Back" @click="returnToTemplateCenter">返回模板中心</ElButton>
+        </ElEmpty>
+        <section v-else class="template-detail template-designer-content">
         <div class="template-designer-heading">
-          <strong>模板设计</strong>
+          <strong>文书内容设计</strong>
           <div class="template-designer-switches">
             <div class="designer-mode-switch" role="tablist" aria-label="模板区域">
               <button v-for="region in templateRegionOptions" :key="region.value" type="button" role="tab" :aria-selected="templateDesignerRegion === region.value" :class="{active: templateDesignerRegion === region.value}" @click="setTemplateDesignerRegion(region.value)">{{ region.label }}</button>
-            </div>
-            <div class="designer-mode-switch" role="tablist" aria-label="模板编辑模式">
-              <button type="button" role="tab" :aria-selected="templateDesignerMode === 'visual'" :class="{active: templateDesignerMode === 'visual'}" @click="setTemplateDesignerMode('visual')">可视化</button>
-              <button type="button" role="tab" :aria-selected="templateDesignerMode === 'code'" :class="{active: templateDesignerMode === 'code'}" @click="setTemplateDesignerMode('code')">HTML / CSS</button>
             </div>
           </div>
         </div>
@@ -2906,13 +3191,14 @@ onBeforeUnmount(() => {
           <button v-for="token in ['patient.name', 'patient.visitNo', 'document.title', 'document.content', 'document.date', 'doctor.name', 'hospital.name', 'page.number', 'page.count']" :key="token" type="button" @mousedown.prevent="insertTemplateToken(token)">{{ token }}</button>
         </div>
 
-        <div v-if="templateDesignerMode === 'visual'" class="template-visual-designer">
+        <div class="template-visual-designer">
           <DocumentEditorToolbar
             :editor="templateEditor"
             :revision="templateEditorRevision"
             :is-dirty="templateDirty"
             :is-saving="isSaving"
             :is-rendering="false"
+            :can-mutate="true"
             :can-save="Boolean(templateDraft.code?.trim() && templateDraft.name?.trim())"
             :can-render="Boolean(templateDraft.bodyHtml.trim())"
             save-label="保存模板"
@@ -2961,14 +3247,23 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
-        <div v-else class="template-code-grid">
-          <label><span>正文 HTML</span><textarea v-model="templateDraft.bodyHtml" spellcheck="false" placeholder="正文 HTML 模板"></textarea></label>
-          <label><span>打印 CSS</span><textarea v-model="templateDraft.printCss" spellcheck="false" placeholder="@page { size: A4 portrait; }"></textarea></label>
-          <label><span>页眉 HTML</span><textarea v-model="templateDraft.headerHtml" spellcheck="false" placeholder="可选，支持 hospital.name 和页码变量"></textarea></label>
-          <label><span>页脚 HTML</span><textarea v-model="templateDraft.footerHtml" spellcheck="false" placeholder="可选，支持 page.number / page.count"></textarea></label>
-        </div>
+        </section>
       </section>
-    </EmisDrawer>
+    </main>
+
+    <DocumentTemplateCreateDialog
+      v-model="templateCreateDialogVisible"
+      :mode="templateInfoDialogMode"
+      :initial-value="templateInfoTarget"
+      :departments="departments"
+      :template-types="templateTypeOptions"
+      :default-department-id="Number(props.user?.deptId || 0)"
+      :default-sort-order="Math.max(templateTotal, templates.length) + 1"
+      :saving="templateCreating"
+      :error="templateCreateError"
+      @create="createTemplateFromBasicInfo"
+      @update="updateTemplateBasicInfo"
+    />
 
     <EmisDrawer v-model="readonlyDrawerVisible" :title="readonlyDocument?.title || '文书只读查看'" size="min(900px, 98vw)" append-to-body destroy-on-close>
       <ElSkeleton v-if="readonlyLoading" :rows="10" animated />
@@ -2986,6 +3281,9 @@ onBeforeUnmount(() => {
       v-model="periodontalDrawerVisible"
       :mode="periodontalChartMode"
       :patient-name="String(documentDraft.patientName || '')"
+      :paper-content-width-mm="periodontalInsertTarget === 'template'
+        ? templatePaperLayout.contentWidthMm
+        : documentPaperLayout.contentWidthMm"
       @insert="insertPeriodontalChart"
     />
 
@@ -3072,6 +3370,9 @@ onBeforeUnmount(() => {
 <style scoped>
 .document-platform-page { display: grid; min-height: 100%; grid-template-columns: 218px minmax(0, 1fr); color: #1e2a36; background: #f4f6f8; }.document-platform-sidebar { display: flex; min-width: 0; flex-direction: column; border-right: 1px solid #dfe5ea; background: #fbfcfd; }.document-platform-brand { display: flex; align-items: center; gap: 10px; min-height: 68px; padding: 0 18px; border-bottom: 1px solid #e5eaee; }.brand-mark { display: grid; width: 30px; height: 30px; place-items: center; color: #fff; background: #1779ad; border-radius: 6px; }.brand-mark svg { width: 17px; }.document-platform-brand strong, .document-platform-brand small { display: block; }.document-platform-brand small { margin-top: 3px; color: #78909c; font-size: 10px; letter-spacing: .04em; }.document-platform-nav { display: grid; gap: 3px; padding: 16px 10px; }.document-platform-nav button { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 12px; border: 0; color: #526271; background: transparent; cursor: pointer; text-align: left; font: inherit; font-size: 13px; }.document-platform-nav button svg { width: 16px; }.document-platform-nav button:hover { color: #1b6f98; background: #edf5f8; }.document-platform-nav button.active { color: #126a91; background: #e5f1f5; font-weight: 650; }.document-platform-sidebar-footer { display: flex; align-items: center; gap: 7px; margin-top: auto; padding: 16px; border-top: 1px solid #e5eaee; color: #83919c; font-size: 11px; }.service-dot { width: 7px; height: 7px; border-radius: 50%; background: #cf923e; }.service-dot.online { background: #4d9b78; }
 .document-platform-page.embedded { grid-template-columns: minmax(0, 1fr); }
+.document-platform-page.template-designer-only { min-height: 100%; background: #eef1f3; }
+.toolbar-context { min-width: 0; flex-wrap: wrap; }
+.toolbar-context small { min-width: 0; color: #71818d; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .document-platform-main { min-width: 0; min-height: 100%; overflow: auto; }.document-platform-toolbar { display: flex; min-height: 68px; align-items: center; justify-content: space-between; gap: 16px; padding: 0 24px; border-bottom: 1px solid #dfe5ea; background: #fff; }.toolbar-context { display: flex; align-items: baseline; gap: 11px; }.toolbar-kicker { color: #7d909d; font-size: 10px; letter-spacing: .1em; }.toolbar-context strong { font-size: 18px; font-weight: 650; }.toolbar-actions { display: flex; gap: 8px; }.document-platform-alert { margin: 14px 24px 0; }.document-platform-skeleton { margin: 22px 24px; }.platform-view { padding: 22px 24px 28px; }.summary-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid #dfe5ea; background: #fff; }.summary-strip > div { min-height: 108px; padding: 17px 18px; border-right: 1px solid #e5eaee; }.summary-strip > div:last-child { border-right: 0; }.summary-strip span, .summary-strip small { display: block; color: #71818d; font-size: 12px; }.summary-strip strong { display: block; margin: 10px 0 4px; color: #1b6f98; font-size: 25px; font-weight: 650; }.workspace-grid, .rendering-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, .65fr); gap: 14px; margin-top: 18px; }.platform-panel, .editor-document-list, .editor-canvas-panel, .editor-inspector, .rendering-jobs, .pdf-preview-panel { min-width: 0; border: 1px solid #dfe5ea; background: #fff; }.panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 18px 12px; border-bottom: 1px solid #e5eaee; }.panel-heading h2 { margin: 0; font-size: 15px; }.panel-heading span, .panel-heading > div > span { display: block; margin-top: 4px; color: #778894; font-size: 12px; }.document-list, .template-list { padding: 7px 10px; }.document-row, .template-row, .catalog-item { display: flex; width: 100%; align-items: center; gap: 10px; min-height: 58px; padding: 8px; border: 0; border-bottom: 1px solid #eef1f3; color: inherit; background: #fff; cursor: pointer; text-align: left; font: inherit; }.document-row:hover, .template-row:hover, .catalog-item:hover { background: #f7fafb; }.document-row-icon { display: grid; width: 28px; height: 28px; place-items: center; color: #1779ad; background: #edf5f8; border-radius: 4px; }.document-row-copy, .template-row > span:first-child, .catalog-item > span:first-child { min-width: 0; flex: 1; }.document-row-copy strong, .document-row-copy small, .template-row strong, .template-row small, .catalog-item strong, .catalog-item small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.document-row-copy strong, .template-row strong, .catalog-item strong { font-size: 13px; }.document-row-copy small, .template-row small, .catalog-item small { margin-top: 4px; color: #7b8b96; font-size: 11px; }.status-badge { flex: 0 0 auto; padding: 3px 6px; border: 1px solid #d7e0e5; color: #71818d; font-size: 11px; }.status-badge.is-published, .status-badge.is-ready, .status-badge.is-succeeded { border-color: #b7dbc6; color: #327d5a; background: #f1faf4; }.status-badge.is-draft, .status-badge.is-rendering, .status-badge.is-running { border-color: #ead1a9; color: #966b25; background: #fff9ec; }.status-badge.is-archived, .status-badge.is-failed { border-color: #e4c1c1; color: #a65d5d; background: #fff7f7; }
 .editor-view { display: grid; min-height: calc(100vh - 68px); grid-template-columns: 218px minmax(420px, 1fr) 260px; gap: 14px; }.section-toolbar, .editor-toolbar, .detail-toolbar, .rendering-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }.section-toolbar { min-height: 48px; padding: 0 12px; border-bottom: 1px solid #e5eaee; }.editor-document-list > .el-input { width: calc(100% - 20px); margin: 10px; }.editor-list-scroll { max-height: calc(100vh - 210px); overflow: auto; }.editor-document-row { display: block; width: 100%; padding: 11px 12px; border: 0; border-bottom: 1px solid #eef1f3; background: #fff; color: #364654; cursor: pointer; text-align: left; }.editor-document-row:hover { background: #f7fafb; }.editor-document-row.active { background: #eaf4f7; box-shadow: inset 3px 0 #1779ad; }.editor-document-row strong, .editor-document-row span, .editor-document-row small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.editor-document-row span, .editor-document-row small { margin-top: 4px; color: #7a8994; font-size: 11px; }.editor-toolbar { min-height: 48px; padding: 0 12px; border-bottom: 1px solid #e5eaee; }.editor-toolbar-group { display: flex; align-items: center; gap: 2px; }.editor-toolbar .pressed { color: #126a91; background: #eaf4f7; }.dirty-indicator { margin-right: 8px; color: #a36e25; font-size: 11px; }.editor-host { min-height: 600px; padding: 34px 44px 80px; background: #fff; }.editor-host :deep(.ProseMirror) { min-height: 520px; outline: none; color: #273845; font-family: Georgia, 'Times New Roman', serif; font-size: 15px; line-height: 1.75; }.editor-host :deep(.ProseMirror h1) { margin: 0 0 20px; font-size: 24px; }.editor-host :deep(.ProseMirror h2) { margin: 22px 0 10px; font-size: 19px; }.editor-host :deep(.ProseMirror ul), .editor-host :deep(.ProseMirror ol) { padding-left: 24px; }.editor-inspector { overflow: auto; }.inspector-section { padding: 16px; border-bottom: 1px solid #e5eaee; }.inspector-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 13px; }.inspector-heading span { color: #87949d; font-size: 11px; }.inspector-section label { display: grid; gap: 6px; margin-bottom: 12px; color: #556673; font-size: 12px; }.token-grid { display: flex; flex-wrap: wrap; gap: 6px; }.token-grid button { padding: 5px 7px; border: 1px solid #d8e2e7; color: #246b89; background: #f5fafb; cursor: pointer; font: inherit; font-size: 11px; }.inspector-note { display: flex; gap: 8px; color: #80909b; font-size: 11px; line-height: 1.55; }.inspector-note svg { width: 14px; flex: 0 0 auto; }
 .rendering-toolbar { align-items: center; }.template-center-grid { display: grid; min-height: 650px; grid-template-columns: 280px minmax(0, 1fr); border: 1px solid #dfe5ea; background: #fff; }.template-catalog { border-right: 1px solid #dfe5ea; }.catalog-heading { display: flex; justify-content: space-between; padding: 16px; border-bottom: 1px solid #e5eaee; }.catalog-heading span { color: #82919b; font-size: 11px; }.catalog-item { justify-content: space-between; }.catalog-item.active { color: #126a91; background: #eaf4f7; box-shadow: inset 3px 0 #1779ad; }.template-detail { min-width: 0; padding-bottom: 20px; }.detail-toolbar { padding: 15px 18px; border-bottom: 1px solid #e5eaee; }.detail-toolbar > div:last-child { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }.detail-toolbar > div:last-child .el-button + .el-button { margin-left: 0; }.detail-toolbar strong, .detail-toolbar span { display: block; }.detail-toolbar span { margin-top: 4px; color: #83919c; font-size: 11px; }.template-form-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 18px; }.template-form-grid label, .template-code-grid label { display: grid; gap: 6px; color: #566774; font-size: 12px; }.template-code-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 18px 18px; }.template-code-grid textarea { min-height: 260px; padding: 10px; border: 1px solid #d8e2e7; color: #334552; background: #fbfcfd; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.55; resize: vertical; }.rendering-toolbar { padding-bottom: 16px; border-bottom: 1px solid #dfe5ea; }.rendering-toolbar strong, .rendering-toolbar span { display: block; }.rendering-toolbar span { margin-top: 4px; color: #7c8c96; font-size: 12px; }.render-job-row { display: flex; align-items: center; gap: 10px; min-height: 68px; padding: 10px 14px; border-bottom: 1px solid #eef1f3; background: #fff; color: #334552; cursor: pointer; }.render-job-row:hover, .render-job-row.active { background: #f5fafb; }.render-job-row > span:nth-child(2) { min-width: 0; flex: 1; }.render-job-row strong, .render-job-row small { display: block; }.render-job-row small { margin-top: 4px; color: #82919b; font-size: 11px; }.job-icon { display: grid; width: 26px; height: 26px; place-items: center; color: #327d5a; background: #f1faf4; border-radius: 4px; }.job-icon svg { width: 14px; }.pdf-preview-panel iframe { display: block; width: calc(100% - 28px); height: 650px; margin: 14px; border: 1px solid #dfe5ea; background: #eef2f4; }.pdf-preview-panel > .el-empty { min-height: 440px; }
@@ -3158,14 +3459,17 @@ onBeforeUnmount(() => {
 .template-paper { min-width: 0; }
 @media (max-width: 850px) { .editor-host { padding: 0; }.document-editor-stage { padding: 12px 12px 32px; }.template-designer-heading { align-items: flex-start; flex-direction: column; }.template-designer-switches { justify-content: flex-start; } }
 .template-view { min-height: 0; }
-.template-drawer-content { min-width: 0; padding-bottom: 12px; }
+.template-designer-view { min-height: 0; padding: 12px 16px 24px; }
+.template-designer-view > .el-empty { min-height: calc(100vh - 150px); background: #fff; }
+.template-designer-content { min-width: 0; padding-bottom: 12px; background: #fff; }
+.template-designer-content .detail-toolbar > div:last-child { display: block; }
 .template-maintenance-form { grid-template-columns: repeat(4, minmax(180px, 1fr)); padding-bottom: 10px; border-bottom: 1px solid #e5eaee; }
 .template-maintenance-form :deep(.el-input-number), .template-maintenance-form :deep(.el-select) { width: 100%; }
 .template-enabled-field { align-content: start; }
 .template-enabled-field :deep(.el-switch) { min-height: 32px; justify-self: start; }
 .template-description-field { grid-column: span 2; }
-.template-drawer-content .template-designer-heading { padding-top: 10px; }
-.template-drawer-content .template-visual-designer { margin-bottom: 0; }
+.template-designer-content .template-designer-heading { padding-top: 10px; }
+.template-designer-content .template-visual-designer { margin-bottom: 0; }
 .template-token-strip { display: flex; min-height: 40px; align-items: center; flex-wrap: wrap; gap: 5px; margin: 0 12px; padding: 5px 9px; border: 1px solid #d8e2e7; border-bottom: 0; background: #f8fafb; }
 .template-token-strip > span { margin-right: 4px; color: #60727e; font-size: 11px; }
 .template-token-strip button { min-height: 28px; padding: 0 7px; border: 1px solid #d6e0e5; border-radius: 3px; color: #246b89; background: #fff; cursor: pointer; font: inherit; font-size: 11px; }
@@ -3182,6 +3486,7 @@ onBeforeUnmount(() => {
 .template-visual-host :deep(.ProseMirror-focused) { outline: none; }
 .editor-template-shell :deep(.document-protected-block) { position: relative; margin: 10px 0 4px; padding: 10px 12px; border: 1px solid #dce5e9; border-left: 3px solid #6f8fa0; background: #f8fafb; break-inside: auto; }
 .document-page-deck:not(.is-label) .editor-template-shell :deep(figure[data-periodontal-chart]), .template-page-deck:not(.is-label) .template-visual-host :deep(figure[data-periodontal-chart]) { break-inside: auto !important; }
+.document-page-deck:not(.is-label) .editor-template-shell :deep(figure[data-periodontal-chart-type="periodontal"]), .template-page-deck:not(.is-label) .template-visual-host :deep(figure[data-periodontal-chart-type="periodontal"]) { width: 1100px !important; max-width: none !important; overflow: visible !important; zoom: var(--periodontal-chart-scale) !important; }
 .editor-template-shell :deep(.document-protected-block.is-template) { border-left-color: #1779ad; background: #f5fafb; }
 .editor-template-shell :deep(.document-protected-inline) { border-radius: 2px; cursor: default; }
 .editor-template-shell :deep(.document-inline-entry) { display: grid; grid-template-columns: max-content minmax(8em, 1fr); align-items: stretch; column-gap: 12px; min-width: 0; margin: 10px 0 4px; padding: 10px 12px; border: 1px solid #dce5e9; border-left: 3px solid #1779ad; background: #f5fafb; break-inside: avoid; }

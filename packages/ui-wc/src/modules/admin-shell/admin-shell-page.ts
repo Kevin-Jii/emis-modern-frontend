@@ -344,7 +344,11 @@ export class AdminShell extends LitElement {
   }
 
   private persistAuth(profile: AdminUserProfile, token: string) {
-    authStore.getState().setAuth({token, user: profile});
+    if (token) {
+      authStore.getState().setAuth({token, user: profile});
+      return;
+    }
+    authStore.getState().setUser(profile);
   }
 
   private normalizeUserProfile(value: unknown): AdminUserProfile | null {
@@ -398,16 +402,8 @@ export class AdminShell extends LitElement {
     }
 
     const token = this.authToken();
-    if (!token) {
-      this.userInfoState = 'error';
-      const message = '未找到持久化登录 token';
-      this.dispatchEvent(new CustomEvent('emis-user-error', {bubbles: true, composed: true, detail: {message}}));
-      this.showAuthNotice('error', `登录身份获取失败：${message}`);
-      return;
-    }
-
     const userInfoUrl = this.userInfoUrl || DEFAULT_USER_INFO_URL;
-    const requestKey = `${userInfoUrl}|${token}`;
+    const requestKey = `${userInfoUrl}|${token || 'cookie-session'}`;
     if (this.lastUserInfoRequestKey === requestKey && this.userInfoState !== 'error') return;
     this.lastUserInfoRequestKey = requestKey;
     this.userInfoState = 'loading';
@@ -443,9 +439,8 @@ export class AdminShell extends LitElement {
       const menuUrl = (this.menuUrl || DEFAULT_MENU_URL).trim();
       if (!menuUrl) throw new Error('未配置项目 ID，无法请求项目权限菜单');
       const token = this.authToken();
-      if (!token) throw new Error('未找到持久化登录 token');
       const payload = await queryClient.fetchQuery({
-        queryKey: ['project-session', menuUrl, token],
+        queryKey: ['project-session', menuUrl, token || 'cookie-session'],
         queryFn: () => fetchProjectSession(menuUrl, token),
         staleTime: 5 * 60 * 1000
       });
