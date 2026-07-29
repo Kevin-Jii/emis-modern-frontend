@@ -8,7 +8,6 @@
 - `apps/doctor-remote`：医生工作站独立构建入口，可单独部署；同一页面也可由应用中心直接加载。
 - `apps/first-aid-web`：急救中心管理系统独立应用，承接旧 `emergency-vue` 的分阶段迁移。
 - `apps/dynamic-form-web`：动态表单平台独立应用，为急诊、急救及后续业务项目提供共享表单能力。
-- `apps/identity-web`：独立的统一身份门户前端实验项目，不是急诊综合系统应用中心。
 - `plugins`：框架无关的业务插件；评分评估是首个接入插件运行时的业务模块。
 - `packages/plugin-contract`：插件 manifest、路由、权限、宿主上下文、适配器和生命周期契约。
 - `packages/plugin-runtime`：插件注册、校验、启停、卸载和跨框架组件解析器。
