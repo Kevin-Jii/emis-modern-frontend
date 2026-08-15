@@ -43,8 +43,9 @@ function installResponsiveShellStyles(shell: ResponsiveAdminShellElement) {
   style.dataset.aestheticResponsive = '';
   style.textContent = `
     @media (max-width: 680px) {
-      .topbar { padding: 0 48px 0 12px; }
-      .topbar-actions { display: none; }
+      .topbar { padding: 0 56px 0 12px !important; }
+      .brand { max-width: 100%; }
+      .topbar-actions { display: none !important; }
       .auth-notice {
         right: 10px;
         left: 10px;

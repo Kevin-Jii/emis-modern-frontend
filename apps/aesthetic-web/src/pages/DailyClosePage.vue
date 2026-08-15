@@ -34,15 +34,8 @@ async function loadDailyClose() {
   try {
     const requests = await listAllDailyCloseReopenRequests(apiContext.value, {status: 'PENDING'});
     permissions.value = requests.permissions;
-    try {
-      summary.value = await fetchDailyClose(apiContext.value, businessDate.value);
-    } catch (error) {
-      if (error instanceof Error && 'status' in error && error.status === 404) {
-        summary.value = {dailyClosureId: 0, businessDate: businessDate.value, orderCount: 0, paymentCount: 0, gross: '0.00', refund: '0.00', net: '0.00', status: 'OPEN', version: 0};
-      } else {
-        throw error;
-      }
-    }
+    summary.value = await fetchDailyClose(apiContext.value, businessDate.value)
+      || {dailyClosureId: 0, businessDate: businessDate.value, orderCount: 0, paymentCount: 0, gross: '0.00', refund: '0.00', net: '0.00', status: 'OPEN', version: 0};
     reopenRequest.value = requests.items.find((request) => request.dailyClosureId === summary.value?.dailyClosureId) || null;
     reopenMode.value = null;
   } catch (error) {

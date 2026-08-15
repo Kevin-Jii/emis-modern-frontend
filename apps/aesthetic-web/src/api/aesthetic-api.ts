@@ -615,7 +615,9 @@ export function saveFollowupResult(context: AestheticApiContext, followUpId: num
 }
 
 export function fetchDailyClose(context: AestheticApiContext, businessDate: string) {
-  return requestAesthetic<DailyCloseSummary>(context, `/daily-closes/${encodeURIComponent(businessDate)}`);
+  return requestAesthetic<DailyCloseSummary | null>(context, `/daily-closes/${encodeURIComponent(businessDate)}`, {
+    query: {allowMissing: true}
+  });
 }
 
 export function closeBusinessDay(context: AestheticApiContext, businessDate: string) {

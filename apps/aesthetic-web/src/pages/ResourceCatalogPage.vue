@@ -13,7 +13,7 @@ import {
 import {
   createPackageRecord, createWorkSchedule, listAllCatalogOptions, listAllEmployeeSchedules, listAllResourceOptions,
   listAllShiftDefinitions, listAllStores, listPackageRecords, listWorkSchedules, type AestheticStore,
-  type CatalogOption, type EmployeeSchedule, type PackageInput, type PackageRecord, type ResourceOption,
+  type CatalogOption, type EmployeeSchedule, type PackageInput, type PackageItemInput, type PackageRecord, type ResourceOption,
   type ShiftDefinition, type WorkSchedule, type WorkScheduleInput
 } from '../api/operations-api';
 import {searchProjectDirectoryUsers, type ProjectDirectoryUser} from '../api/platform-directory-api';
@@ -21,8 +21,12 @@ import PageHeader from '../components/PageHeader.vue';
 import RequestState from '../components/RequestState.vue';
 import {useRequestState} from '../composables/request-state';
 import {shanghaiBusinessDate, shanghaiLocalDateTime} from '../business-date';
+import {isSelectedId} from '../form-selection';
 
 type CatalogTab = 'TREATMENT_ITEM' | 'PACKAGE' | 'RESOURCE' | 'SCHEDULE';
+type PackageItemDraft = Omit<PackageItemInput, 'catalogItemId'> & {catalogItemId?: number};
+type PackageDraft = Omit<PackageInput, 'items'> & {items: PackageItemDraft[]};
+type WorkScheduleDraft = Omit<WorkScheduleInput, 'resourceId'> & {resourceId?: number};
 
 const props = defineProps<{projectId: string; apiBaseUrl: string; accessToken?: string}>();
 const activeTab = ref<CatalogTab>('TREATMENT_ITEM');
@@ -45,8 +49,8 @@ const permissions = ref<AestheticPermissions | null>(null);
 const drawerOpen = ref(false);
 const drawerMode = ref<'CATALOG' | 'PACKAGE' | 'SCHEDULE'>('CATALOG');
 const form = reactive<CatalogInput>({resourceType: 'TREATMENT_ITEM', code: '', name: '', category: '', price: '0.00', unit: '', durationMinutes: 30, externalUserId: undefined, departmentId: undefined, aestheticStoreId: undefined, status: 'ACTIVE', version: 1});
-const packageForm = reactive<PackageInput>({packageCode: '', name: '', price: '0.00', status: 'ACTIVE', items: []});
-const scheduleForm = reactive<WorkScheduleInput>({resourceId: 0, aestheticStoreId: undefined, shiftDefinitionId: undefined, employeeScheduleId: undefined, scheduleDate: shanghaiBusinessDate(), startTime: '09:00', endTime: '18:00', capacity: 1});
+const packageForm = reactive<PackageDraft>({packageCode: '', name: '', price: '0.00', status: 'ACTIVE', items: []});
+const scheduleForm = reactive<WorkScheduleDraft>({resourceId: undefined, aestheticStoreId: undefined, shiftDefinitionId: undefined, employeeScheduleId: undefined, scheduleDate: shanghaiBusinessDate(), startTime: '09:00', endTime: '18:00', capacity: 1});
 const {isLoading, isForbidden, isSubmitting, accessError, begin, fail, finish} = useRequestState();
 const apiContext = computed<AestheticApiContext>(() => props);
 const drawerTitle = computed(() => ({CATALOG: '新增目录资源', PACKAGE: '新建项目套餐', SCHEDULE: '新增资源排班'}[drawerMode.value]));
@@ -170,7 +174,7 @@ async function openCreate() {
     addPackageItem();
   } else if (activeTab.value === 'SCHEDULE') {
     drawerMode.value = 'SCHEDULE';
-    Object.assign(scheduleForm, {resourceId: 0, aestheticStoreId: undefined, shiftDefinitionId: undefined, employeeScheduleId: undefined, scheduleDate: shanghaiBusinessDate(), startTime: '09:00', endTime: '18:00', capacity: 1});
+    Object.assign(scheduleForm, {resourceId: undefined, aestheticStoreId: undefined, shiftDefinitionId: undefined, employeeScheduleId: undefined, scheduleDate: shanghaiBusinessDate(), startTime: '09:00', endTime: '18:00', capacity: 1});
     try {
       if (!resourceOptions.value.length) {
         const resources = await listAllResourceOptions(apiContext.value, {status: 'ACTIVE'});
@@ -197,14 +201,14 @@ async function openCreate() {
 }
 
 function addPackageItem() {
-  packageForm.items.push({catalogItemId: 0, quantity: 1, unitPrice: '0.00'});
+  packageForm.items.push({catalogItemId: undefined, quantity: 1, unitPrice: '0.00'});
 }
 
 function removePackageItem(index: number) {
   if (packageForm.items.length > 1) packageForm.items.splice(index, 1);
 }
 
-function selectPackageCatalog(index: number, catalogItemId: number) {
+function selectPackageCatalog(index: number, catalogItemId?: number) {
   const item = catalogOptions.value.find((option) => option.catalogItemId === catalogItemId);
   if (item) packageForm.items[index]!.unitPrice = item.price;
 }
@@ -221,7 +225,7 @@ function selectResourceType(resourceType: string) {
   form.aestheticStoreId = undefined;
 }
 
-function selectScheduleResource(resourceId: number) {
+function selectScheduleResource(resourceId?: number) {
   const resource = resourceOptions.value.find(item => item.resourceId === resourceId);
   scheduleForm.shiftDefinitionId = undefined;
   scheduleForm.employeeScheduleId = undefined;
@@ -266,25 +270,31 @@ async function submitCatalog() {
 
 async function submitPackage() {
   const price = normalizeMoneyInput(packageForm.price);
-  const items = packageForm.items.map((item) => ({...item, unitPrice: normalizeMoneyInput(item.unitPrice) || ''}));
-  if (!packageForm.packageCode.trim() || !packageForm.name.trim() || !price || !items.length || items.some((item) => !item.catalogItemId || item.quantity <= 0 || !item.unitPrice)) {
+  const itemDrafts = packageForm.items.map((item) => ({...item, unitPrice: normalizeMoneyInput(item.unitPrice) || ''}));
+  if (!packageForm.packageCode.trim() || !packageForm.name.trim() || !price || !itemDrafts.length || itemDrafts.some((item) => !isSelectedId(item.catalogItemId) || item.quantity <= 0 || !item.unitPrice)) {
     throw new Error('请完整填写套餐编码、名称、价格和每一条套餐明细');
   }
+  const items: PackageItemInput[] = itemDrafts.map((item) => {
+    if (!isSelectedId(item.catalogItemId)) throw new Error('套餐明细缺少治疗项目');
+    return {...item, catalogItemId: item.catalogItemId, unitPrice: item.unitPrice};
+  });
   await createPackageRecord(apiContext.value, {...packageForm, packageCode: packageForm.packageCode.trim(), name: packageForm.name.trim(), price, items});
 }
 
 async function submitSchedule() {
-  if (!scheduleForm.resourceId || !scheduleForm.scheduleDate || !scheduleForm.startTime || !scheduleForm.endTime || scheduleForm.startTime >= scheduleForm.endTime || scheduleForm.capacity <= 0) {
+  const {resourceId} = scheduleForm;
+  if (!isSelectedId(resourceId) || !scheduleForm.scheduleDate || !scheduleForm.startTime || !scheduleForm.endTime || scheduleForm.startTime >= scheduleForm.endTime || scheduleForm.capacity <= 0) {
     throw new Error('请填写有效的资源、日期、起止时间和容量');
   }
-  const resource = resourceOptions.value.find((item) => item.resourceId === scheduleForm.resourceId);
+  const resource = resourceOptions.value.find((item) => item.resourceId === resourceId);
   if (resource?.type === 'STAFF' && (!scheduleForm.aestheticStoreId || !scheduleForm.shiftDefinitionId || !scheduleForm.employeeScheduleId)) {
     throw new Error('人员资源必须关联门店、班次定义和员工排班');
   }
   if (resource?.type === 'STAFF' && !availableEmployeeSchedules.value.some(item => item.employeeScheduleId === scheduleForm.employeeScheduleId)) {
     throw new Error('请选择与人员、部门、门店和排班日期匹配的有效员工排班');
   }
-  await createWorkSchedule(apiContext.value, {...scheduleForm});
+  const input: WorkScheduleInput = {...scheduleForm, resourceId};
+  await createWorkSchedule(apiContext.value, input);
 }
 
 async function submitDrawer() {

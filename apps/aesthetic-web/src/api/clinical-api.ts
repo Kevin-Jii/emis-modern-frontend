@@ -195,16 +195,23 @@ export type ConsentTemplate = ConsentTemplateInput & {
 export type ConsentSignatureInput = {
   consentTemplateId: number;
   customerId: number;
-  treatmentRecordId: number;
+  treatmentRecordId?: number;
   fileId: number;
   fileSha256: string;
   templateVersion: number;
   evidence: SignatureEvidence;
 };
 
-export type ConsentSignature = Omit<ConsentSignatureInput, 'templateVersion'> & {
+export type ConsentSignature = Omit<ConsentSignatureInput, 'templateVersion' | 'evidence'> & {
   consentSignatureId: number;
+  evidence?: SignatureEvidence;
+  signerUserId?: number;
   signerName?: string;
+  signerRole?: string;
+  signatureMethod?: string;
+  signatureDigest?: string;
+  signedContentHash?: string;
+  signedAt?: string;
   status: string;
   version: number;
 };

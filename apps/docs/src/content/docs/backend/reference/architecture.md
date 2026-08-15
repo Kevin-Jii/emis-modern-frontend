@@ -12,12 +12,76 @@ description: "从 emis-Unified-go 同步的后端专题文档。"
 
 项目已具备四个独立运行入口，但仍处于数据库和代码所有权的过渡期：平台、急诊和急救暂时复用部分代码与共享库，医美从第一天使用独立迁移目录和数据库。平台与业务的责任、数据归属和后续拆分路径见 [service-boundaries.md](/backend/reference/service-boundaries/) 和 [microservice-migration.md](/backend/reference/microservice-migration/)。
 
-架构图源文件和渲染图片位于：
+```mermaid title="EMIS 项目架构图"
+%% 文件名称：project-architecture.mmd
+%% 功能说明：定义项目模块、运行层次和外部依赖关系的 Mermaid 架构图。
+%% Git 用户：Sigma <jeckwell@126.com>
+%% 记录时间：2026-07-29 03:22:48 +0800
 
-- [project-architecture.mmd](diagrams/project-architecture.mmd)
-- [project-architecture.png](/backend-assets/project-architecture.png)
+flowchart LR
+  subgraph clients["客户端与接入方"]
+    admin["管理端浏览器<br/>Templ + HTMX / Alpine.js"]
+    frontend["独立业务前端<br/>Vue 3 / Vite"]
+    legacy["旧 EMIS / RuoYi 客户端"]
+  end
 
-![EMIS 项目架构图](/backend-assets/project-architecture.png)
+  subgraph app["Go 单体服务"]
+    router["HTTP Server<br/>路由、CORS、异常恢复"]
+    pages["Templ 页面层<br/>登录、工作台、资源管理"]
+    api["JSON API<br/>认证、项目、菜单、患者、管理资源"]
+    compat["兼容适配层<br/>/cdr/emis、/emis、/auth"]
+    authn["认证与会话<br/>bcrypt + auth_tokens"]
+    authz["授权层<br/>Casbin + project_id + data_scope"]
+    store["Store<br/>SQL 查询、事务、审计、迁移"]
+    assets["内嵌发布资源<br/>frontend/static + docs"]
+  end
+
+  subgraph data["MySQL 数据层"]
+    identity["身份与会话<br/>users / auth_tokens"]
+    scope["院区与项目<br/>campuses / projects / campus_projects"]
+    menus["菜单目录<br/>platform_menus / project_menus"]
+    policy["权限策略<br/>roles / user_roles / permissions<br/>role_permissions / role_menu_permissions<br/>role_delegations / role_departments"]
+    domain["业务与审计<br/>patients / audit_logs / dictionaries / files"]
+  end
+
+  schema["migrations/001_init.sql<br/>启动时 auto_migrate"]
+  business["已接入业务项目<br/>baseUrl"]
+
+  admin --> router
+  frontend --> router
+  legacy --> router
+  router --> pages
+  router --> api
+  router --> compat
+  router --> assets
+  pages --> authn
+  pages --> authz
+  pages --> store
+  api --> authn
+  api --> authz
+  api --> store
+  compat --> authn
+  compat --> authz
+  compat --> store
+  authn --> store
+  store -. "装载用户、有效角色、菜单授权、数据范围" .-> authz
+  store --> identity
+  store --> scope
+  store --> menus
+  store --> policy
+  store --> domain
+  schema -. "初始化与兼容迁移" .-> store
+  admin -. "项目入口携带 access_token<br/>project_id / systemid" .-> business
+
+  classDef client fill:#eff6ff,stroke:#2563eb,stroke-width:1.5px,color:#0f172a
+  classDef service fill:#ecfdf5,stroke:#059669,stroke-width:1.5px,color:#064e3b
+  classDef dataNode fill:#fff7ed,stroke:#ea580c,stroke-width:1.5px,color:#7c2d12
+  classDef external fill:#f5f3ff,stroke:#7c3aed,stroke-width:1.5px,color:#4c1d95
+  class admin,frontend,legacy client
+  class router,pages,api,compat,authn,authz,store,assets service
+  class identity,scope,menus,policy,domain dataNode
+  class schema,business external
+```
 
 ## 运行拓扑
 

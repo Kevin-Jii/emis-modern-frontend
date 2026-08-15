@@ -1,8 +1,12 @@
 import starlight from '@astrojs/starlight';
 import {defineConfig} from 'astro/config';
 import starlightOpenAPI from 'starlight-openapi';
+import remarkFlowDiagram from './src/plugins/remark-flow-diagram.mjs';
 
 export default defineConfig({
+  markdown: {
+    remarkPlugins: [remarkFlowDiagram]
+  },
   integrations: [
     starlight({
       title: 'EMIS 工程文档',
@@ -17,6 +21,9 @@ export default defineConfig({
         replacesTitle: false
       },
       customCss: ['./src/styles/custom.css'],
+      components: {
+        Head: './src/components/Head.astro'
+      },
       lastUpdated: true,
       pagination: true,
       head: [
@@ -52,6 +59,7 @@ export default defineConfig({
           label: '前端工程',
           items: [
             {label: '业务应用', link: '/frontend/apps/'},
+            {label: '菜单与路由', link: '/frontend/menu-routes/'},
             {label: '共享包与插件', link: '/frontend/packages-and-plugins/'},
             {label: '开发约定', link: '/frontend/development/'},
             {

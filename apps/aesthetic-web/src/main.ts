@@ -5,13 +5,8 @@ import {EmisLoadingPlugin} from '@emis/ui-vue';
 import '@emis/ui-vue/style.css';
 import AestheticApp from './AestheticApp.vue';
 import {aestheticRoutes} from './routes';
+import {createRouterAfterProjectAuth} from './router-bootstrap';
 import './styles.css';
-
-const router = createRouter({
-  history: createWebHistory(),
-  routes: aestheticRoutes,
-  scrollBehavior: () => ({top: 0})
-});
 
 function showBootstrapError(error: unknown) {
   const root = document.querySelector<HTMLElement>('#app');
@@ -34,7 +29,11 @@ function showBootstrapError(error: unknown) {
 
 async function bootstrap() {
   try {
-    bootstrapProjectAuth();
+    const router = createRouterAfterProjectAuth(bootstrapProjectAuth, () => createRouter({
+      history: createWebHistory(),
+      routes: aestheticRoutes,
+      scrollBehavior: () => ({top: 0})
+    }));
     createApp(AestheticApp)
       .use(router)
       .use(VueQueryPlugin, {queryClient})

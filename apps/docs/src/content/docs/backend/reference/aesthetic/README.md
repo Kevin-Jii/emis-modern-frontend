@@ -22,13 +22,13 @@ description: "从 emis-Unified-go 同步的后端专题文档。"
 
 ## 文档索引
 
-- [字段字典](/backend/reference/data-dictionary/)
-- [状态机](/backend/reference/state-machines/)
-- [权限矩阵](/backend/reference/permissions/)
-- [经营财务口径](/backend/reference/finance/)
-- [Excel 导入说明](/backend/reference/excel-import/)
-- [全项目迁移切换 Runbook](/backend/reference/cutover-runbook/)
-- [组织边界与路线图](/backend/reference/organization-roadmap/)
+- [字段字典](/backend/reference/aesthetic/data-dictionary/)
+- [状态机](/backend/reference/aesthetic/state-machines/)
+- [权限矩阵](/backend/reference/aesthetic/permissions/)
+- [经营财务口径](/backend/reference/aesthetic/finance/)
+- [Excel 导入说明](/backend/reference/aesthetic/excel-import/)
+- [全项目迁移切换 Runbook](/backend/reference/aesthetic/cutover-runbook/)
+- [组织边界与路线图](/backend/reference/aesthetic/organization-roadmap/)
 
 本期不包含法定总账、税务、工资、库存、绩效提成、营销自动化或 CA 签章。线下现金、银行卡和转账由有权限人员人工确认；微信、支付宝和 POS 只保留适配器边界。
 

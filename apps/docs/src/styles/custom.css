@@ -40,3 +40,33 @@
 table {
   font-size: 0.925rem;
 }
+
+.menu-route-page-marker {
+  display: none;
+}
+
+.sl-markdown-content:has(.menu-route-page-marker) table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sl-markdown-content:has(.menu-route-page-marker) :is(th, td) {
+  vertical-align: top;
+}
+
+flow-diagram {
+  display: block;
+  margin-block: 1.5rem;
+}
+
+flow-diagram > .flow-diagram-source {
+  margin: 0;
+}
+
+flow-diagram:defined > .flow-diagram-source {
+  display: none;
+}

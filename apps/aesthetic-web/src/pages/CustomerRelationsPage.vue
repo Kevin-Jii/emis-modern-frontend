@@ -16,6 +16,14 @@ import {shanghaiBusinessDate, shanghaiDateTime, shanghaiLocalDateTime} from '../
 
 type RelationTab = 'OWNERSHIP' | 'SERVICE';
 type StaffOption = ResourceOption & {externalUserId: number};
+type CustomerOwnershipDraft = Omit<CustomerOwnershipInput, 'customerId' | 'aestheticStoreId'> & {
+  customerId?: number;
+  aestheticStoreId?: number;
+};
+type CustomerServiceRelationDraft = Omit<CustomerServiceRelationInput, 'customerId' | 'serviceStoreId'> & {
+  customerId?: number;
+  serviceStoreId?: number;
+};
 
 const props = defineProps<{projectId: string; apiBaseUrl: string; accessToken?: string}>();
 const activeTab = ref<RelationTab>('OWNERSHIP');
@@ -37,8 +45,8 @@ const editingService = ref<CustomerServiceRelation | null>(null);
 const selectorRequests = ref(0);
 const selectorError = ref('');
 let ownershipRequestSequence = 0;
-const ownershipForm = reactive<CustomerOwnershipInput>({customerId: 0, aestheticStoreId: 0, ownershipType: 'PRIMARY', effectiveAt: '', effectiveUntil: undefined, status: 'ACTIVE'});
-const serviceForm = reactive<CustomerServiceRelationInput>({customerId: 0, customerOwnershipId: undefined, ownershipStoreId: undefined, serviceStoreId: 0, businessType: 'STEWARD', businessId: '', externalServedByUserId: undefined, servedAt: '', endedAt: undefined, status: 'ACTIVE'});
+const ownershipForm = reactive<CustomerOwnershipDraft>({customerId: undefined, aestheticStoreId: undefined, ownershipType: 'PRIMARY', effectiveAt: '', effectiveUntil: undefined, status: 'ACTIVE'});
+const serviceForm = reactive<CustomerServiceRelationDraft>({customerId: undefined, customerOwnershipId: undefined, ownershipStoreId: undefined, serviceStoreId: undefined, businessType: 'STEWARD', businessId: '', externalServedByUserId: undefined, servedAt: '', endedAt: undefined, status: 'ACTIVE'});
 const apiContext = computed<AestheticApiContext>(() => props);
 const {isLoading, isForbidden, isSubmitting, accessError, begin, fail, finish} = useRequestState();
 const selectorLoading = computed(() => selectorRequests.value > 0);
@@ -146,11 +154,11 @@ async function loadOwnershipOptions(customerId: number, includeEnded = false) {
   }
 }
 
-function selectServiceCustomer(customerId: number) {
+function selectServiceCustomer(customerId?: number) {
   serviceForm.customerOwnershipId = undefined;
   serviceForm.ownershipStoreId = undefined;
   serviceForm.externalServedByUserId = undefined;
-  void loadOwnershipOptions(customerId);
+  void loadOwnershipOptions(customerId || 0);
 }
 
 function selectOwnership(ownershipId?: number) {
@@ -168,9 +176,9 @@ function selectServiceStore() {
 function openCreate() {
   editingOwnership.value = null;
   editingService.value = null;
-  if (activeTab.value === 'OWNERSHIP') Object.assign(ownershipForm, {customerId: 0, aestheticStoreId: 0, ownershipType: 'PRIMARY', effectiveAt: defaultDateTime(), effectiveUntil: undefined, status: 'ACTIVE'});
+  if (activeTab.value === 'OWNERSHIP') Object.assign(ownershipForm, {customerId: undefined, aestheticStoreId: undefined, ownershipType: 'PRIMARY', effectiveAt: defaultDateTime(), effectiveUntil: undefined, status: 'ACTIVE'});
   else {
-    Object.assign(serviceForm, {customerId: 0, customerOwnershipId: undefined, ownershipStoreId: undefined, serviceStoreId: 0, businessType: 'STEWARD', businessId: '', externalServedByUserId: undefined, servedAt: defaultDateTime(), endedAt: undefined, status: 'ACTIVE'});
+    Object.assign(serviceForm, {customerId: undefined, customerOwnershipId: undefined, ownershipStoreId: undefined, serviceStoreId: undefined, businessType: 'STEWARD', businessId: '', externalServedByUserId: undefined, servedAt: defaultDateTime(), endedAt: undefined, status: 'ACTIVE'});
     ownershipOptions.value = [];
   }
   drawerOpen.value = true;
@@ -195,12 +203,16 @@ async function submitRelation() {
   isSubmitting.value = true;
   try {
     if (activeTab.value === 'OWNERSHIP') {
-      if (!ownershipForm.customerId || !ownershipForm.aestheticStoreId || !ownershipForm.effectiveAt || (ownershipForm.status === 'ENDED' && !ownershipForm.effectiveUntil)) throw new Error('请填写客户、归属门店、生效时间；结束归属时必须填写结束时间');
-      await saveCustomerOwnership(apiContext.value, {...ownershipForm, effectiveAt: apiDateTime(ownershipForm.effectiveAt)!, effectiveUntil: apiDateTime(ownershipForm.effectiveUntil)}, editingOwnership.value || undefined);
+      const {customerId, aestheticStoreId} = ownershipForm;
+      if (!customerId || !aestheticStoreId || !ownershipForm.effectiveAt || (ownershipForm.status === 'ENDED' && !ownershipForm.effectiveUntil)) throw new Error('请填写客户、归属门店、生效时间；结束归属时必须填写结束时间');
+      const input: CustomerOwnershipInput = {...ownershipForm, customerId, aestheticStoreId, effectiveAt: apiDateTime(ownershipForm.effectiveAt)!, effectiveUntil: apiDateTime(ownershipForm.effectiveUntil)};
+      await saveCustomerOwnership(apiContext.value, input, editingOwnership.value || undefined);
     } else {
+      const {customerId, serviceStoreId} = serviceForm;
       const ownershipPairComplete = Boolean(serviceForm.customerOwnershipId) === Boolean(serviceForm.ownershipStoreId);
-      if (!serviceForm.customerId || !serviceForm.serviceStoreId || !serviceForm.businessType || !serviceForm.servedAt || !ownershipPairComplete || (serviceForm.status === 'ENDED' && !serviceForm.endedAt)) throw new Error('请完整填写客户、服务门店、关系类型和时间；客户长期归属与归属门店快照必须一致');
-      await saveCustomerServiceRelation(apiContext.value, {...serviceForm, servedAt: apiDateTime(serviceForm.servedAt)!, endedAt: apiDateTime(serviceForm.endedAt)}, editingService.value || undefined);
+      if (!customerId || !serviceStoreId || !serviceForm.businessType || !serviceForm.servedAt || !ownershipPairComplete || (serviceForm.status === 'ENDED' && !serviceForm.endedAt)) throw new Error('请完整填写客户、服务门店、关系类型和时间；客户长期归属与归属门店快照必须一致');
+      const input: CustomerServiceRelationInput = {...serviceForm, customerId, serviceStoreId, servedAt: apiDateTime(serviceForm.servedAt)!, endedAt: apiDateTime(serviceForm.endedAt)};
+      await saveCustomerServiceRelation(apiContext.value, input, editingService.value || undefined);
     }
     ElMessage.success(activeTab.value === 'OWNERSHIP' ? '客户归属已保存' : '客户服务关系已保存');
     drawerOpen.value = false;

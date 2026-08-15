@@ -13,8 +13,15 @@ import PageHeader from '../components/PageHeader.vue';
 import RequestState from '../components/RequestState.vue';
 import {useRequestState} from '../composables/request-state';
 import {shanghaiBusinessDate, shanghaiDateTime, shanghaiLocalDateTime} from '../business-date';
+import {isSelectedId} from '../form-selection';
 
 type ScheduleTab = 'SHIFT' | 'EMPLOYEE';
+type ShiftDefinitionDraft = Omit<ShiftDefinitionInput, 'aestheticStoreId'> & {aestheticStoreId?: number};
+type EmployeeScheduleDraft = Omit<EmployeeScheduleInput, 'aestheticStoreId' | 'shiftDefinitionId' | 'externalEmployeeUserId'> & {
+  aestheticStoreId?: number;
+  shiftDefinitionId?: number;
+  externalEmployeeUserId?: number;
+};
 
 const props = defineProps<{projectId: string; apiBaseUrl: string; accessToken?: string}>();
 const activeTab = ref<ScheduleTab>('SHIFT');
@@ -34,8 +41,8 @@ const editingShift = ref<ShiftDefinition | null>(null);
 const editingEmployeeSchedule = ref<EmployeeSchedule | null>(null);
 const usersLoading = ref(false);
 const userOptionsError = ref('');
-const shiftForm = reactive<ShiftDefinitionInput>({aestheticStoreId: 0, shiftCode: '', shiftName: '', startTime: '09:00', endTime: '18:00', spansNextDay: false, status: 'ACTIVE'});
-const employeeForm = reactive<EmployeeScheduleInput>({aestheticStoreId: 0, shiftDefinitionId: 0, externalEmployeeUserId: 0, externalDepartmentId: undefined, scheduleDate: shanghaiBusinessDate(), scheduledStart: '', scheduledEnd: '', status: 'SCHEDULED'});
+const shiftForm = reactive<ShiftDefinitionDraft>({aestheticStoreId: undefined, shiftCode: '', shiftName: '', startTime: '09:00', endTime: '18:00', spansNextDay: false, status: 'ACTIVE'});
+const employeeForm = reactive<EmployeeScheduleDraft>({aestheticStoreId: undefined, shiftDefinitionId: undefined, externalEmployeeUserId: undefined, externalDepartmentId: undefined, scheduleDate: shanghaiBusinessDate(), scheduledStart: '', scheduledEnd: '', status: 'SCHEDULED'});
 const apiContext = computed<AestheticApiContext>(() => props);
 const {isLoading, isForbidden, isSubmitting, accessError, begin, fail, finish} = useRequestState();
 const employeeStatusOptions = computed(() => {
@@ -118,8 +125,8 @@ async function loadSchedules() {
 function openCreate() {
   editingShift.value = null;
   editingEmployeeSchedule.value = null;
-  if (activeTab.value === 'SHIFT') Object.assign(shiftForm, {aestheticStoreId: 0, shiftCode: '', shiftName: '', startTime: '09:00', endTime: '18:00', spansNextDay: false, status: 'ACTIVE'});
-  else Object.assign(employeeForm, {aestheticStoreId: 0, shiftDefinitionId: 0, externalEmployeeUserId: 0, externalDepartmentId: undefined, scheduleDate: shanghaiBusinessDate(), scheduledStart: `${shanghaiBusinessDate()} 09:00:00`, scheduledEnd: `${shanghaiBusinessDate()} 18:00:00`, status: 'SCHEDULED'});
+  if (activeTab.value === 'SHIFT') Object.assign(shiftForm, {aestheticStoreId: undefined, shiftCode: '', shiftName: '', startTime: '09:00', endTime: '18:00', spansNextDay: false, status: 'ACTIVE'});
+  else Object.assign(employeeForm, {aestheticStoreId: undefined, shiftDefinitionId: undefined, externalEmployeeUserId: undefined, externalDepartmentId: undefined, scheduleDate: shanghaiBusinessDate(), scheduledStart: `${shanghaiBusinessDate()} 09:00:00`, scheduledEnd: `${shanghaiBusinessDate()} 18:00:00`, status: 'SCHEDULED'});
   drawerOpen.value = true;
 }
 
@@ -137,16 +144,16 @@ function openEmployeeEdit(row: unknown) {
   drawerOpen.value = true;
 }
 
-function selectEmployeeUser(userId: number) {
+function selectEmployeeUser(userId?: number) {
   const user = userOptions.value.find(item => item.userId === userId);
   employeeForm.externalDepartmentId = user?.departmentId || undefined;
 }
 
 function selectEmployeeStore() {
-  employeeForm.shiftDefinitionId = 0;
+  employeeForm.shiftDefinitionId = undefined;
 }
 
-function selectEmployeeShift(shiftId: number) {
+function selectEmployeeShift(shiftId?: number) {
   const shift = shiftOptions.value.find(item => item.shiftDefinitionId === shiftId);
   if (!shift || !employeeForm.scheduleDate) return;
   employeeForm.scheduledStart = `${employeeForm.scheduleDate} ${shift.startTime.slice(0, 5)}:00`;
@@ -157,12 +164,16 @@ async function submitSchedule() {
   isSubmitting.value = true;
   try {
     if (activeTab.value === 'SHIFT') {
+      const {aestheticStoreId} = shiftForm;
       const validClockOrder = shiftForm.spansNextDay ? shiftForm.endTime <= shiftForm.startTime : shiftForm.endTime > shiftForm.startTime;
-      if (!shiftForm.aestheticStoreId || !shiftForm.shiftCode.trim() || !shiftForm.shiftName.trim() || !shiftForm.startTime || !shiftForm.endTime || !validClockOrder) throw new Error('请填写有效的门店、班次编码、名称和起止时间；跨夜班的结束时间应早于开始时间');
-      await saveShiftDefinition(apiContext.value, {...shiftForm, shiftCode: shiftForm.shiftCode.trim(), shiftName: shiftForm.shiftName.trim()}, editingShift.value || undefined);
+      if (!isSelectedId(aestheticStoreId) || !shiftForm.shiftCode.trim() || !shiftForm.shiftName.trim() || !shiftForm.startTime || !shiftForm.endTime || !validClockOrder) throw new Error('请填写有效的门店、班次编码、名称和起止时间；跨夜班的结束时间应早于开始时间');
+      const input: ShiftDefinitionInput = {...shiftForm, aestheticStoreId, shiftCode: shiftForm.shiftCode.trim(), shiftName: shiftForm.shiftName.trim()};
+      await saveShiftDefinition(apiContext.value, input, editingShift.value || undefined);
     } else {
-      if (!employeeForm.aestheticStoreId || !employeeForm.shiftDefinitionId || !employeeForm.externalEmployeeUserId || !employeeForm.externalDepartmentId || !employeeForm.scheduleDate || !employeeForm.scheduledStart || !employeeForm.scheduledEnd || employeeForm.scheduledStart >= employeeForm.scheduledEnd || employeeForm.scheduledStart.slice(0, 10) !== employeeForm.scheduleDate) throw new Error('请填写有效的门店、班次、员工、部门、日期和排班起止时间，开始时间必须属于排班日期');
-      await saveEmployeeSchedule(apiContext.value, {...employeeForm, scheduledStart: shanghaiDateTime(employeeForm.scheduledStart), scheduledEnd: shanghaiDateTime(employeeForm.scheduledEnd)}, editingEmployeeSchedule.value || undefined);
+      const {aestheticStoreId, shiftDefinitionId, externalEmployeeUserId} = employeeForm;
+      if (!isSelectedId(aestheticStoreId) || !isSelectedId(shiftDefinitionId) || !isSelectedId(externalEmployeeUserId) || !employeeForm.externalDepartmentId || !employeeForm.scheduleDate || !employeeForm.scheduledStart || !employeeForm.scheduledEnd || employeeForm.scheduledStart >= employeeForm.scheduledEnd || employeeForm.scheduledStart.slice(0, 10) !== employeeForm.scheduleDate) throw new Error('请填写有效的门店、班次、员工、部门、日期和排班起止时间，开始时间必须属于排班日期');
+      const input: EmployeeScheduleInput = {...employeeForm, aestheticStoreId, shiftDefinitionId, externalEmployeeUserId, scheduledStart: shanghaiDateTime(employeeForm.scheduledStart), scheduledEnd: shanghaiDateTime(employeeForm.scheduledEnd)};
+      await saveEmployeeSchedule(apiContext.value, input, editingEmployeeSchedule.value || undefined);
     }
     ElMessage.success(activeTab.value === 'SHIFT' ? '班次定义已保存' : '员工排班已保存');
     drawerOpen.value = false;

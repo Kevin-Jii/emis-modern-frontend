@@ -10,6 +10,7 @@ import {
   completeConsultation,
   createCustomer,
   fetchAestheticBootstrap,
+  fetchDailyClose,
   formatMoney,
   listAllAppointments,
   listAllCustomers,
@@ -29,6 +30,7 @@ import {
   type AestheticApiContext
 } from '../src/api/aesthetic-api';
 import {shanghaiBusinessDate, shanghaiDateTime, shanghaiLocalDateTime, shanghaiMonthRange} from '../src/business-date';
+import {createRouterAfterProjectAuth} from '../src/router-bootstrap';
 
 const context: AestheticApiContext = {apiBaseUrl: '/api', projectId: '12', accessToken: 'signed-token'};
 
@@ -55,6 +57,55 @@ test('项目级 API 地址固定进入 aesthetic 服务边界', () => {
     () => projectAestheticUrl({...context, projectId: ''}, '/customers'),
     (error) => error instanceof AestheticApiError && error.errorCode === 'PROJECT_REQUIRED'
   );
+});
+
+test('项目认证必须在路由读取初始 URL 前完成', () => {
+  const calls: string[] = [];
+  const router = createRouterAfterProjectAuth(
+    () => calls.push('auth'),
+    () => {
+      calls.push('router');
+      return {ready: true};
+    }
+  );
+  assert.deepEqual(calls, ['auth', 'router']);
+  assert.deepEqual(router, {ready: true});
+});
+
+test('日结查询显式请求服务端以 200 空态表达尚未日结', async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreWindow = installWindow();
+  let capturedUrl = new URL('http://localhost');
+  globalThis.fetch = (async (input) => {
+    capturedUrl = new URL(String(input));
+    return new Response(JSON.stringify({data: null}), {status: 200, headers: {'Content-Type': 'application/json'}});
+  }) as typeof fetch;
+  try {
+    assert.equal(await fetchDailyClose(context, '2026-08-16'), null);
+    assert.equal(capturedUrl.pathname, '/api/v1/projects/12/aesthetic/daily-closes/2026-08-16');
+    assert.equal(capturedUrl.searchParams.get('allowMissing'), 'true');
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreWindow();
+  }
+});
+
+test('日结查询不会吞掉服务端其他 404 或错误', async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreWindow = installWindow();
+  globalThis.fetch = (async () => new Response(JSON.stringify({error: {code: 'PROJECT_NOT_FOUND', message: '项目不存在'}}), {
+    status: 404,
+    headers: {'Content-Type': 'application/json'}
+  })) as typeof fetch;
+  try {
+    await assert.rejects(
+      fetchDailyClose(context, '2026-08-16'),
+      (error) => error instanceof AestheticApiError && error.status === 404 && error.errorCode === 'PROJECT_NOT_FOUND'
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreWindow();
+  }
 });
 
 test('业务日期固定按 Asia/Shanghai 计算', () => {

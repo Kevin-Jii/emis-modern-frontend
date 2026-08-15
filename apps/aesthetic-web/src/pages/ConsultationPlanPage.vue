@@ -17,6 +17,13 @@ import {
 import PageHeader from '../components/PageHeader.vue';
 import RequestState from '../components/RequestState.vue';
 import {useRequestState} from '../composables/request-state';
+import {isSelectedId} from '../form-selection';
+
+type ConsultationDraft = Omit<ConsultationInput, 'customerId' | 'appointmentId' | 'consultantUserId'> & {
+  customerId?: number;
+  appointmentId?: number;
+  consultantUserId?: number;
+};
 
 const props = defineProps<{projectId: string; apiBaseUrl: string; accessToken?: string}>();
 const rows = ref<ConsultationPlan[]>([]);
@@ -26,7 +33,7 @@ const pageSize = ref(20);
 const permissions = ref<AestheticPermissions | null>(null);
 const drawerOpen = ref(false);
 const filters = reactive({keyword: '', status: ''});
-const form = reactive<ConsultationInput>({consultationNo: '', customerId: 0, appointmentId: 0, consultantUserId: 0, needsSummary: '', contraindications: '', recommendation: ''});
+const form = reactive<ConsultationDraft>({consultationNo: '', customerId: undefined, appointmentId: undefined, consultantUserId: undefined, needsSummary: '', contraindications: '', recommendation: ''});
 const appointmentOptions = ref<AestheticAppointment[]>([]);
 const appointmentsLoading = ref(false);
 const appointmentError = ref('');
@@ -73,26 +80,28 @@ async function loadConsultations() {
 }
 
 function openCreate() {
-  Object.assign(form, {consultationNo: '', customerId: 0, appointmentId: 0, consultantUserId: 0, needsSummary: '', contraindications: '', recommendation: ''});
+  Object.assign(form, {consultationNo: '', customerId: undefined, appointmentId: undefined, consultantUserId: undefined, needsSummary: '', contraindications: '', recommendation: ''});
   drawerOpen.value = true;
 }
 
-function selectAppointment(appointmentId: number) {
+function selectAppointment(appointmentId?: number) {
   const appointment = appointmentOptions.value.find(item => item.appointmentId === appointmentId);
-  if (!appointment) return;
-  form.customerId = appointment.customerId;
-  form.consultantUserId = Number(appointment.consultantUserId);
+  form.customerId = appointment?.customerId;
+  const consultantUserId = Number(appointment?.consultantUserId);
+  form.consultantUserId = isSelectedId(consultantUserId) ? consultantUserId : undefined;
 }
 
 async function submitConsultation() {
   const appointment = selectedAppointment.value;
-  if (!form.consultationNo.trim() || !appointment || !form.customerId || !form.consultantUserId || !form.needsSummary.trim()) {
+  const {customerId, appointmentId, consultantUserId} = form;
+  if (!form.consultationNo.trim() || !appointment || !isSelectedId(customerId) || !isSelectedId(appointmentId) || !isSelectedId(consultantUserId) || !form.needsSummary.trim()) {
     ElMessage.warning('请选择可关联预约并填写咨询编号和客户诉求');
     return;
   }
   isSubmitting.value = true;
   try {
-    await saveConsultation(apiContext.value, {...form, consultationNo: form.consultationNo.trim(), needsSummary: form.needsSummary.trim()});
+    const input: ConsultationInput = {...form, customerId, appointmentId, consultantUserId, consultationNo: form.consultationNo.trim(), needsSummary: form.needsSummary.trim()};
+    await saveConsultation(apiContext.value, input);
     ElMessage.success('咨询记录已创建');
     drawerOpen.value = false;
     await loadConsultations();

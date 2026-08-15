@@ -3747,6 +3747,11 @@ paths:
     parameters:
       - $ref: '#/components/parameters/ProjectId'
       - { name: businessDate, in: path, required: true, schema: { type: string, format: date } }
+      - name: allowMissing
+        in: query
+        required: false
+        description: 为 true 时，尚未生成日结记录返回 200 且 data 为 null；默认仍返回 404。
+        schema: { type: boolean, default: false }
     get:
       tags: [Aesthetic]
       summary: 获取项目经营日结

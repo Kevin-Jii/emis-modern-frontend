@@ -63,13 +63,22 @@ const actionError = ref('');
 const actionConflict = ref(false);
 const {isLoading, isForbidden, isSubmitting, accessError, begin, fail, finish} = useRequestState();
 
-type ItemDraft = Omit<TreatmentPlanItemInput, 'unitPrice'> & {unitPrice: string};
+type ItemDraft = Omit<TreatmentPlanItemInput, 'catalogItemId' | 'packageId' | 'unitPrice'> & {
+  catalogItemId?: number;
+  packageId?: number;
+  unitPrice: string;
+};
 type OrderItemDraft = ItemDraft & {treatmentPlanItemId: number};
-const newItem = (): ItemDraft => ({catalogItemId: 0, packageId: 0, description: '', quantity: 1, unitPrice: '0.00'});
-const planForm = reactive<Omit<TreatmentPlanInput, 'items'>>({
-  consultationId: 0,
-  appointmentId: 0,
-  customerId: 0,
+type TreatmentPlanDraft = Omit<TreatmentPlanInput, 'consultationId' | 'appointmentId' | 'customerId' | 'items'> & {
+  consultationId?: number;
+  appointmentId?: number;
+  customerId?: number;
+};
+const newItem = (): ItemDraft => ({catalogItemId: undefined, packageId: undefined, description: '', quantity: 1, unitPrice: '0.00'});
+const planForm = reactive<TreatmentPlanDraft>({
+  consultationId: undefined,
+  appointmentId: undefined,
+  customerId: undefined,
   planNo: '',
   title: '',
   summary: '',
@@ -183,9 +192,9 @@ async function loadPlanPrerequisites() {
 
 async function openCreatePlan() {
   Object.assign(planForm, {
-    consultationId: 0,
-    appointmentId: 0,
-    customerId: 0,
+    consultationId: undefined,
+    appointmentId: undefined,
+    customerId: undefined,
     planNo: '',
     title: '',
     summary: '',
@@ -197,19 +206,19 @@ async function openCreatePlan() {
   await loadPlanPrerequisites();
 }
 
-function selectConsultation(consultationId: number) {
+function selectConsultation(consultationId?: number) {
   const consultation = completedConsultations.value.find((item) => item.consultationId === Number(consultationId));
   Object.assign(planForm, {
-    consultationId: consultation?.consultationId || 0,
-    appointmentId: consultation?.appointmentId || 0,
-    customerId: consultation?.customerId || 0,
+    consultationId: consultation?.consultationId,
+    appointmentId: consultation?.appointmentId,
+    customerId: consultation?.customerId,
     ownerUserId: currentUserId() || consultation?.consultantUserId || 0
   });
 }
 
-function selectCatalogItem(item: ItemDraft, catalogItemId: number) {
+function selectCatalogItem(item: ItemDraft, catalogItemId?: number) {
   const catalog = catalogOptions.value.find((option) => option.resourceId === Number(catalogItemId));
-  item.catalogItemId = catalog?.resourceId || 0;
+  item.catalogItemId = catalog?.resourceId;
   item.description = catalog?.name || '';
   item.unitPrice = catalog?.price || '0.00';
 }
@@ -234,7 +243,8 @@ function normalizedItems(items: ItemDraft[]) {
 
 async function submitPlan() {
   const items = normalizedItems(planItems.value);
-  if (!planForm.customerId || !planForm.consultationId || !planForm.appointmentId || !planForm.planNo.trim() || !planForm.title.trim() || !planForm.ownerUserId) {
+  const {customerId, consultationId, appointmentId} = planForm;
+  if (!customerId || !consultationId || !appointmentId || !planForm.planNo.trim() || !planForm.title.trim() || !planForm.ownerUserId) {
     ElMessage.warning('请填写客户、咨询记录、预约、方案编号、方案标题和负责人');
     return;
   }
@@ -245,13 +255,17 @@ async function submitPlan() {
   clearActionError();
   isSubmitting.value = true;
   try {
-    await createTreatmentPlan(apiContext.value, {
+    const input: TreatmentPlanInput = {
       ...planForm,
+      customerId,
+      consultationId,
+      appointmentId,
       planNo: planForm.planNo.trim(),
       title: planForm.title.trim(),
       summary: planForm.summary.trim(),
       items: items as TreatmentPlanItemInput[]
-    });
+    };
+    await createTreatmentPlan(apiContext.value, input);
     ElMessage.success('治疗方案已创建');
     planDrawerOpen.value = false;
     await loadPlans();

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type {AestheticApiContext} from '../src/api/aesthetic-api';
+import {isSelectedId} from '../src/form-selection';
 import {
   listAllCustomerOwnerships,
   listAllCustomerServiceRelations,
@@ -9,6 +10,15 @@ import {
 } from '../src/api/operations-api';
 
 const context: AestheticApiContext = {apiBaseUrl: '/api', projectId: '12', accessToken: 'signed-token'};
+
+test('业务选择器只接受正整数 ID，空值和 0 不得进入正式 DTO', () => {
+  assert.equal(isSelectedId(undefined), false);
+  assert.equal(isSelectedId(null), false);
+  assert.equal(isSelectedId(0), false);
+  assert.equal(isSelectedId(-1), false);
+  assert.equal(isSelectedId(1.5), false);
+  assert.equal(isSelectedId(1), true);
+});
 
 function installWindow() {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'window');

@@ -21,6 +21,31 @@ function stripLeadingMetadata(source) {
     .replace(/^\s*<!--[\s\S]*?-->\s*/, '');
 }
 
+async function embedLinkedMermaidDiagrams(source, sourceRoot, relativeFile) {
+  const diagramBlockPattern =
+    /(?:[^\r\n]*源文件和渲染图片位于：\r?\n\r?\n)?-\s+\[[^\]\r\n]+\]\(([^)\r\n]+\.mmd)\)\r?\n-\s+\[[^\]\r\n]+\]\([^)\r\n]+\.png\)\r?\n\r?\n!\[([^\]\r\n]*)\]\([^)\r\n]+\.png\)/g;
+  const matches = [...source.matchAll(diagramBlockPattern)];
+  if (matches.length === 0) return source;
+
+  const sourcePath = path.join(sourceRoot, relativeFile);
+  let output = '';
+  let cursor = 0;
+
+  for (const match of matches) {
+    const diagramPath = path.resolve(path.dirname(sourcePath), match[1]);
+    const isInsideSource = diagramPath.startsWith(`${path.resolve(sourceRoot)}${path.sep}`);
+    if (!isInsideSource || !(await exists(diagramPath))) continue;
+
+    const diagramSource = (await readFile(diagramPath, 'utf8')).trim();
+    const label = match[2]?.trim() || '流程图';
+    output += source.slice(cursor, match.index);
+    output += `\`\`\`mermaid title="${label.replaceAll('"', '\\"')}"\n${diagramSource}\n\`\`\``;
+    cursor = match.index + match[0].length;
+  }
+
+  return cursor === 0 ? source : `${output}${source.slice(cursor)}`;
+}
+
 function rewriteBackendLinks(source, relativeFile) {
   const sourceDirectory = path.posix.dirname(relativeFile.split(path.sep).join('/'));
 
@@ -31,10 +56,10 @@ function rewriteBackendLinks(source, relativeFile) {
     const suffix = fragment ? `#${fragment}` : '';
     const normalized = rawPath.replace(/^\.\//, '');
 
-    if (normalized === '../README.md' || normalized === 'README.md') {
+    const resolved = path.posix.normalize(path.posix.join(sourceDirectory, normalized));
+    if (resolved === '../README.md') {
       return `](/backend/overview/${suffix})`;
     }
-    const resolved = path.posix.normalize(path.posix.join(sourceDirectory, normalized));
     if (resolved.startsWith('assets/')) {
       return `](/backend-assets/${resolved.slice('assets/'.length)}${suffix})`;
     }
@@ -72,7 +97,10 @@ async function syncMarkdownDirectory(sourceRoot, targetRoot, description) {
     const sourcePath = path.join(sourceRoot, file);
     const targetPath = path.join(targetRoot, file);
     await mkdir(path.dirname(targetPath), {recursive: true});
-    const raw = stripLeadingMetadata(await readFile(sourcePath, 'utf8'));
+    let raw = stripLeadingMetadata(await readFile(sourcePath, 'utf8'));
+    if (sourceRoot === backendDocsRoot) {
+      raw = await embedLinkedMermaidDiagrams(raw, sourceRoot, file);
+    }
     const title = raw.match(/^#\s+(.+)$/m)?.[1]?.trim() || path.basename(file, '.md');
     const body = sourceRoot === backendDocsRoot ? rewriteBackendLinks(raw, file) : raw;
     const frontmatter = [

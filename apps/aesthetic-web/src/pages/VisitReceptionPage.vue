@@ -15,6 +15,12 @@ import {useRequestState} from '../composables/request-state';
 import {shanghaiBusinessDate, shanghaiDateTime, shanghaiLocalDateTime} from '../business-date';
 
 type StaffOption = ResourceOption & {externalUserId: number};
+type VisitReceptionDraft = Omit<VisitReceptionInput, 'customerId' | 'customerServiceRelationId' | 'serviceStoreId' | 'externalReceptionistUserId'> & {
+  customerId?: number;
+  customerServiceRelationId?: number;
+  serviceStoreId?: number;
+  externalReceptionistUserId?: number;
+};
 
 const props = defineProps<{projectId: string; apiBaseUrl: string; accessToken?: string}>();
 const rows = ref<VisitReception[]>([]);
@@ -35,7 +41,7 @@ const transitioningId = ref(0);
 const selectorRequests = ref(0);
 const selectorError = ref('');
 let dependencyRequestSequence = 0;
-const form = reactive<VisitReceptionInput>({receptionNo: '', customerId: 0, customerServiceRelationId: 0, serviceStoreId: 0, appointmentId: undefined, externalReceptionistUserId: 0, externalDepartmentId: undefined, arrivedAt: '', completedAt: undefined, status: 'WAITING', notes: ''});
+const form = reactive<VisitReceptionDraft>({receptionNo: '', customerId: undefined, customerServiceRelationId: undefined, serviceStoreId: undefined, appointmentId: undefined, externalReceptionistUserId: undefined, externalDepartmentId: undefined, arrivedAt: '', completedAt: undefined, status: 'WAITING', notes: ''});
 const apiContext = computed<AestheticApiContext>(() => props);
 const {isLoading, isForbidden, isSubmitting, accessError, begin, fail, finish} = useRequestState();
 const selectorLoading = computed(() => selectorRequests.value > 0);
@@ -165,22 +171,22 @@ async function loadCustomerDependencies(customerId: number, includeHistory = fal
   }
 }
 
-function selectCustomer(customerId: number) {
-  form.customerServiceRelationId = 0;
-  form.serviceStoreId = 0;
+function selectCustomer(customerId?: number) {
+  form.customerServiceRelationId = undefined;
+  form.serviceStoreId = undefined;
   form.appointmentId = undefined;
-  form.externalReceptionistUserId = 0;
+  form.externalReceptionistUserId = undefined;
   form.externalDepartmentId = undefined;
-  void loadCustomerDependencies(customerId);
+  void loadCustomerDependencies(customerId || 0);
 }
 
-function selectServiceRelation(relationId: number) {
+function selectServiceRelation(relationId?: number) {
   const relation = serviceRelationOptions.value.find(item => item.customerServiceRelationId === relationId);
   if (!relation) return;
   form.customerId = relation.customerId;
   form.serviceStoreId = relation.serviceStoreId;
   const assigned = staffOptions.value.find(item => item.status === 'ACTIVE' && item.externalUserId === relation.externalServedByUserId);
-  form.externalReceptionistUserId = assigned?.externalUserId || 0;
+  form.externalReceptionistUserId = assigned?.externalUserId;
   form.externalDepartmentId = assigned?.departmentId;
 }
 
@@ -191,7 +197,7 @@ function selectReceptionist(userId?: number) {
 
 function openCreate() {
   editing.value = null;
-  Object.assign(form, {receptionNo: '', customerId: 0, customerServiceRelationId: 0, serviceStoreId: 0, appointmentId: undefined, externalReceptionistUserId: 0, externalDepartmentId: undefined, arrivedAt: defaultDateTime(), completedAt: undefined, status: 'WAITING', notes: ''});
+  Object.assign(form, {receptionNo: '', customerId: undefined, customerServiceRelationId: undefined, serviceStoreId: undefined, appointmentId: undefined, externalReceptionistUserId: undefined, externalDepartmentId: undefined, arrivedAt: defaultDateTime(), completedAt: undefined, status: 'WAITING', notes: ''});
   serviceRelationOptions.value = [];
   appointmentOptions.value = [];
   drawerOpen.value = true;
@@ -206,15 +212,16 @@ function openEdit(row: unknown) {
 }
 
 async function submitReception() {
-  if (!form.receptionNo.trim() || !form.customerId || !form.customerServiceRelationId || !form.serviceStoreId || !form.externalReceptionistUserId || !form.arrivedAt || (form.status === 'COMPLETED' && !form.completedAt)) {
+  const {customerId, customerServiceRelationId, serviceStoreId, externalReceptionistUserId} = form;
+  if (!form.receptionNo.trim() || !customerId || !customerServiceRelationId || !serviceStoreId || !externalReceptionistUserId || !form.arrivedAt || (form.status === 'COMPLETED' && !form.completedAt)) {
     ElMessage.warning('请填写接待编号、客户、服务关系、门店、接待人和到店时间；完成时必须填写完成时间');
     return;
   }
   if (!editing.value) {
-    const relation = serviceRelationOptions.value.find(item => item.customerServiceRelationId === form.customerServiceRelationId);
-    const receptionist = staffOptions.value.find(item => item.externalUserId === form.externalReceptionistUserId && item.status === 'ACTIVE');
+    const relation = serviceRelationOptions.value.find(item => item.customerServiceRelationId === customerServiceRelationId);
+    const receptionist = staffOptions.value.find(item => item.externalUserId === externalReceptionistUserId && item.status === 'ACTIVE');
     const appointment = form.appointmentId ? appointmentOptions.value.find(item => item.appointmentId === form.appointmentId) : undefined;
-    if (!relation || relation.customerId !== form.customerId || relation.serviceStoreId !== form.serviceStoreId) {
+    if (!relation || relation.customerId !== customerId || relation.serviceStoreId !== serviceStoreId) {
       ElMessage.warning('请选择当前客户有效的服务关系');
       return;
     }
@@ -222,14 +229,15 @@ async function submitReception() {
       ElMessage.warning('请选择本次服务门店的在岗接待员工');
       return;
     }
-    if (form.appointmentId && (!appointment || appointment.customerId !== form.customerId)) {
+    if (form.appointmentId && (!appointment || appointment.customerId !== customerId)) {
       ElMessage.warning('请选择当前客户可到店的预约');
       return;
     }
   }
   isSubmitting.value = true;
   try {
-    await saveVisitReception(apiContext.value, {...form, receptionNo: form.receptionNo.trim(), arrivedAt: apiDateTime(form.arrivedAt)!, completedAt: form.status === 'COMPLETED' ? apiDateTime(form.completedAt) : undefined, notes: form.notes?.trim()}, editing.value || undefined);
+    const input: VisitReceptionInput = {...form, customerId, customerServiceRelationId, serviceStoreId, externalReceptionistUserId, receptionNo: form.receptionNo.trim(), arrivedAt: apiDateTime(form.arrivedAt)!, completedAt: form.status === 'COMPLETED' ? apiDateTime(form.completedAt) : undefined, notes: form.notes?.trim()};
+    await saveVisitReception(apiContext.value, input, editing.value || undefined);
     ElMessage.success(editing.value ? '接待记录已更新' : '到店接待已登记');
     drawerOpen.value = false;
     await loadReceptions();

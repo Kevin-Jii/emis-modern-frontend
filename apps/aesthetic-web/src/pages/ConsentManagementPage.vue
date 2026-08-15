@@ -37,6 +37,15 @@ import PageHeader from '../components/PageHeader.vue';
 import RequestState from '../components/RequestState.vue';
 import SignaturePad from '../components/SignaturePad.vue';
 import {useRequestState} from '../composables/request-state';
+import {isSelectedId} from '../form-selection';
+import {shanghaiLocalDateTime} from '../business-date';
+
+type ConsentSignDraft = {
+  customerId?: number;
+  treatmentRecordId?: number;
+  signerName: string;
+  signerRole: string;
+};
 
 const props = defineProps<{projectId: string; apiBaseUrl: string; accessToken?: string; user?: Record<string, unknown> | null}>();
 const apiContext = computed<AestheticApiContext>(() => props);
@@ -67,7 +76,7 @@ const signOptionsLoading = ref(false);
 const {isLoading, isForbidden, accessError, begin, fail, finish} = useRequestState();
 
 const templateForm = reactive({templateCode: '', templateName: '', templateRevision: 1});
-const signForm = reactive({customerId: 0, treatmentRecordId: 0, signerName: '', signerRole: 'CUSTOMER'});
+const signForm = reactive<ConsentSignDraft>({customerId: undefined, treatmentRecordId: undefined, signerName: '', signerRole: 'CUSTOMER'});
 
 function customerName(customerId: number) {
   return customers.value.find(customer => customer.customerId === customerId)?.fullName || `客户 #${customerId}`;
@@ -75,6 +84,16 @@ function customerName(customerId: number) {
 
 function consentTemplateName(consentTemplateId: number) {
   return templates.value.find(template => template.consentTemplateId === consentTemplateId)?.templateName || `模板 #${consentTemplateId}`;
+}
+
+function consentSignedAt(value: unknown) {
+  const consent = value as Partial<ConsentSignature>;
+  return shanghaiLocalDateTime(consent.signedAt || consent.evidence?.signedAt) || '未记录';
+}
+
+function consentDigest(value: unknown) {
+  const consent = value as Partial<ConsentSignature>;
+  return consent.signatureDigest || consent.evidence?.signatureDigest || '';
 }
 
 function clearActionError() {
@@ -172,7 +191,7 @@ async function submitTemplate() {
 function openSign(value: unknown) {
   const template = value as ConsentTemplate;
   selectedTemplate.value = template;
-  Object.assign(signForm, {customerId: 0, treatmentRecordId: 0, signerName: '', signerRole: 'CUSTOMER'});
+  Object.assign(signForm, {customerId: undefined, treatmentRecordId: undefined, signerName: '', signerRole: 'CUSTOMER'});
   signedFile.value = null;
   hasSignature.value = false;
   clearActionError();
@@ -199,15 +218,15 @@ async function loadSignOptions() {
   }
 }
 
-function selectCustomer(customerId: number) {
+function selectCustomer(customerId?: number) {
   const customer = customers.value.find(item => item.customerId === Number(customerId));
   if (customer && !signForm.signerName.trim()) signForm.signerName = customer.fullName;
   if (signForm.treatmentRecordId && !treatmentRecords.value.some(item => item.treatmentRecordId === signForm.treatmentRecordId && item.customerId === Number(customerId))) {
-    signForm.treatmentRecordId = 0;
+    signForm.treatmentRecordId = undefined;
   }
 }
 
-function selectTreatment(treatmentRecordId: number) {
+function selectTreatment(treatmentRecordId?: number) {
   if (!treatmentRecordId) return;
   const treatment = treatmentRecords.value.find(item => item.treatmentRecordId === Number(treatmentRecordId));
   if (!treatment) return;
@@ -217,9 +236,10 @@ function selectTreatment(treatmentRecordId: number) {
 
 async function submitSignature() {
   const template = selectedTemplate.value;
+  const {customerId} = signForm;
   const file = signedFile.value;
   const signatureData = signaturePad.value?.dataUrl() || '';
-  if (!template || !signForm.customerId || !file || !hasSignature.value || !signatureData) {
+  if (!template || !isSelectedId(customerId) || !file || !hasSignature.value || !signatureData) {
     ElMessage.warning('请选择模板和签署文件，填写客户并完成手写签名');
     return;
   }
@@ -235,12 +255,12 @@ async function submitSignature() {
       file,
       'CONSENT_DOCUMENT',
       'CONSENT_SIGNATURE',
-      String(signForm.treatmentRecordId || signForm.customerId)
+      String(signForm.treatmentRecordId || customerId)
     );
     await signConsent(apiContext.value, {
       consentTemplateId: template.consentTemplateId,
-      customerId: signForm.customerId,
-      treatmentRecordId: signForm.treatmentRecordId,
+      customerId,
+      treatmentRecordId: isSelectedId(signForm.treatmentRecordId) ? signForm.treatmentRecordId : undefined,
       fileId: uploaded.fileId,
       fileSha256: uploaded.sha256,
       templateVersion: template.version,
@@ -303,6 +323,9 @@ onMounted(loadConsents);
               <ElTableColumn label="客户" min-width="120"><template #default="scope">{{ customerName(scope.row.customerId) }}</template></ElTableColumn>
               <ElTableColumn label="治疗记录" min-width="110"><template #default="scope">{{ scope.row.treatmentRecordId ? `#${scope.row.treatmentRecordId}` : '未关联' }}</template></ElTableColumn>
               <ElTableColumn prop="signerName" label="签署人" min-width="120" />
+              <ElTableColumn label="签署角色 / 方式" min-width="160"><template #default="scope">{{ scope.row.signerRole || scope.row.evidence?.signerRole || '未记录' }} / {{ scope.row.signatureMethod || scope.row.evidence?.method || '未记录' }}</template></ElTableColumn>
+              <ElTableColumn label="签署时间" min-width="170"><template #default="scope">{{ consentSignedAt(scope.row) }}</template></ElTableColumn>
+              <ElTableColumn label="签名摘要" min-width="190"><template #default="scope"><code class="hash-value">{{ consentDigest(scope.row) }}</code></template></ElTableColumn>
               <ElTableColumn label="已签文件校验和" min-width="190"><template #default="scope"><code class="hash-value">{{ scope.row.fileSha256 }}</code></template></ElTableColumn>
               <ElTableColumn label="状态" width="90"><template #default="scope"><ElTag effect="plain" type="success">{{ scope.row.status }}</ElTag></template></ElTableColumn>
             </ElTable></div>
