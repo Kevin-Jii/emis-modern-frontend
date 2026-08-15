@@ -1,0 +1,42 @@
+:root {
+  --sl-color-accent-low: #d8f3ef;
+  --sl-color-accent: #0f766e;
+  --sl-color-accent-high: #134e4a;
+  --sl-color-white: #17202a;
+  --sl-color-gray-1: #34414d;
+  --sl-color-gray-2: #53616d;
+  --sl-color-gray-3: #7a8791;
+  --sl-color-gray-4: #cbd3d9;
+  --sl-color-gray-5: #e7ebee;
+  --sl-color-gray-6: #f4f6f7;
+  --sl-color-black: #ffffff;
+  --sl-content-width: 54rem;
+  --sl-text-5xl: 2.25rem;
+}
+
+:root[data-theme='dark'] {
+  --sl-color-accent-low: #123c3a;
+  --sl-color-accent: #5eead4;
+  --sl-color-accent-high: #ccfbf1;
+  --sl-color-white: #f5f7f8;
+  --sl-color-gray-1: #d7dde1;
+  --sl-color-gray-2: #aeb8bf;
+  --sl-color-gray-3: #7b8993;
+  --sl-color-gray-4: #47545e;
+  --sl-color-gray-5: #2c3740;
+  --sl-color-gray-6: #1d262d;
+  --sl-color-black: #12191e;
+}
+
+.site-title img {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.card {
+  border-radius: 6px;
+}
+
+table {
+  font-size: 0.925rem;
+}

@@ -1,0 +1,196 @@
+---
+title: "开发与部署"
+description: "从 emis-Unified-go 同步的后端专题文档。"
+---
+
+<!-- 此文件由 scripts/sync-backend-docs.mjs 同步，请修改原始文档。 -->
+# 开发与部署
+
+## 快速启动
+
+需要 Go 1.26+、Docker 和 Docker Compose。完整本地服务拓扑：
+
+```bash
+cp .env.example .env
+# 替换 .env 内所有 change-me 值
+make services-up
+```
+
+`services` profile 启动共享 MySQL、医美独立 MySQL、医美独立迁移作业和四个 Go 进程：
+
+```bash
+curl http://127.0.0.1:8921/healthz
+curl http://127.0.0.1:8922/healthz
+curl http://127.0.0.1:8923/healthz
+curl http://127.0.0.1:8924/healthz
+make services-logs
+```
+
+平台 `8921` 是浏览器和旧客户端的统一入口，按原路径代理急诊 `8922`、急救 `8923` 和医美 `8924`。只启动原共享数据库仍使用 `docker compose up -d mysql`。
+
+初始化开发账号为 `admin`。Compose 将 `EMIS_AUTH_DEV_PASSWORD` 写入容器运行配置；直接运行时读取配置文件的 `auth.dev_password`。生产环境不得继续使用开发密码。
+
+## 独立进程
+
+不使用 Compose 运行 Go 服务时，开四个终端执行：
+
+```bash
+make run-platform
+make run-emergency
+make run-firstaid
+make run-aesthetic
+```
+
+默认端口及覆盖变量如下：
+
+| 服务 | 默认端口 | 端口变量 | DSN 变量 |
+| --- | ---: | --- | --- |
+| 平台 | 8921 | `EMIS_PLATFORM_PORT` | `EMIS_PLATFORM_MYSQL_DSN` |
+| 急诊 | 8922 | `EMIS_EMERGENCY_PORT` | `EMIS_EMERGENCY_MYSQL_DSN` |
+| 急救 | 8923 | `EMIS_FIRSTAID_PORT` | `EMIS_FIRSTAID_MYSQL_DSN` |
+| 医美 | 8924 | `EMIS_AESTHETIC_PORT` | `EMIS_AESTHETIC_MYSQL_DSN` |
+
+业务进程还需要 `EMIS_AUTH_INTROSPECTION_URL=http://127.0.0.1:8921/oauth2/introspect` 和与平台一致的 `EMIS_AUTH_INTROSPECTION_SERVICE_TOKEN`。平台反向代理地址可通过 `EMIS_EMERGENCY_URL`、`EMIS_FIRSTAID_URL`、`EMIS_AESTHETIC_URL` 覆盖。
+
+## 热更新
+
+```bash
+./scripts/dev.sh
+```
+
+脚本仍面向 `cmd/server` 兼容入口，同时监听 Go、Templ 和 Tailwind CSS。进行服务边界开发时优先分别运行四个新入口；后续再为多进程增加专用热更新配置。
+
+手动生成页面和样式：
+
+```bash
+templ generate
+cd frontend
+npm run css:build
+```
+
+## 配置与目录
+
+- 配置文件：[config/config.yaml](../config/config.yaml)
+- 配置示例：[config/config.example.yaml](../config/config.example.yaml)
+- 数据库基线：[migrations/001_init.sql](../migrations/001_init.sql)
+- 页面模板：[frontend/views](../frontend/views)
+- 样式源：[frontend/styles/index.css](../frontend/styles/index.css)
+- 静态资源：[frontend/static](../frontend/static)
+- 开发热更新：[scripts/dev.sh](../scripts/dev.sh)、[.air.toml](../.air.toml)
+
+`frontend` 不是 Vue SPA，只保留 Templ 页面、Tailwind 样式和 Go embed 静态资源。独立 Vue 3 业务前端位于其他工作区，通过 JSON API 接入。
+
+## 结构化日志
+
+服务端和迁移命令统一使用 Zap。默认配置输出 JSON 到标准输出，错误输出通道使用标准错误：
+
+```yaml
+logging:
+  level: info
+  encoding: json
+  development: false
+  output_paths:
+    - stdout
+  error_output_paths:
+    - stderr
+```
+
+本地调试可将 `encoding` 改为 `console`，或通过 `EMIS_LOG_LEVEL=debug` 临时覆盖日志级别。文件输出可在 `output_paths` 中填写文件路径，父目录必须提前存在。
+
+HTTP 访问日志包含 `request_id`、`method`、`path`、`status`、`duration`、`response_bytes`、`client_ip` 和 `user_agent`。请求会透传合法的 `X-Request-ID`，否则自动生成；日志不会记录查询参数、请求体或认证头。
+
+## 数据库迁移
+
+项目固定使用 Goose `v3.27.3`，统一入口是 `cmd/migrate`，日常通过 Make 命令调用：
+
+```bash
+make migrate-status
+make migrate-version
+make migrate-validate
+make migrate-up
+make migrate-up-one
+make migrate-up-to version=78
+make migrate-create name=add_example
+```
+
+共享库迁移命令默认读取 `config/config.yaml` 中的 `mysql.dsn` 和 `mysql.migration_dir`。临时连接其他数据库时可覆盖环境变量：
+
+```bash
+GOOSE_DBSTRING='user:password@tcp(127.0.0.1:3306)/emis_auth?charset=utf8mb4&parseTime=true&loc=Local' \
+GOOSE_MIGRATION_DIR="$PWD/migrations" \
+go run ./cmd/migrate status
+```
+
+新迁移必须通过 `make migrate-create name=...` 创建，并同时填写 `-- +goose Up` 与 `-- +goose Down`。历史 `001` 到当前旧格式迁移保持原文不变，适配层会在内存中按 forward-only 迁移执行，避免破坏旧 `schema_migrations` 的 SHA-256 校验。首次连接旧库时，工具会校验原台账并将已执行版本导入 `goose_db_version`；曾经重命名的迁移会通过唯一 SHA-256 安全匹配当前文件。并发执行由 MySQL advisory lock 串行化。
+
+历史目录中存在少量重复文件编号，适配层会按原文件执行顺序生成稳定的内部版本，并在后续编号空档处恢复原编号。`001-077` 历史文件清单已锁定；后续编号必须通过 `make migrate-create` 自动递增，并以 `make migrate-status` 输出的 Goose 版本为准。不要直接对 `migrations/` 执行裸 `goose` 命令，因为裸命令不会加载历史格式和重复编号适配。
+
+历史 forward-only 迁移不允许回滚。`make migrate-down`、`make migrate-down-to` 和 `make migrate-redo` 只对包含真实 `Down` 段的新迁移开放。
+
+`auto_migrate: true` 只对平台或 `cmd/server` 生效。急诊和急救通过 `OpenBusiness` 连接过渡共享库，进程启动不会运行迁移、Seed、权限投影或兼容结构写入。生产部署应先执行独立迁移作业，确认完成后再启动或滚动服务。
+
+医美使用独立迁移目录和数据库：
+
+```bash
+export GOOSE_DBSTRING='emis_aesthetic:password@tcp(127.0.0.1:3307)/emis_aesthetic?charset=utf8mb4&parseTime=true&loc=Local'
+make aesthetic-migrate-status
+make aesthetic-migrate-up
+```
+
+医美版本从 `migrations/aesthetic/001_baseline.sql` 独立起步，不与根 `migrations` 的历史版本号或台账混用。应用进程不负责执行这组迁移。
+
+## 生产认证配置
+
+平台生产启动前必须提供稳定的 Ed25519 私钥和服务凭据：
+
+```bash
+# 生成 Base64 编码的 32 字节 seed；保存到密钥管理系统，不写入仓库。
+openssl rand -base64 32
+
+export EMIS_AUTH_SIGNING_PRIVATE_KEY='<base64-ed25519-seed>'
+export EMIS_AUTH_INTROSPECTION_SERVICE_TOKEN='<random-service-credential>'
+```
+
+同一环境的所有业务服务使用相同 introspection 服务凭据。凭据只允许经秘密管理系统注入，不应出现在镜像、Compose 文件、日志或提交记录中。空私钥会触发临时开发密钥；空服务凭据只允许回环地址 introspection，二者都不符合生产部署要求。
+
+## 工具链
+
+全局开发工具：
+
+```bash
+go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
+go install github.com/air-verse/air@latest
+go install github.com/a-h/templ/cmd/templ@latest
+go install github.com/swaggo/swag/cmd/swag@latest
+go install github.com/google/wire/cmd/wire@latest
+go install github.com/pressly/goose/v3/cmd/goose@v3.27.3
+```
+
+运行时依赖 `samber/lo` 和 `go-playground/validator/v10` 已记录在 `go.mod`；当前尚未被业务代码直接引用。
+
+## 更新架构图
+
+修改 `docs/diagrams/*.mmd` 后，使用 Mermaid CLI 重新生成 README 引用的 PNG：
+
+```bash
+npx --yes @mermaid-js/mermaid-cli@11.16.0 -i docs/diagrams/project-architecture.mmd -o docs/assets/project-architecture.png -t neutral -b white
+npx --yes @mermaid-js/mermaid-cli@11.16.0 -i docs/diagrams/permission-flow.mmd -o docs/assets/permission-flow.png -t neutral -b white
+```
+
+## 提交前验证
+
+```bash
+golangci-lint run
+go test ./...
+go vet ./...
+go mod verify
+```
+
+修改 Templ 或样式后，再执行 `templ generate` 和 `npm run css:build`。
+
+## 当前范围
+
+已接入认证平台协议、平台代理、急诊与急救独立进程，以及医美服务和独立数据库骨架。急诊/急救完全拆库、患者到院交接事件、医美完整业务、财务报表数据管道、医院 MPI、正式对象存储和正式统一身份源仍属于后续接入范围。
+
+生产环境还需要替换开发密码、验证码、Token/Redis 会话、对象存储和医院统一身份源配置。
+

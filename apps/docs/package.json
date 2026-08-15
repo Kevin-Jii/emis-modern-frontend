@@ -1,0 +1,25 @@
+{
+  "name": "@emis/docs",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "sync:backend": "node scripts/sync-backend-docs.mjs",
+    "dev": "node scripts/sync-backend-docs.mjs && astro dev --host 127.0.0.1 --port 4321",
+    "build": "node scripts/sync-backend-docs.mjs && astro build",
+    "preview": "astro preview --host 127.0.0.1 --port 4321",
+    "typecheck": "astro check",
+    "lint": "astro check",
+    "clean": "rimraf .astro dist"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.37.0",
+    "astro": "^5.18.2",
+    "starlight-openapi": "^0.22.0"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.4",
+    "rimraf": "^6.0.1",
+    "typescript": "^5.7.2"
+  }
+}
