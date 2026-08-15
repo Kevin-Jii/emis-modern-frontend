@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import {computed, onMounted, reactive, ref, watch} from 'vue';
-import {ElButton, ElDatePicker, ElForm, ElFormItem, ElInput, ElInputNumber, ElMessage, ElOption, ElPagination, ElSelect, ElSwitch, ElTable, ElTableColumn, ElTabs, ElTabPane, ElTag, ElTimePicker} from 'element-plus';
+import {ElButton, ElDatePicker, ElForm, ElFormItem, ElInput, ElMessage, ElOption, ElPagination, ElSelect, ElSwitch, ElTable, ElTableColumn, ElTabs, ElTabPane, ElTag, ElTimePicker} from 'element-plus';
 import {EditPen, Plus, Refresh, Search} from '@element-plus/icons-vue';
 import {EmisDrawer} from '@emis/ui-vue';
 import {type AestheticApiContext, type AestheticPermissions} from '../api/aesthetic-api';
 import {
-  listEmployeeSchedules, listShiftDefinitions, saveEmployeeSchedule, saveShiftDefinition,
-  type EmployeeSchedule, type EmployeeScheduleInput, type ShiftDefinition, type ShiftDefinitionInput
+  listAllShiftDefinitions, listAllStores, listEmployeeSchedules, listShiftDefinitions, saveEmployeeSchedule, saveShiftDefinition,
+  type AestheticStore, type EmployeeSchedule, type EmployeeScheduleInput, type ShiftDefinition, type ShiftDefinitionInput
 } from '../api/operations-api';
+import {searchProjectDirectoryUsers, type ProjectDirectoryUser} from '../api/platform-directory-api';
 import PageHeader from '../components/PageHeader.vue';
 import RequestState from '../components/RequestState.vue';
 import {useRequestState} from '../composables/request-state';
-import {shanghaiBusinessDate, shanghaiDateTime} from '../business-date';
+import {shanghaiBusinessDate, shanghaiDateTime, shanghaiLocalDateTime} from '../business-date';
 
 type ScheduleTab = 'SHIFT' | 'EMPLOYEE';
 
@@ -19,6 +20,9 @@ const props = defineProps<{projectId: string; apiBaseUrl: string; accessToken?: 
 const activeTab = ref<ScheduleTab>('SHIFT');
 const shifts = ref<ShiftDefinition[]>([]);
 const employeeSchedules = ref<EmployeeSchedule[]>([]);
+const storeOptions = ref<AestheticStore[]>([]);
+const shiftOptions = ref<ShiftDefinition[]>([]);
+const userOptions = ref<ProjectDirectoryUser[]>([]);
 const total = ref(0);
 const pageNum = ref(1);
 const pageSize = ref(20);
@@ -28,20 +32,75 @@ const status = ref('');
 const drawerOpen = ref(false);
 const editingShift = ref<ShiftDefinition | null>(null);
 const editingEmployeeSchedule = ref<EmployeeSchedule | null>(null);
+const usersLoading = ref(false);
+const userOptionsError = ref('');
 const shiftForm = reactive<ShiftDefinitionInput>({aestheticStoreId: 0, shiftCode: '', shiftName: '', startTime: '09:00', endTime: '18:00', spansNextDay: false, status: 'ACTIVE'});
 const employeeForm = reactive<EmployeeScheduleInput>({aestheticStoreId: 0, shiftDefinitionId: 0, externalEmployeeUserId: 0, externalDepartmentId: undefined, scheduleDate: shanghaiBusinessDate(), scheduledStart: '', scheduledEnd: '', status: 'SCHEDULED'});
 const apiContext = computed<AestheticApiContext>(() => props);
 const {isLoading, isForbidden, isSubmitting, accessError, begin, fail, finish} = useRequestState();
+const employeeStatusOptions = computed(() => {
+  if (!editingEmployeeSchedule.value) return ['SCHEDULED'];
+  return editingEmployeeSchedule.value.status === 'CANCELLED' ? ['CANCELLED'] : ['SCHEDULED', 'CANCELLED'];
+});
+const activeStores = computed(() => storeOptions.value.filter(item => item.status === 'ACTIVE'));
+const availableEmployeeShifts = computed(() => shiftOptions.value.filter(item => item.status === 'ACTIVE' && item.aestheticStoreId === employeeForm.aestheticStoreId));
+const selectedEmployeeUser = computed(() => userOptions.value.find(item => item.userId === employeeForm.externalEmployeeUserId));
+
+function storeName(storeId: number) {
+  return storeOptions.value.find(item => item.aestheticStoreId === storeId)?.storeName || `门店 #${storeId}`;
+}
+
+function shiftName(shiftId: number) {
+  const shift = shiftOptions.value.find(item => item.shiftDefinitionId === shiftId);
+  return shift ? `${shift.shiftName} · ${shift.startTime.slice(0, 5)}-${shift.endTime.slice(0, 5)}` : `班次 #${shiftId}`;
+}
+
+function userName(userId: number) {
+  const user = userOptions.value.find(item => item.userId === userId);
+  return user ? `${user.realName || user.userName} · ${user.employeeNo}` : `员工 #${userId}`;
+}
+
+async function searchUsers(query = '') {
+  usersLoading.value = true;
+  userOptionsError.value = '';
+  try {
+    userOptions.value = await searchProjectDirectoryUsers(apiContext.value, query);
+  } catch (error) {
+    userOptions.value = [];
+    userOptionsError.value = error instanceof Error ? error.message : '平台人员加载失败';
+  } finally {
+    usersLoading.value = false;
+  }
+}
+
+async function loadDirectoryOptions() {
+  const [stores, allShifts] = await Promise.all([
+    listAllStores(apiContext.value),
+    listAllShiftDefinitions(apiContext.value)
+  ]);
+  storeOptions.value = stores.items;
+  shiftOptions.value = allShifts.items;
+  await searchUsers();
+}
 
 function pickerDateTime(value?: string) {
-  return value ? value.replace('T', ' ').slice(0, 19) : '';
+  return shanghaiLocalDateTime(value);
+}
+
+function addDays(value: string, days: number) {
+  const date = new Date(`${value}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
 }
 
 async function loadSchedules() {
   begin();
   try {
     const query = {q: keyword.value.trim() || undefined, status: status.value || undefined, page: pageNum.value, pageSize: pageSize.value};
-    const result = activeTab.value === 'SHIFT' ? await listShiftDefinitions(apiContext.value, query) : await listEmployeeSchedules(apiContext.value, query);
+    const [result] = await Promise.all([
+      activeTab.value === 'SHIFT' ? listShiftDefinitions(apiContext.value, query) : listEmployeeSchedules(apiContext.value, query),
+      loadDirectoryOptions()
+    ]);
     if (activeTab.value === 'SHIFT') shifts.value = result.items as ShiftDefinition[];
     else employeeSchedules.value = result.items as EmployeeSchedule[];
     total.value = result.total;
@@ -78,6 +137,22 @@ function openEmployeeEdit(row: unknown) {
   drawerOpen.value = true;
 }
 
+function selectEmployeeUser(userId: number) {
+  const user = userOptions.value.find(item => item.userId === userId);
+  employeeForm.externalDepartmentId = user?.departmentId || undefined;
+}
+
+function selectEmployeeStore() {
+  employeeForm.shiftDefinitionId = 0;
+}
+
+function selectEmployeeShift(shiftId: number) {
+  const shift = shiftOptions.value.find(item => item.shiftDefinitionId === shiftId);
+  if (!shift || !employeeForm.scheduleDate) return;
+  employeeForm.scheduledStart = `${employeeForm.scheduleDate} ${shift.startTime.slice(0, 5)}:00`;
+  employeeForm.scheduledEnd = `${addDays(employeeForm.scheduleDate, shift.spansNextDay ? 1 : 0)} ${shift.endTime.slice(0, 5)}:00`;
+}
+
 async function submitSchedule() {
   isSubmitting.value = true;
   try {
@@ -86,7 +161,7 @@ async function submitSchedule() {
       if (!shiftForm.aestheticStoreId || !shiftForm.shiftCode.trim() || !shiftForm.shiftName.trim() || !shiftForm.startTime || !shiftForm.endTime || !validClockOrder) throw new Error('请填写有效的门店、班次编码、名称和起止时间；跨夜班的结束时间应早于开始时间');
       await saveShiftDefinition(apiContext.value, {...shiftForm, shiftCode: shiftForm.shiftCode.trim(), shiftName: shiftForm.shiftName.trim()}, editingShift.value || undefined);
     } else {
-      if (!employeeForm.aestheticStoreId || !employeeForm.shiftDefinitionId || !employeeForm.externalEmployeeUserId || !employeeForm.scheduleDate || !employeeForm.scheduledStart || !employeeForm.scheduledEnd || employeeForm.scheduledStart >= employeeForm.scheduledEnd) throw new Error('请填写有效的门店、班次、员工、日期和排班起止时间');
+      if (!employeeForm.aestheticStoreId || !employeeForm.shiftDefinitionId || !employeeForm.externalEmployeeUserId || !employeeForm.externalDepartmentId || !employeeForm.scheduleDate || !employeeForm.scheduledStart || !employeeForm.scheduledEnd || employeeForm.scheduledStart >= employeeForm.scheduledEnd || employeeForm.scheduledStart.slice(0, 10) !== employeeForm.scheduleDate) throw new Error('请填写有效的门店、班次、员工、部门、日期和排班起止时间，开始时间必须属于排班日期');
       await saveEmployeeSchedule(apiContext.value, {...employeeForm, scheduledStart: shanghaiDateTime(employeeForm.scheduledStart), scheduledEnd: shanghaiDateTime(employeeForm.scheduledEnd)}, editingEmployeeSchedule.value || undefined);
     }
     ElMessage.success(activeTab.value === 'SHIFT' ? '班次定义已保存' : '员工排班已保存');
@@ -110,6 +185,12 @@ watch(activeTab, () => {
   pageNum.value = 1;
   void loadSchedules();
 });
+watch(() => employeeForm.scheduleDate, (date, previousDate) => {
+  if (!date || !previousDate || date === previousDate || !employeeForm.scheduledStart || !employeeForm.scheduledEnd) return;
+  const spansNextDay = employeeForm.scheduledEnd.slice(0, 10) > employeeForm.scheduledStart.slice(0, 10);
+  employeeForm.scheduledStart = `${date}${employeeForm.scheduledStart.slice(10)}`;
+  employeeForm.scheduledEnd = `${addDays(date, spansNextDay ? 1 : 0)}${employeeForm.scheduledEnd.slice(10)}`;
+});
 onMounted(loadSchedules);
 </script>
 
@@ -123,14 +204,14 @@ onMounted(loadSchedules);
     <RequestState :loading="isLoading" :forbidden="isForbidden" :error="accessError" :empty="total === 0" empty-title="暂无排班数据" empty-description="先创建门店班次，再为员工安排具体日期。" @retry="loadSchedules">
       <section class="workspace-section table-section">
         <div v-if="activeTab === 'SHIFT'" class="table-scroll"><ElTable :data="shifts" row-key="shiftDefinitionId" stripe>
-          <ElTableColumn label="门店" min-width="105"><template #default="scope">门店 #{{ scope.row.aestheticStoreId }}</template></ElTableColumn><ElTableColumn prop="shiftCode" label="班次编码" min-width="120" /><ElTableColumn prop="shiftName" label="班次名称" min-width="150" />
+          <ElTableColumn label="门店" min-width="140"><template #default="scope">{{ storeName(scope.row.aestheticStoreId) }}</template></ElTableColumn><ElTableColumn prop="shiftCode" label="班次编码" min-width="120" /><ElTableColumn prop="shiftName" label="班次名称" min-width="150" />
           <ElTableColumn label="工作时段" min-width="160"><template #default="scope">{{ scope.row.startTime.slice(0, 5) }} - {{ scope.row.endTime.slice(0, 5) }}<small v-if="scope.row.spansNextDay" class="cell-secondary">次日结束</small></template></ElTableColumn>
           <ElTableColumn label="状态" width="90"><template #default="scope"><ElTag effect="plain" :type="scope.row.status === 'ACTIVE' ? 'success' : 'info'">{{ scope.row.status === 'ACTIVE' ? '启用' : '停用' }}</ElTag></template></ElTableColumn>
           <ElTableColumn v-if="permissions?.update" label="操作" width="90" fixed="right"><template #default="scope"><ElButton link type="primary" :icon="EditPen" @click="openShiftEdit(scope.row)">编辑</ElButton></template></ElTableColumn>
         </ElTable></div>
         <div v-else class="table-scroll"><ElTable :data="employeeSchedules" row-key="employeeScheduleId" stripe>
-          <ElTableColumn prop="scheduleDate" label="日期" width="112" /><ElTableColumn label="员工" min-width="120"><template #default="scope">员工 #{{ scope.row.externalEmployeeUserId }}</template></ElTableColumn><ElTableColumn label="门店 / 部门" min-width="160"><template #default="scope">#{{ scope.row.aestheticStoreId }} / #{{ scope.row.externalDepartmentId || '—' }}</template></ElTableColumn>
-          <ElTableColumn label="班次" min-width="100"><template #default="scope">#{{ scope.row.shiftDefinitionId }}</template></ElTableColumn><ElTableColumn label="排班时段" min-width="260"><template #default="scope">{{ pickerDateTime(scope.row.scheduledStart) }} - {{ pickerDateTime(scope.row.scheduledEnd) }}</template></ElTableColumn>
+          <ElTableColumn prop="scheduleDate" label="日期" width="112" /><ElTableColumn label="员工" min-width="160"><template #default="scope">{{ userName(scope.row.externalEmployeeUserId) }}</template></ElTableColumn><ElTableColumn label="门店 / 部门" min-width="190"><template #default="scope">{{ storeName(scope.row.aestheticStoreId) }} / {{ scope.row.externalDepartmentId ? `部门 #${scope.row.externalDepartmentId}` : '未关联部门' }}</template></ElTableColumn>
+          <ElTableColumn label="班次" min-width="170"><template #default="scope">{{ shiftName(scope.row.shiftDefinitionId) }}</template></ElTableColumn><ElTableColumn label="排班时段" min-width="260"><template #default="scope">{{ pickerDateTime(scope.row.scheduledStart) }} - {{ pickerDateTime(scope.row.scheduledEnd) }}</template></ElTableColumn>
           <ElTableColumn label="状态" width="100"><template #default="scope"><ElTag effect="plain" :type="scope.row.status === 'SCHEDULED' ? 'success' : 'info'">{{ scope.row.status === 'SCHEDULED' ? '已排班' : '已取消' }}</ElTag></template></ElTableColumn>
           <ElTableColumn v-if="permissions?.update" label="操作" width="90" fixed="right"><template #default="scope"><ElButton link type="primary" :icon="EditPen" @click="openEmployeeEdit(scope.row)">编辑</ElButton></template></ElTableColumn>
         </ElTable></div>
@@ -140,17 +221,17 @@ onMounted(loadSchedules);
 
     <EmisDrawer v-model="drawerOpen" :title="activeTab === 'SHIFT' ? (editingShift ? '编辑班次' : '新增班次') : (editingEmployeeSchedule ? '编辑员工排班' : '新增员工排班')" width="620px">
       <ElForm v-if="activeTab === 'SHIFT'" label-position="top" class="drawer-form"><div class="form-grid">
-        <ElFormItem label="门店 ID" required><ElInputNumber v-model="shiftForm.aestheticStoreId" :disabled="Boolean(editingShift)" :min="1" controls-position="right" /></ElFormItem><ElFormItem label="班次编码" required><ElInput v-model="shiftForm.shiftCode" :disabled="Boolean(editingShift)" maxlength="64" /></ElFormItem>
+        <ElFormItem label="门店" required><ElSelect v-model="shiftForm.aestheticStoreId" filterable :disabled="Boolean(editingShift)"><ElOption v-for="store in activeStores" :key="store.aestheticStoreId" :label="`${store.storeName} · ${store.storeCode}`" :value="store.aestheticStoreId" /></ElSelect></ElFormItem><ElFormItem label="班次编码" required><ElInput v-model="shiftForm.shiftCode" :disabled="Boolean(editingShift)" maxlength="64" /></ElFormItem>
         <ElFormItem label="班次名称" required><ElInput v-model="shiftForm.shiftName" maxlength="100" /></ElFormItem><ElFormItem label="状态"><ElSelect v-model="shiftForm.status"><ElOption label="启用" value="ACTIVE" /><ElOption label="停用" value="INACTIVE" /></ElSelect></ElFormItem>
         <ElFormItem label="开始时间" required><ElTimePicker v-model="shiftForm.startTime" value-format="HH:mm" format="HH:mm" /></ElFormItem><ElFormItem label="结束时间" required><ElTimePicker v-model="shiftForm.endTime" value-format="HH:mm" format="HH:mm" /></ElFormItem>
         <ElFormItem label="跨夜班"><ElSwitch v-model="shiftForm.spansNextDay" active-text="次日结束" inactive-text="当日结束" /></ElFormItem>
       </div></ElForm>
       <ElForm v-else label-position="top" class="drawer-form"><div class="form-grid">
-        <ElFormItem label="门店 ID" required><ElInputNumber v-model="employeeForm.aestheticStoreId" :disabled="Boolean(editingEmployeeSchedule)" :min="1" controls-position="right" /></ElFormItem><ElFormItem label="班次定义 ID" required><ElInputNumber v-model="employeeForm.shiftDefinitionId" :disabled="Boolean(editingEmployeeSchedule)" :min="1" controls-position="right" /></ElFormItem>
-        <ElFormItem label="平台员工用户 ID" required><ElInputNumber v-model="employeeForm.externalEmployeeUserId" :disabled="Boolean(editingEmployeeSchedule)" :min="1" controls-position="right" /></ElFormItem><ElFormItem label="平台部门 ID"><ElInputNumber v-model="employeeForm.externalDepartmentId" :disabled="Boolean(editingEmployeeSchedule)" :min="1" controls-position="right" /></ElFormItem>
-        <ElFormItem label="排班日期" required><ElDatePicker v-model="employeeForm.scheduleDate" type="date" value-format="YYYY-MM-DD" /></ElFormItem><ElFormItem label="状态"><ElSelect v-model="employeeForm.status"><ElOption label="已排班" value="SCHEDULED" /><ElOption label="已取消" value="CANCELLED" /></ElSelect></ElFormItem>
+        <ElFormItem label="门店" required><ElSelect v-model="employeeForm.aestheticStoreId" filterable :disabled="Boolean(editingEmployeeSchedule)" @change="selectEmployeeStore"><ElOption v-for="store in activeStores" :key="store.aestheticStoreId" :label="`${store.storeName} · ${store.storeCode}`" :value="store.aestheticStoreId" /></ElSelect></ElFormItem><ElFormItem label="班次" required><ElSelect v-model="employeeForm.shiftDefinitionId" filterable :disabled="Boolean(editingEmployeeSchedule)" @change="selectEmployeeShift"><ElOption v-for="shift in availableEmployeeShifts" :key="shift.shiftDefinitionId" :label="`${shift.shiftName} · ${shift.startTime.slice(0, 5)}-${shift.endTime.slice(0, 5)}`" :value="shift.shiftDefinitionId" /></ElSelect></ElFormItem>
+        <ElFormItem label="平台员工" required><ElSelect v-model="employeeForm.externalEmployeeUserId" filterable remote reserve-keyword :remote-method="searchUsers" :loading="usersLoading" :disabled="Boolean(editingEmployeeSchedule)" @change="selectEmployeeUser"><ElOption v-for="user in userOptions" :key="user.userId" :label="`${user.realName || user.userName} · ${user.employeeNo}`" :value="user.userId" /></ElSelect></ElFormItem><ElFormItem label="平台部门"><ElInput :model-value="selectedEmployeeUser?.departmentName || (employeeForm.externalDepartmentId ? `部门 #${employeeForm.externalDepartmentId}` : '')" disabled /></ElFormItem>
+        <ElFormItem label="排班日期" required><ElDatePicker v-model="employeeForm.scheduleDate" type="date" value-format="YYYY-MM-DD" /></ElFormItem><ElFormItem label="状态"><ElSelect v-model="employeeForm.status"><ElOption v-for="value in employeeStatusOptions" :key="value" :label="value === 'SCHEDULED' ? '已排班' : '已取消'" :value="value" /></ElSelect></ElFormItem>
         <ElFormItem label="开始时间" required><ElDatePicker v-model="employeeForm.scheduledStart" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" /></ElFormItem><ElFormItem label="结束时间" required><ElDatePicker v-model="employeeForm.scheduledEnd" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" /></ElFormItem>
-      </div></ElForm>
+      </div><p v-if="activeTab === 'EMPLOYEE' && userOptionsError" class="form-hint">{{ userOptionsError }}</p></ElForm>
       <template #footer><ElButton @click="drawerOpen = false">取消</ElButton><ElButton type="primary" :loading="isSubmitting" @click="submitSchedule">保存排班</ElButton></template>
     </EmisDrawer>
   </section>

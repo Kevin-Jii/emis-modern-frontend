@@ -7,6 +7,7 @@ import {listFollowups, saveFollowupResult, type AestheticApiContext, type Aesthe
 import PageHeader from '../components/PageHeader.vue';
 import RequestState from '../components/RequestState.vue';
 import {useRequestState} from '../composables/request-state';
+import {shanghaiLocalDateTime} from '../business-date';
 
 const props = defineProps<{projectId: string; apiBaseUrl: string; accessToken?: string}>();
 const rows = ref<FollowupTask[]>([]);
@@ -71,18 +72,18 @@ onMounted(loadFollowups);
     <section class="filter-bar"><ElInput v-model="filters.keyword" clearable placeholder="渠道或任务标识" :prefix-icon="Search" @keyup.enter="loadFollowups" /><ElSelect v-model="filters.status" clearable placeholder="随访状态"><ElOption label="待随访" value="PENDING" /><ElOption label="已完成" value="COMPLETED" /><ElOption label="已取消" value="CANCELLED" /></ElSelect><div class="filter-actions"><ElButton type="primary" @click="loadFollowups">查询</ElButton></div></section>
     <RequestState :loading="isLoading" :forbidden="isForbidden" :error="accessError" :empty="!rows.length" empty-title="当前没有待随访客户" empty-description="治疗完成后，服务端会按随访计划生成任务。" @retry="loadFollowups">
       <section class="workspace-section table-section"><div class="table-scroll"><ElTable :data="rows" row-key="followUpId" stripe>
-        <ElTableColumn prop="scheduledAt" label="计划时间" min-width="160" />
+        <ElTableColumn label="计划时间" min-width="160"><template #default="scope">{{ shanghaiLocalDateTime(scope.row.scheduledAt) }}</template></ElTableColumn>
         <ElTableColumn label="客户" min-width="110"><template #default="scope">客户 #{{ scope.row.customerId }}</template></ElTableColumn>
         <ElTableColumn prop="channel" label="随访渠道" min-width="110" />
         <ElTableColumn label="治疗记录" min-width="120"><template #default="scope">{{ scope.row.treatmentRecordId ? `#${scope.row.treatmentRecordId}` : '—' }}</template></ElTableColumn>
         <ElTableColumn label="负责人" min-width="110"><template #default="scope">{{ scope.row.assigneeUserId ? `员工 #${scope.row.assigneeUserId}` : '未分配' }}</template></ElTableColumn>
         <ElTableColumn label="状态" width="100"><template #default="scope"><ElTag effect="plain">{{ scope.row.status }}</ElTag></template></ElTableColumn>
-        <ElTableColumn v-if="permissions?.update" label="操作" width="108" fixed="right"><template #default="scope"><ElButton link type="primary" :icon="Phone" @click="openFollowup(scope.row)">记录随访</ElButton></template></ElTableColumn>
+        <ElTableColumn v-if="permissions?.update" label="操作" width="108" fixed="right"><template #default="scope"><ElButton v-if="scope.row.status === 'PENDING'" link type="primary" :icon="Phone" @click="openFollowup(scope.row)">记录随访</ElButton></template></ElTableColumn>
       </ElTable></div><footer class="pagination-bar"><ElPagination v-model:current-page="pageNum" v-model:page-size="pageSize" :total="total" layout="total, sizes, prev, pager, next" @change="loadFollowups" /></footer></section>
     </RequestState>
 
     <EmisDrawer v-model="drawerOpen" title="记录随访结果" width="520px">
-      <section v-if="activeTask" class="followup-summary"><strong>客户 #{{ activeTask.customerId }}</strong><span>{{ activeTask.channel }} · 治疗记录 #{{ activeTask.treatmentRecordId || '—' }}</span><em>计划 {{ activeTask.scheduledAt }}</em></section>
+      <section v-if="activeTask" class="followup-summary"><strong>客户 #{{ activeTask.customerId }}</strong><span>{{ activeTask.channel }} · 治疗记录 #{{ activeTask.treatmentRecordId || '—' }}</span><em>计划 {{ shanghaiLocalDateTime(activeTask.scheduledAt) }}</em></section>
       <div class="form-stack"><label>随访状态<ElSelect v-model="result.status"><ElOption label="已完成" value="COMPLETED" /><ElOption label="已取消" value="CANCELLED" /></ElSelect></label><label>随访结果<ElInput v-model="result.outcome" type="textarea" :rows="5" maxlength="1500" show-word-limit /></label></div>
       <template #footer><ElButton @click="drawerOpen = false">取消</ElButton><ElButton type="primary" :loading="isSubmitting" @click="submitFollowup">保存结果</ElButton></template>
     </EmisDrawer>

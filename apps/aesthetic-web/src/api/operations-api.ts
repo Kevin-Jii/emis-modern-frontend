@@ -1,6 +1,8 @@
 import {
+  listAllAppointments,
   requestAesthetic,
   type AestheticApiContext,
+  type AestheticAppointment,
   type AestheticPermissions,
   type Money,
   type PageQuery,
@@ -256,6 +258,10 @@ export function listStores(context: AestheticApiContext, query: PageQuery) {
   return listResource<AestheticStore>(context, '/stores', query);
 }
 
+export function listAllStores(context: AestheticApiContext, query: Record<string, unknown> = {}) {
+  return listAllResource<AestheticStore>(context, '/stores', query);
+}
+
 export function saveStore(context: AestheticApiContext, input: AestheticStoreInput, existing?: AestheticStore) {
   if (!existing) return requestAesthetic<AestheticStore>(context, '/stores', {method: 'POST', body: input});
   return requestAesthetic<AestheticStore>(context, `/stores/${existing.aestheticStoreId}`, {
@@ -279,6 +285,10 @@ export type CustomerOwnershipInput = Omit<CustomerOwnership, 'customerOwnershipI
 
 export function listCustomerOwnerships(context: AestheticApiContext, query: PageQuery) {
   return listResource<CustomerOwnership>(context, '/customer-ownerships', query);
+}
+
+export function listAllCustomerOwnerships(context: AestheticApiContext, query: Record<string, unknown> = {}) {
+  return listAllResource<CustomerOwnership>(context, '/customer-ownerships', query);
 }
 
 export function saveCustomerOwnership(context: AestheticApiContext, input: CustomerOwnershipInput, existing?: CustomerOwnership) {
@@ -308,6 +318,25 @@ export type CustomerServiceRelationInput = Omit<CustomerServiceRelation, 'custom
 
 export function listCustomerServiceRelations(context: AestheticApiContext, query: PageQuery) {
   return listResource<CustomerServiceRelation>(context, '/customer-service-relations', query);
+}
+
+export function listAllCustomerServiceRelations(context: AestheticApiContext, query: Record<string, unknown> = {}) {
+  return listAllResource<CustomerServiceRelation>(context, '/customer-service-relations', query);
+}
+
+export async function listReceptionAppointmentOptions(context: AestheticApiContext, customerId: number, includeHistory = false): Promise<AestheticAppointment[]> {
+  if (!customerId) return [];
+  const pages = includeHistory
+    ? [await listAllAppointments(context, {customerId})]
+    : await Promise.all([
+      listAllAppointments(context, {customerId, status: 'CONFIRMED'}),
+      listAllAppointments(context, {customerId, status: 'ARRIVED'})
+    ]);
+  const byId = new Map<number, AestheticAppointment>();
+  for (const page of pages) {
+    for (const appointment of page.items) byId.set(appointment.appointmentId, appointment);
+  }
+  return [...byId.values()].sort((left, right) => Date.parse(left.scheduledStart) - Date.parse(right.scheduledStart));
 }
 
 export function saveCustomerServiceRelation(context: AestheticApiContext, input: CustomerServiceRelationInput, existing?: CustomerServiceRelation) {
@@ -367,6 +396,10 @@ export function listShiftDefinitions(context: AestheticApiContext, query: PageQu
   return listResource<ShiftDefinition>(context, '/shift-definitions', query);
 }
 
+export function listAllShiftDefinitions(context: AestheticApiContext, query: Record<string, unknown> = {}) {
+  return listAllResource<ShiftDefinition>(context, '/shift-definitions', query);
+}
+
 export function saveShiftDefinition(context: AestheticApiContext, input: ShiftDefinitionInput, existing?: ShiftDefinition) {
   if (!existing) return requestAesthetic<ShiftDefinition>(context, '/shift-definitions', {method: 'POST', body: input});
   return requestAesthetic<ShiftDefinition>(context, `/shift-definitions/${existing.shiftDefinitionId}`, {
@@ -392,6 +425,10 @@ export type EmployeeScheduleInput = Omit<EmployeeSchedule, 'employeeScheduleId' 
 
 export function listEmployeeSchedules(context: AestheticApiContext, query: PageQuery) {
   return listResource<EmployeeSchedule>(context, '/employee-schedules', query);
+}
+
+export function listAllEmployeeSchedules(context: AestheticApiContext, query: Record<string, unknown> = {}) {
+  return listAllResource<EmployeeSchedule>(context, '/employee-schedules', query);
 }
 
 export function saveEmployeeSchedule(context: AestheticApiContext, input: EmployeeScheduleInput, existing?: EmployeeSchedule) {
@@ -428,20 +465,38 @@ export function getCustomerBusinessTimeline(context: AestheticApiContext, custom
 
 export type Customer360 = {
   customer: CustomerDetail;
+  customerPackages: CustomerPackageEntitlement[];
   ownerships: CustomerOwnership[];
   serviceRelations: CustomerServiceRelation[];
   receptions: VisitReception[];
   timeline: CustomerTimelineItem[];
 };
 
+export type CustomerPackageEntitlement = {
+  customerPackageId: number;
+  customerId: number;
+  packageId: number;
+  packageCode?: string;
+  packageName?: string;
+  sourceOrderId?: number;
+  purchasedQuantity: string;
+  remainingQuantity: string;
+  validFrom?: string;
+  validUntil?: string;
+  status: string;
+  version: number;
+};
+
 export async function getCustomer360(context: AestheticApiContext, customerId: number): Promise<Customer360> {
-  const [customer, businessTimeline, ownershipPage, servicePage, receptionPage] = await Promise.all([
+  const [customer, businessTimeline, customerPackagePage, ownershipPage, servicePage, receptionPage] = await Promise.all([
     getCustomerDetail(context, customerId),
     getCustomerBusinessTimeline(context, customerId),
+    listAllResource<CustomerPackageEntitlement>(context, '/customer-packages', {customerId}),
     listAllResource<CustomerOwnership>(context, '/customer-ownerships', {customerId}),
     listAllResource<CustomerServiceRelation>(context, '/customer-service-relations', {customerId}),
     listAllResource<VisitReception>(context, '/visit-receptions', {customerId})
   ]);
+  const customerPackages = customerPackagePage.items.filter(item => item.customerId === customerId);
   const ownerships = ownershipPage.items.filter(item => item.customerId === customerId);
   const serviceRelations = servicePage.items.filter(item => item.customerId === customerId);
   const receptions = receptionPage.items.filter(item => item.customerId === customerId);
@@ -459,5 +514,5 @@ export async function getCustomer360(context: AestheticApiContext, customerId: n
     ...serviceRelations.map(item => ({id: `service-${item.customerServiceRelationId}`, occurredAt: item.servedAt, type: 'SERVICE' as const, title: '服务关系建立', detail: `服务门店 #${item.serviceStoreId} · 经办人 #${item.externalServedByUserId || 0}`, status: item.status})),
     ...receptions.map(item => ({id: `reception-${item.visitReceptionId}`, occurredAt: item.arrivedAt, type: 'RECEPTION' as const, title: '到店接待', detail: `${item.receptionNo} · 服务门店 #${item.serviceStoreId}`, status: item.status}))
   ].sort((left, right) => Date.parse(right.occurredAt) - Date.parse(left.occurredAt));
-  return {customer, ownerships, serviceRelations, receptions, timeline};
+  return {customer, customerPackages, ownerships, serviceRelations, receptions, timeline};
 }

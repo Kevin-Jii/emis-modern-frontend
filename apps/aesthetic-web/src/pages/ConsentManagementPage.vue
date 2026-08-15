@@ -8,7 +8,9 @@ import {
   ElInput,
   ElInputNumber,
   ElMessage,
+  ElOption,
   ElPagination,
+  ElSelect,
   ElTable,
   ElTableColumn,
   ElTabs,
@@ -20,15 +22,17 @@ import {EmisDrawer} from '@emis/ui-vue';
 import {
   clinicalActionError,
   createConsentTemplate,
+  listAllTreatmentRecords,
   listConsents,
   listConsentTemplates,
   sha256Text,
   signConsent,
   uploadClinicalFile,
   type ConsentSignature,
-  type ConsentTemplate
+  type ConsentTemplate,
+  type TreatmentRecord
 } from '../api/clinical-api';
-import {type AestheticApiContext, type AestheticPermissions} from '../api/aesthetic-api';
+import {listAllCustomers, type AestheticApiContext, type AestheticCustomer, type AestheticPermissions} from '../api/aesthetic-api';
 import PageHeader from '../components/PageHeader.vue';
 import RequestState from '../components/RequestState.vue';
 import SignaturePad from '../components/SignaturePad.vue';
@@ -39,6 +43,8 @@ const apiContext = computed<AestheticApiContext>(() => props);
 const activeTab = ref<'templates' | 'signed'>('templates');
 const templates = ref<ConsentTemplate[]>([]);
 const consents = ref<ConsentSignature[]>([]);
+const customers = ref<AestheticCustomer[]>([]);
+const treatmentRecords = ref<TreatmentRecord[]>([]);
 const templateTotal = ref(0);
 const consentTotal = ref(0);
 const templatePage = ref(1);
@@ -57,13 +63,18 @@ const hasSignature = ref(false);
 const actionError = ref('');
 const actionConflict = ref(false);
 const isUploading = ref(false);
+const signOptionsLoading = ref(false);
 const {isLoading, isForbidden, accessError, begin, fail, finish} = useRequestState();
 
 const templateForm = reactive({templateCode: '', templateName: '', templateRevision: 1});
 const signForm = reactive({customerId: 0, treatmentRecordId: 0, signerName: '', signerRole: 'CUSTOMER'});
 
-function currentUserName() {
-  return String(props.user?.empName || props.user?.userName || '当前操作人');
+function customerName(customerId: number) {
+  return customers.value.find(customer => customer.customerId === customerId)?.fullName || `客户 #${customerId}`;
+}
+
+function consentTemplateName(consentTemplateId: number) {
+  return templates.value.find(template => template.consentTemplateId === consentTemplateId)?.templateName || `模板 #${consentTemplateId}`;
 }
 
 function clearActionError() {
@@ -92,6 +103,13 @@ async function loadConsents() {
     consents.value = consentResult.items;
     consentTotal.value = consentResult.total;
     consentPermissions.value = consentResult.permissions;
+    if (!customers.value.length) {
+      try {
+        customers.value = (await listAllCustomers(apiContext.value, {status: 'ACTIVE'})).items;
+      } catch {
+        customers.value = [];
+      }
+    }
   } catch (error) {
     templates.value = [];
     consents.value = [];
@@ -160,6 +178,41 @@ function openSign(value: unknown) {
   clearActionError();
   signDrawerOpen.value = true;
   requestAnimationFrame(() => signaturePad.value?.clear());
+  void loadSignOptions();
+}
+
+async function loadSignOptions() {
+  signOptionsLoading.value = true;
+  try {
+    const [customerResult, treatmentResult] = await Promise.all([
+      listAllCustomers(apiContext.value, {status: 'ACTIVE'}),
+      listAllTreatmentRecords(apiContext.value)
+    ]);
+    customers.value = customerResult.items;
+    treatmentRecords.value = treatmentResult.items;
+  } catch (error) {
+    customers.value = [];
+    treatmentRecords.value = [];
+    setActionError(error, '签署候选数据加载失败');
+  } finally {
+    signOptionsLoading.value = false;
+  }
+}
+
+function selectCustomer(customerId: number) {
+  const customer = customers.value.find(item => item.customerId === Number(customerId));
+  if (customer && !signForm.signerName.trim()) signForm.signerName = customer.fullName;
+  if (signForm.treatmentRecordId && !treatmentRecords.value.some(item => item.treatmentRecordId === signForm.treatmentRecordId && item.customerId === Number(customerId))) {
+    signForm.treatmentRecordId = 0;
+  }
+}
+
+function selectTreatment(treatmentRecordId: number) {
+  if (!treatmentRecordId) return;
+  const treatment = treatmentRecords.value.find(item => item.treatmentRecordId === Number(treatmentRecordId));
+  if (!treatment) return;
+  signForm.customerId = treatment.customerId;
+  selectCustomer(treatment.customerId);
 }
 
 async function submitSignature() {
@@ -238,7 +291,7 @@ onMounted(loadConsents);
               <ElTableColumn label="文件校验和" min-width="190"><template #default="scope"><code class="hash-value">{{ scope.row.fileSha256 }}</code></template></ElTableColumn>
               <ElTableColumn label="状态" width="90"><template #default="scope"><ElTag effect="plain" type="success">{{ scope.row.status }}</ElTag></template></ElTableColumn>
               <ElTableColumn prop="version" label="版本" width="70" align="center" />
-              <ElTableColumn v-if="consentPermissions?.create" label="操作" width="110" fixed="right"><template #default="scope"><ElButton link type="primary" :icon="EditPen" @click="openSign(scope.row)">发起签署</ElButton></template></ElTableColumn>
+              <ElTableColumn v-if="consentPermissions?.update" label="操作" width="110" fixed="right"><template #default="scope"><ElButton link type="primary" :icon="EditPen" @click="openSign(scope.row)">发起签署</ElButton></template></ElTableColumn>
             </ElTable></div>
             <div v-else class="inline-empty">暂无可用同意书模板</div>
             <footer class="pagination-bar"><ElPagination v-model:current-page="templatePage" v-model:page-size="pageSize" :total="templateTotal" layout="total, sizes, prev, pager, next" @change="loadConsents" /></footer>
@@ -246,8 +299,8 @@ onMounted(loadConsents);
           <ElTabPane label="已签同意书" name="signed">
             <div v-if="consents.length" class="table-scroll"><ElTable :data="consents" row-key="consentSignatureId" stripe>
               <ElTableColumn prop="consentSignatureId" label="签署 ID" width="100" />
-              <ElTableColumn prop="consentTemplateId" label="模板 ID" width="100" />
-              <ElTableColumn label="客户" min-width="110"><template #default="scope">客户 #{{ scope.row.customerId }}</template></ElTableColumn>
+              <ElTableColumn label="同意书模板" min-width="170"><template #default="scope">{{ consentTemplateName(scope.row.consentTemplateId) }}</template></ElTableColumn>
+              <ElTableColumn label="客户" min-width="120"><template #default="scope">{{ customerName(scope.row.customerId) }}</template></ElTableColumn>
               <ElTableColumn label="治疗记录" min-width="110"><template #default="scope">{{ scope.row.treatmentRecordId ? `#${scope.row.treatmentRecordId}` : '未关联' }}</template></ElTableColumn>
               <ElTableColumn prop="signerName" label="签署人" min-width="120" />
               <ElTableColumn label="已签文件校验和" min-width="190"><template #default="scope"><code class="hash-value">{{ scope.row.fileSha256 }}</code></template></ElTableColumn>
@@ -276,8 +329,8 @@ onMounted(loadConsents);
       <ElAlert v-if="actionError" :title="actionConflict ? '模板已被其他人员更新' : '知情同意签署失败'" :description="actionError" type="error" show-icon :closable="false" class="drawer-alert" />
       <section v-if="selectedTemplate" class="template-summary"><div><span>模板</span><strong>{{ selectedTemplate.templateName }}</strong></div><div><span>修订版</span><strong>R{{ selectedTemplate.templateRevision }} / v{{ selectedTemplate.version }}</strong></div><div><span>模板哈希</span><code>{{ selectedTemplate.fileSha256 }}</code></div></section>
       <ElForm label-position="top" class="drawer-form"><div class="form-grid">
-        <ElFormItem label="客户 ID" required><ElInputNumber v-model="signForm.customerId" :min="1" /></ElFormItem>
-        <ElFormItem label="治疗记录 ID"><ElInputNumber v-model="signForm.treatmentRecordId" :min="0" /></ElFormItem>
+        <ElFormItem label="签署客户" required><ElSelect v-model="signForm.customerId" filterable :loading="signOptionsLoading" placeholder="选择有效客户" @change="selectCustomer"><ElOption v-for="customer in customers" :key="customer.customerId" :label="`${customer.fullName} · ${customer.customerNo}`" :value="customer.customerId" /></ElSelect></ElFormItem>
+        <ElFormItem label="关联治疗记录"><ElSelect v-model="signForm.treatmentRecordId" clearable filterable :loading="signOptionsLoading" placeholder="可选：选择后自动关联客户" @change="selectTreatment"><ElOption v-for="record in treatmentRecords" :key="record.treatmentRecordId" :label="`${record.treatmentNo} · ${record.procedureName || '治疗项目'} · 客户 #${record.customerId}`" :value="record.treatmentRecordId" /></ElSelect></ElFormItem>
         <ElFormItem label="签署人姓名" required><ElInput v-model="signForm.signerName" maxlength="120" /></ElFormItem>
         <ElFormItem label="签署角色" required><ElInput v-model="signForm.signerRole" maxlength="64" /></ElFormItem>
         <ElFormItem label="已签文档" required class="form-span"><input class="native-file-input" type="file" accept="application/pdf,image/*" @change="selectSignedFile" /></ElFormItem>

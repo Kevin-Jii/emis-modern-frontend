@@ -5,7 +5,11 @@ import {
   attachTreatmentFile,
   clinicalActionError,
   confirmOfflinePayment,
+  correctTreatmentRecord,
   createTreatmentRecord,
+  listAllOrders,
+  listAllPayments,
+  listAllTreatmentPlans,
   refundPayment,
   signConsent,
   signTreatmentRecord,
@@ -76,6 +80,64 @@ test('线下支付和按支付 ID 退款保留调用方幂等凭证', async () =
   }
 });
 
+test('治疗前置列表完整保留方案明细、订单明细和支付累计退款额', async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreWindow = installWindow();
+  const requests: string[] = [];
+  globalThis.fetch = (async (input) => {
+    const target = new URL(String(input));
+    requests.push(`${target.pathname}?${target.searchParams.toString()}`);
+    const page = Number(target.searchParams.get('page'));
+    let item: Record<string, unknown>;
+    if (target.pathname.endsWith('/treatment-plans')) {
+      item = {
+        treatmentPlanId: 31,
+        appointmentId: 81,
+        customerId: 9,
+        planNo: 'TP-31',
+        status: 'APPROVED',
+        version: 4,
+        items: [{treatmentPlanItemId: 61, catalogItemId: 7, quantity: 1, unitPrice: '680.00'}]
+      };
+    } else if (target.pathname.endsWith('/orders')) {
+      item = {
+        orderId: 41,
+        treatmentPlanId: 31,
+        customerId: 9,
+        orderNo: 'O-41',
+        total: '680.00',
+        paid: '680.00',
+        refunded: '0.00',
+        status: 'PAID',
+        version: 3,
+        items: [{orderItemId: 51, treatmentPlanItemId: 61, catalogItemId: 7, quantity: 1, fulfilledQuantity: '0.00', unitPrice: '680.00'}]
+      };
+    } else {
+      item = {paymentId: 71, orderId: 41, paymentNo: 'P-71', amount: '680.00', refunded: '80.00', method: 'CASH', status: 'CONFIRMED', version: 1};
+    }
+    return new Response(JSON.stringify({data: {items: page === 1 ? [item] : [], total: 1, page, pageSize: 100}}), {
+      status: 200,
+      headers: {'Content-Type': 'application/json'}
+    });
+  }) as typeof fetch;
+  try {
+    const [plans, orders, payments] = await Promise.all([
+      listAllTreatmentPlans(context, {status: 'APPROVED'}),
+      listAllOrders(context),
+      listAllPayments(context)
+    ]);
+    assert.equal(plans.items[0]?.items[0]?.treatmentPlanItemId, 61);
+    assert.equal(orders.items[0]?.items[0]?.orderItemId, 51);
+    assert.equal(orders.items[0]?.items[0]?.treatmentPlanItemId, 61);
+    assert.equal(payments.items[0]?.refunded, '80.00');
+    assert.equal(requests.length, 3);
+    assert.ok(requests.every((request) => request.includes('page=1') && request.includes('pageSize=100')));
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreWindow();
+  }
+});
+
 test('治疗记录先创建再按版本签署和附加临床文件', async () => {
   const originalFetch = globalThis.fetch;
   const restoreWindow = installWindow();
@@ -124,14 +186,21 @@ test('治疗记录先创建再按版本签署和附加临床文件', async () =>
       signatureDigest: 'b'.repeat(64),
       signedContentHash: 'c'.repeat(64)
     });
+    await correctTreatmentRecord(context, 91, 3, {
+      reason: '复核后补充治疗参数',
+      correctedNotes: '参数与皮肤反应已记录，复核值为 18J'
+    });
     assert.deepEqual(requests.map((request) => request.path), [
       '/api/v1/projects/12/aesthetic/treatments',
       '/api/v1/projects/12/aesthetic/treatments/91/attachments',
-      '/api/v1/projects/12/aesthetic/treatments/91/signatures'
+      '/api/v1/projects/12/aesthetic/treatments/91/signatures',
+      '/api/v1/projects/12/aesthetic/treatments/91/corrections'
     ]);
     assert.equal(requests[1]?.headers.get('If-Match'), '"1"');
     assert.equal(requests[2]?.headers.get('If-Match'), '"2"');
+    assert.equal(requests[3]?.headers.get('If-Match'), '"3"');
     assert.deepEqual(requests[1]?.body, {fileId: 44, sha256: 'a'.repeat(64), purpose: 'BEFORE_PHOTO'});
+    assert.deepEqual(requests[3]?.body, {reason: '复核后补充治疗参数', correctedNotes: '参数与皮肤反应已记录，复核值为 18J'});
   } finally {
     globalThis.fetch = originalFetch;
     restoreWindow();

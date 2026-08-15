@@ -24,6 +24,7 @@ import {
 import PageHeader from '../components/PageHeader.vue';
 import RequestState from '../components/RequestState.vue';
 import {useRequestState} from '../composables/request-state';
+import {shanghaiLocalDateTime} from '../business-date';
 
 const props = defineProps<{projectId: string; apiBaseUrl: string; accessToken?: string}>();
 const rows = ref<AestheticCustomer[]>([]);
@@ -44,12 +45,11 @@ const editForm = reactive<CustomerDetailInput>({customerNo: '', mpiPatientId: ''
 const apiContext = computed<AestheticApiContext>(() => props);
 
 function statusLabel(status: string) {
-  return ({ACTIVE: '有效', INACTIVE: '停用', ARCHIVED: '归档', ENDED: '已结束', WAITING: '待接待', IN_SERVICE: '服务中', COMPLETED: '已完成', CANCELLED: '已取消'} as Record<string, string>)[status] || status;
+  return ({ACTIVE: '有效', INACTIVE: '停用', ARCHIVED: '归档', ENDED: '已结束', EXHAUSTED: '已用完', EXPIRED: '已过期', WAITING: '待接待', IN_SERVICE: '服务中', COMPLETED: '已完成', CANCELLED: '已取消'} as Record<string, string>)[status] || status;
 }
 
 function formatDateTime(value?: string) {
-  if (!value) return '—';
-  return value.replace('T', ' ').slice(0, 16);
+  return shanghaiLocalDateTime(value).slice(0, 16) || '—';
 }
 
 function birthDateValue(value?: string) {
@@ -260,6 +260,21 @@ onMounted(loadCustomers);
                 <ElDescriptionsItem label="最近更新">{{ formatDateTime(customer360.customer.updatedAt) }}</ElDescriptionsItem>
                 <ElDescriptionsItem label="过敏与风险" :span="2">{{ customer360.customer.allergyNotes || '未登记' }}</ElDescriptionsItem>
               </ElDescriptions>
+              <section class="detail-section">
+                <header><h3>套餐权益</h3><span>{{ customer360.customerPackages.length }} 项</span></header>
+                <div v-if="customer360.customerPackages.length" class="table-scroll">
+                  <ElTable :data="customer360.customerPackages" row-key="customerPackageId" size="small">
+                    <ElTableColumn label="套餐" min-width="170">
+                      <template #default="scope"><strong>{{ scope.row.packageName || `套餐 #${scope.row.packageId}` }}</strong><small class="cell-secondary">{{ scope.row.packageCode || `ID ${scope.row.packageId}` }}</small></template>
+                    </ElTableColumn>
+                    <ElTableColumn prop="purchasedQuantity" label="购买数量" width="92" />
+                    <ElTableColumn prop="remainingQuantity" label="剩余数量" width="92" />
+                    <ElTableColumn label="有效期" min-width="168"><template #default="scope">{{ scope.row.validFrom || '—' }} 至 {{ scope.row.validUntil || '长期' }}</template></ElTableColumn>
+                    <ElTableColumn label="状态" width="88"><template #default="scope"><ElTag effect="plain" :type="scope.row.status === 'ACTIVE' ? 'success' : 'info'">{{ statusLabel(scope.row.status) }}</ElTag></template></ElTableColumn>
+                  </ElTable>
+                </div>
+                <div v-else class="inline-empty">暂无套餐权益</div>
+              </section>
               <section class="detail-section">
                 <header><h3>服务轨迹</h3><span>{{ customer360.timeline.length }} 条事实</span></header>
                 <ElTimeline v-if="customer360.timeline.length" class="customer-timeline">

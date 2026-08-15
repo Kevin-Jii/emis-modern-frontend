@@ -12,6 +12,7 @@ import {
   ElOption,
   ElPagination,
   ElSelect,
+  ElSkeleton,
   ElTable,
   ElTableColumn,
   ElTag
@@ -21,18 +22,30 @@ import {EmisDrawer} from '@emis/ui-vue';
 import {
   attachTreatmentFile,
   clinicalActionError,
+  correctTreatmentRecord,
   createTreatmentRecord,
+  listAllOrders,
+  listAllTreatmentPlans,
   listTreatmentRecords,
   sha256Text,
   signTreatmentRecord,
   treatmentFilePurpose,
   uploadClinicalFile,
+  type AestheticOrder,
+  type OrderItem,
   type TreatmentAttachmentPurpose,
+  type TreatmentPlan,
   type TreatmentRecord,
   type TreatmentRecordInput
 } from '../api/clinical-api';
-import {type AestheticApiContext, type AestheticPermissions} from '../api/aesthetic-api';
-import {shanghaiDateTime} from '../business-date';
+import {
+  listAllAppointments,
+  moneyMinorUnits,
+  type AestheticApiContext,
+  type AestheticAppointment,
+  type AestheticPermissions
+} from '../api/aesthetic-api';
+import {shanghaiDateTime, shanghaiLocalDateTime} from '../business-date';
 import PageHeader from '../components/PageHeader.vue';
 import RequestState from '../components/RequestState.vue';
 import SignaturePad from '../components/SignaturePad.vue';
@@ -48,8 +61,13 @@ const permissions = ref<AestheticPermissions | null>(null);
 const filters = reactive({keyword: '', status: ''});
 const createDrawerOpen = ref(false);
 const actionDrawerOpen = ref(false);
-const actionMode = ref<'SIGN' | 'ATTACH'>('SIGN');
+const actionMode = ref<'SIGN' | 'ATTACH' | 'CORRECT'>('SIGN');
 const activeTreatment = ref<TreatmentRecord | null>(null);
+const approvedPlans = ref<TreatmentPlan[]>([]);
+const paidOrders = ref<AestheticOrder[]>([]);
+const inServiceAppointments = ref<AestheticAppointment[]>([]);
+const prerequisitesLoading = ref(false);
+const prerequisitesError = ref('');
 const signaturePad = ref<InstanceType<typeof SignaturePad> | null>(null);
 const hasSignature = ref(false);
 const attachmentFile = ref<File | null>(null);
@@ -75,6 +93,24 @@ const form = reactive({
 });
 const signatureForm = reactive({signerName: '', signerRole: 'PRACTITIONER'});
 const attachmentForm = reactive<{purpose: TreatmentAttachmentPurpose}>({purpose: 'BEFORE_PHOTO'});
+const correctionForm = reactive({reason: '', correctedNotes: ''});
+
+const selectedOrder = computed(() => paidOrders.value.find((order) => order.orderId === form.orderId) || null);
+const selectedPlan = computed(() => approvedPlans.value.find((plan) => plan.treatmentPlanId === selectedOrder.value?.treatmentPlanId) || null);
+const selectedAppointment = computed(() => inServiceAppointments.value.find((appointment) => appointment.appointmentId === selectedPlan.value?.appointmentId) || null);
+const eligibleOrders = computed(() => paidOrders.value.filter((order) => {
+  const plan = approvedPlans.value.find((value) => value.treatmentPlanId === order.treatmentPlanId);
+  const appointment = inServiceAppointments.value.find((value) => value.appointmentId === plan?.appointmentId);
+  const hasExecutableItem = (order.items || []).some((item) => (
+    item.orderItemId > 0 && item.treatmentPlanItemId > 0 && item.catalogItemId > 0
+      && Number(item.quantity) - Number(item.fulfilledQuantity || '0.00') >= 1
+  ));
+  return Boolean(plan && appointment && hasExecutableItem && plan.customerId === order.customerId && appointment.customerId === order.customerId);
+}));
+const availableOrderItems = computed(() => (selectedOrder.value?.items || []).filter((item) => (
+  selectedAppointment.value && item.orderItemId > 0 && item.treatmentPlanItemId > 0 && item.catalogItemId > 0
+    && Number(item.quantity) - Number(item.fulfilledQuantity || '0.00') >= 1
+)));
 
 const TREATMENT_STATUS: Record<string, {label: string; type: 'primary' | 'success' | 'warning' | 'info'}> = {
   DRAFT: {label: '待签署', type: 'warning'},
@@ -97,6 +133,33 @@ function currentUserName() {
 function clearActionError() {
   actionError.value = '';
   actionConflict.value = false;
+}
+
+async function loadTreatmentPrerequisites() {
+  prerequisitesLoading.value = true;
+  prerequisitesError.value = '';
+  try {
+    const [plans, orders, appointments] = await Promise.all([
+      listAllTreatmentPlans(apiContext.value, {status: 'APPROVED'}),
+      listAllOrders(apiContext.value),
+      listAllAppointments(apiContext.value, {status: 'IN_SERVICE'})
+    ]);
+    approvedPlans.value = plans.items;
+    paidOrders.value = orders.items.filter((order) => (
+      order.treatmentPlanId > 0 && (
+        (order.status === 'PAID' && moneyMinorUnits(order.paid) >= moneyMinorUnits(order.total))
+        || (order.status === 'CONFIRMED' && moneyMinorUnits(order.total) === 0)
+      )
+    ));
+    inServiceAppointments.value = appointments.items;
+  } catch (error) {
+    approvedPlans.value = [];
+    paidOrders.value = [];
+    inServiceAppointments.value = [];
+    prerequisitesError.value = clinicalActionError(error, '治疗前置业务数据加载失败').message;
+  } finally {
+    prerequisitesLoading.value = false;
+  }
 }
 
 function setActionError(error: unknown, fallback: string) {
@@ -127,7 +190,7 @@ async function loadTreatments() {
   }
 }
 
-function openCreate() {
+async function openCreate() {
   Object.assign(form, {
     customerId: 0,
     orderId: 0,
@@ -145,6 +208,37 @@ function openCreate() {
   });
   clearActionError();
   createDrawerOpen.value = true;
+  await loadTreatmentPrerequisites();
+}
+
+function selectOrder(orderId: number) {
+  const order = paidOrders.value.find((item) => item.orderId === Number(orderId));
+  const plan = approvedPlans.value.find((item) => item.treatmentPlanId === order?.treatmentPlanId);
+  const appointment = inServiceAppointments.value.find((item) => item.appointmentId === plan?.appointmentId);
+  Object.assign(form, {
+    customerId: order?.customerId || 0,
+    appointmentId: appointment?.appointmentId || 0,
+    orderItemId: 0,
+    treatmentPlanItemId: 0,
+    catalogItemId: 0,
+    procedureName: '',
+    performedAt: appointment ? shanghaiLocalDateTime(appointment.scheduledStart) : '',
+    treatmentEndedAt: appointment ? shanghaiLocalDateTime(appointment.scheduledEnd) : ''
+  });
+}
+
+function selectOrderItem(orderItemId: number) {
+  const item = availableOrderItems.value.find((value) => value.orderItemId === Number(orderItemId));
+  Object.assign(form, {
+    orderItemId: item?.orderItemId || 0,
+    treatmentPlanItemId: item?.treatmentPlanItemId || 0,
+    catalogItemId: item?.catalogItemId || 0,
+    procedureName: item?.description || ''
+  });
+}
+
+function remainingQuantity(item: OrderItem) {
+  return Math.max(0, Number(item.quantity) - Number(item.fulfilledQuantity || '0.00'));
 }
 
 async function submitTreatment() {
@@ -196,6 +290,15 @@ function openAttachment(value: unknown) {
   actionMode.value = 'ATTACH';
   attachmentForm.purpose = 'BEFORE_PHOTO';
   attachmentFile.value = null;
+  clearActionError();
+  actionDrawerOpen.value = true;
+}
+
+function openCorrection(value: unknown) {
+  const row = value as TreatmentRecord;
+  activeTreatment.value = row;
+  actionMode.value = 'CORRECT';
+  Object.assign(correctionForm, {reason: '', correctedNotes: row.clinicalNotes || ''});
   clearActionError();
   actionDrawerOpen.value = true;
 }
@@ -280,6 +383,29 @@ async function submitAttachment() {
   }
 }
 
+async function submitCorrection() {
+  const treatment = activeTreatment.value;
+  if (!treatment || !correctionForm.reason.trim() || !correctionForm.correctedNotes.trim()) {
+    ElMessage.warning('请填写更正原因和更正后的临床记录');
+    return;
+  }
+  clearActionError();
+  isSubmitting.value = true;
+  try {
+    await correctTreatmentRecord(apiContext.value, treatment.treatmentRecordId, treatment.version, {
+      reason: correctionForm.reason.trim(),
+      correctedNotes: correctionForm.correctedNotes.trim()
+    });
+    ElMessage.success('更正记录已追加，原签署内容保留在审计链中');
+    actionDrawerOpen.value = false;
+    await loadTreatments();
+  } catch (error) {
+    setActionError(error, '治疗记录更正失败');
+  } finally {
+    isSubmitting.value = false;
+  }
+}
+
 onMounted(loadTreatments);
 </script>
 
@@ -308,9 +434,10 @@ onMounted(loadTreatments);
           <ElTableColumn label="治疗项目" min-width="180"><template #default="scope">{{ scope.row.procedureName || `目录项目 #${scope.row.catalogItemId}` }}</template></ElTableColumn>
           <ElTableColumn label="状态" width="104"><template #default="scope"><ElTag effect="plain" :type="statusMeta(scope.row.status).type">{{ statusMeta(scope.row.status).label }}</ElTag></template></ElTableColumn>
           <ElTableColumn prop="version" label="版本" width="70" align="center" />
-          <ElTableColumn v-if="permissions?.update" label="操作" min-width="180" fixed="right"><template #default="scope">
-            <ElButton v-if="scope.row.status === 'DRAFT'" link type="primary" :icon="Paperclip" @click="openAttachment(scope.row)">上传资料</ElButton>
-            <ElButton v-if="scope.row.status === 'DRAFT'" link type="primary" :icon="EditPen" @click="openSign(scope.row)">签署</ElButton>
+          <ElTableColumn v-if="permissions?.update || permissions?.approve" label="操作" min-width="240" fixed="right"><template #default="scope">
+            <ElButton v-if="permissions?.update" link type="primary" :icon="Paperclip" @click="openAttachment(scope.row)">上传资料</ElButton>
+            <ElButton v-if="permissions?.update && scope.row.status === 'DRAFT'" link type="primary" :icon="EditPen" @click="openSign(scope.row)">签署</ElButton>
+            <ElButton v-if="permissions?.approve && scope.row.status === 'SIGNED'" link type="warning" :icon="EditPen" @click="openCorrection(scope.row)">追加更正</ElButton>
           </template></ElTableColumn>
         </ElTable></div>
         <footer class="pagination-bar"><ElPagination v-model:current-page="pageNum" v-model:page-size="pageSize" :total="total" layout="total, sizes, prev, pager, next" @change="loadTreatments" /></footer>
@@ -320,40 +447,55 @@ onMounted(loadTreatments);
     <EmisDrawer v-model="createDrawerOpen" title="新建治疗记录" width="720px">
       <ElAlert v-if="actionError" :title="actionConflict ? '关联业务状态已变化' : '治疗记录创建失败'" :description="actionError" type="error" show-icon :closable="false" class="drawer-alert" />
       <ElAlert v-if="!currentUserId()" title="缺少执行人身份" description="当前登录身份没有有效 userId，服务端不会接受治疗执行记录。" type="warning" show-icon :closable="false" class="drawer-alert" />
-      <ElForm label-position="top" class="drawer-form"><div class="form-grid">
+      <ElAlert v-if="prerequisitesError" title="前置数据不可用" :description="prerequisitesError" type="error" show-icon :closable="false" class="drawer-alert" />
+      <ElSkeleton v-if="prerequisitesLoading" :rows="5" animated />
+      <ElForm v-else label-position="top" class="drawer-form"><div class="form-grid">
         <ElFormItem label="治疗单号" required><ElInput v-model="form.treatmentNo" maxlength="64" /></ElFormItem>
+        <ElFormItem label="可执行订单" required><ElSelect v-model="form.orderId" filterable placeholder="选择已付款且预约服务中的方案订单" @change="selectOrder">
+          <ElOption v-for="order in eligibleOrders" :key="order.orderId" :label="`${order.orderNo} / 客户 #${order.customerId}`" :value="order.orderId" />
+        </ElSelect></ElFormItem>
+        <ElFormItem label="待执行订单明细" required class="form-span"><ElSelect v-model="form.orderItemId" filterable :disabled="!selectedPlan" placeholder="选择尚有可执行次数的项目" @change="selectOrderItem">
+          <ElOption v-for="item in availableOrderItems" :key="item.orderItemId" :label="`${item.description || `目录项目 #${item.catalogItemId}`} / 剩余 ${remainingQuantity(item)}`" :value="item.orderItemId" />
+        </ElSelect></ElFormItem>
+        <section v-if="selectedOrder && selectedPlan" class="treatment-source-summary form-span" aria-label="治疗业务关联">
+          <div><span>客户</span><strong>#{{ selectedOrder.customerId }}</strong></div>
+          <div><span>治疗方案</span><strong>{{ selectedPlan.planNo }}</strong></div>
+          <div><span>服务中预约</span><strong>#{{ selectedAppointment?.appointmentId }}</strong></div>
+          <div><span>订单</span><strong>{{ selectedOrder.orderNo }}</strong></div>
+        </section>
+        <ElAlert v-else-if="form.orderId" title="订单缺少可执行方案" description="该订单的已批准方案未出现在当前项目中，请刷新或检查方案状态。" type="warning" show-icon :closable="false" class="form-span" />
         <ElFormItem label="治疗项目名称" required><ElInput v-model="form.procedureName" maxlength="160" /></ElFormItem>
-        <ElFormItem label="客户 ID" required><ElInputNumber v-model="form.customerId" :min="1" /></ElFormItem>
-        <ElFormItem label="预约 ID" required><ElInputNumber v-model="form.appointmentId" :min="1" /></ElFormItem>
-        <ElFormItem label="订单 ID" required><ElInputNumber v-model="form.orderId" :min="1" /></ElFormItem>
-        <ElFormItem label="订单明细 ID" required><ElInputNumber v-model="form.orderItemId" :min="1" /></ElFormItem>
-        <ElFormItem label="方案明细 ID" required><ElInputNumber v-model="form.treatmentPlanItemId" :min="1" /></ElFormItem>
-        <ElFormItem label="目录项目 ID" required><ElInputNumber v-model="form.catalogItemId" :min="1" /></ElFormItem>
         <ElFormItem label="执行人用户 ID" required><ElInputNumber v-model="form.performedBy" :min="1" disabled /></ElFormItem>
         <ElFormItem label="治疗部位"><ElInput v-model="form.treatmentSite" maxlength="160" /></ElFormItem>
         <ElFormItem label="开始时间" required><ElDatePicker v-model="form.performedAt" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" placeholder="选择开始时间" /></ElFormItem>
         <ElFormItem label="结束时间"><ElDatePicker v-model="form.treatmentEndedAt" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" placeholder="可稍后填写" /></ElFormItem>
         <ElFormItem label="临床记录" required class="form-span"><ElInput v-model="form.clinicalNotes" type="textarea" :rows="5" maxlength="4000" show-word-limit /></ElFormItem>
       </div></ElForm>
-      <template #footer><ElButton @click="createDrawerOpen = false">取消</ElButton><ElButton type="primary" :loading="isSubmitting" :disabled="!currentUserId()" @click="submitTreatment">创建记录</ElButton></template>
+      <template #footer><ElButton @click="createDrawerOpen = false">取消</ElButton><ElButton type="primary" :loading="isSubmitting" :disabled="!currentUserId() || prerequisitesLoading || !!prerequisitesError" @click="submitTreatment">创建记录</ElButton></template>
     </EmisDrawer>
 
-    <EmisDrawer v-model="actionDrawerOpen" :title="actionMode === 'SIGN' ? '签署治疗记录' : '上传临床资料'" width="680px">
+    <EmisDrawer v-model="actionDrawerOpen" :title="actionMode === 'SIGN' ? '签署治疗记录' : actionMode === 'ATTACH' ? '上传临床资料' : '追加治疗更正'" width="680px">
       <ElAlert v-if="actionError" :title="actionConflict ? '治疗记录版本已变化' : '操作失败'" :description="actionError" type="error" show-icon :closable="false" class="drawer-alert" />
       <section v-if="activeTreatment" class="clinical-summary"><div><span>治疗单</span><strong>{{ activeTreatment.treatmentNo }}</strong></div><div><span>客户</span><strong>客户 #{{ activeTreatment.customerId }}</strong></div><div><span>当前版本</span><strong>v{{ activeTreatment.version }}</strong></div></section>
       <template v-if="actionMode === 'SIGN'">
         <ElForm label-position="top"><div class="form-grid"><ElFormItem label="签署人" required><ElInput v-model="signatureForm.signerName" maxlength="120" /></ElFormItem><ElFormItem label="签署角色" required><ElSelect v-model="signatureForm.signerRole"><ElOption label="治疗执行人" value="PRACTITIONER" /><ElOption label="复核医生" value="DOCTOR" /></ElSelect></ElFormItem></div></ElForm>
         <SignaturePad ref="signaturePad" v-model="hasSignature" title="经办人手写签名" description="签署后记录不可原地修改，只能追加更正。" />
       </template>
-      <ElForm v-else label-position="top" class="drawer-form">
+      <ElForm v-else-if="actionMode === 'ATTACH'" label-position="top" class="drawer-form">
         <ElFormItem label="资料用途" required><ElSelect v-model="attachmentForm.purpose"><ElOption label="术前照片" value="BEFORE_PHOTO" /><ElOption label="术后照片" value="AFTER_PHOTO" /><ElOption label="临床文档" value="CLINICAL_DOCUMENT" /></ElSelect></ElFormItem>
         <ElFormItem label="选择文件" required><input class="native-file-input" type="file" :accept="attachmentForm.purpose === 'CLINICAL_DOCUMENT' ? 'application/pdf,image/*' : 'image/*'" @change="selectAttachment" /></ElFormItem>
         <ElAlert title="资料将进入平台文件服务" description="医美服务只保存 fileId、SHA-256、用途和治疗记录关联，不保存文件二进制。" type="info" show-icon :closable="false" />
       </ElForm>
+      <ElForm v-else label-position="top" class="drawer-form">
+        <ElAlert title="更正采用追加写" description="原签署记录不会被覆盖。系统保存更正原因、更正前后内容、操作人和版本。" type="warning" show-icon :closable="false" class="drawer-alert" />
+        <ElFormItem label="更正原因" required><ElInput v-model="correctionForm.reason" maxlength="500" /></ElFormItem>
+        <ElFormItem label="更正后的临床记录" required><ElInput v-model="correctionForm.correctedNotes" type="textarea" :rows="7" maxlength="4000" show-word-limit /></ElFormItem>
+      </ElForm>
       <template #footer>
         <ElButton @click="actionDrawerOpen = false">取消</ElButton>
         <ElButton v-if="actionMode === 'SIGN'" type="primary" :loading="isSubmitting" @click="submitSignature">完成签署</ElButton>
-        <ElButton v-else type="primary" :icon="Upload" :loading="isUploading" @click="submitAttachment">上传并关联</ElButton>
+        <ElButton v-else-if="actionMode === 'ATTACH'" type="primary" :icon="Upload" :loading="isUploading" @click="submitAttachment">上传并关联</ElButton>
+        <ElButton v-else type="primary" :loading="isSubmitting" @click="submitCorrection">提交更正</ElButton>
       </template>
     </EmisDrawer>
   </section>
@@ -367,10 +509,17 @@ onMounted(loadTreatments);
 .clinical-summary div:last-child { border-right: 0; }
 .clinical-summary span { color: #65777d; font-size: 10px; }
 .clinical-summary strong { overflow-wrap: anywhere; color: #263b40; font-size: 12px; }
+.treatment-source-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid #dce3e5; background: #f7f9f9; }
+.treatment-source-summary div { display: grid; gap: 3px; min-width: 0; padding: 9px 11px; border-right: 1px solid #e5eaec; }
+.treatment-source-summary div:last-child { border-right: 0; }
+.treatment-source-summary span { color: #65777d; font-size: 10px; }
+.treatment-source-summary strong { overflow: hidden; color: #263b40; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .native-file-input { width: 100%; min-height: 34px; padding: 6px; border: 1px solid #c6d1d4; border-radius: 4px; color: #34464c; background: #fff; font-size: 12px; }
 .native-file-input:focus-visible { outline: 2px solid #2d8e89; outline-offset: 2px; }
 @media (max-width: 720px) {
   .clinical-summary { grid-template-columns: minmax(0, 1fr); }
   .clinical-summary div { border-right: 0; border-bottom: 1px solid #e5eaec; }
+  .treatment-source-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .treatment-source-summary div { border-bottom: 1px solid #e5eaec; }
 }
 </style>

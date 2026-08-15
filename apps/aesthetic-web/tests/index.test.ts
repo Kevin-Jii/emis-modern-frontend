@@ -7,12 +7,18 @@ import {
   AestheticImportFileError,
   approveDailyCloseReopen,
   commitImport,
+  completeConsultation,
   createCustomer,
   fetchAestheticBootstrap,
   formatMoney,
+  listAllAppointments,
+  listAllCustomers,
+  listAllConsultations,
+  listAllDailyCloseReopenRequests,
   listAppointments,
   listCashierOrders,
   listCatalogItems,
+  listEligibleConsultationAppointments,
   listFollowups,
   parseAestheticImportFile,
   previewImport,
@@ -22,7 +28,7 @@ import {
   settleCashierOrder,
   type AestheticApiContext
 } from '../src/api/aesthetic-api';
-import {shanghaiBusinessDate, shanghaiDateTime, shanghaiMonthRange} from '../src/business-date';
+import {shanghaiBusinessDate, shanghaiDateTime, shanghaiLocalDateTime, shanghaiMonthRange} from '../src/business-date';
 
 const context: AestheticApiContext = {apiBaseUrl: '/api', projectId: '12', accessToken: 'signed-token'};
 
@@ -55,6 +61,9 @@ test('业务日期固定按 Asia/Shanghai 计算', () => {
   assert.equal(shanghaiBusinessDate(new Date('2026-08-15T16:30:00.000Z')), '2026-08-16');
   assert.deepEqual(shanghaiMonthRange(new Date('2026-01-31T16:30:00.000Z')), {startDate: '2026-02-01', endDate: '2026-02-28'});
   assert.equal(shanghaiDateTime('2026-08-16 09:30:00'), '2026-08-16T09:30:00+08:00');
+  assert.equal(shanghaiDateTime('2026-08-16T01:30:00Z'), '2026-08-16T01:30:00Z');
+  assert.equal(shanghaiDateTime('2026-08-16T09:30:00+08:00'), '2026-08-16T09:30:00+08:00');
+  assert.equal(shanghaiLocalDateTime('2026-08-16T01:30:00Z'), '2026-08-16 09:30:00');
 });
 
 test('Excel 导入按类型读取指定工作表并稳定转换日期', async () => {
@@ -152,6 +161,129 @@ test('列表优先读取 items/page 并发送 page/pageSize', async () => {
   }
 });
 
+test('预约月历自动聚合全部分页并保留日期筛选', async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreWindow = installWindow();
+  const requests: URL[] = [];
+  globalThis.fetch = (async (input) => {
+    const url = new URL(String(input));
+    requests.push(url);
+    const page = Number(url.searchParams.get('page'));
+    return new Response(JSON.stringify({data: {
+      items: [{appointmentId: page, appointmentNo: `A${page}`, customerId: page, scheduledStart: '2026-08-16T01:00:00Z', scheduledEnd: '2026-08-16T02:00:00Z', status: 'REQUESTED', version: 1}],
+      total: 2,
+      page,
+      pageSize: 100
+    }}), {status: 200, headers: {'Content-Type': 'application/json'}});
+  }) as typeof fetch;
+  try {
+    const result = await listAllAppointments(context, {startDate: '2026-08-01', endDate: '2026-08-31', status: 'CONFIRMED'});
+    assert.deepEqual(result.items.map(item => item.appointmentId), [1, 2]);
+    assert.deepEqual(requests.map(url => url.searchParams.get('page')), ['1', '2']);
+    assert.ok(requests.every(url => url.searchParams.get('pageSize') === '100'));
+    assert.ok(requests.every(url => url.searchParams.get('startDate') === '2026-08-01'));
+    assert.ok(requests.every(url => url.searchParams.get('endDate') === '2026-08-31'));
+    assert.ok(requests.every(url => url.searchParams.get('status') === 'CONFIRMED'));
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreWindow();
+  }
+});
+
+test('客户选择器自动聚合全部有效客户', async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreWindow = installWindow();
+  const requests: URL[] = [];
+  globalThis.fetch = (async (input) => {
+    const url = new URL(String(input));
+    requests.push(url);
+    const page = Number(url.searchParams.get('page'));
+    return new Response(JSON.stringify({data: {
+      items: [{customerId: page, customerNo: `C${page}`, fullName: `客户${page}`, mobile: '138****0000', gender: '', source: '', status: 'ACTIVE', version: 1}],
+      total: 2,
+      page,
+      pageSize: 100
+    }}), {status: 200, headers: {'Content-Type': 'application/json'}});
+  }) as typeof fetch;
+  try {
+    const result = await listAllCustomers(context, {status: 'ACTIVE'});
+    assert.deepEqual(result.items.map(item => item.customerId), [1, 2]);
+    assert.deepEqual(requests.map(url => url.searchParams.get('page')), ['1', '2']);
+    assert.ok(requests.every(url => url.searchParams.get('status') === 'ACTIVE'));
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreWindow();
+  }
+});
+
+test('咨询候选自动聚合全部分页，完成动作携带版本并固定目标状态', async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreWindow = installWindow();
+  const requests: Array<{url: URL; method: string; headers: Headers; body?: unknown}> = [];
+  globalThis.fetch = (async (input, init) => {
+    const url = new URL(String(input));
+    requests.push({url, method: init?.method || 'GET', headers: new Headers(init?.headers), body: init?.body ? JSON.parse(String(init.body)) : undefined});
+    if (url.pathname.endsWith('/transitions')) {
+      return new Response(JSON.stringify({data: {consultationId: 7, status: 'COMPLETED', version: 4}}), {status: 200, headers: {'Content-Type': 'application/json'}});
+    }
+    const page = Number(url.searchParams.get('page'));
+    return new Response(JSON.stringify({data: {
+      items: [{consultationId: page, consultationNo: `C${page}`, customerId: page, appointmentId: page, consultantUserId: 10 + page, status: 'DRAFT', version: 1}],
+      total: 2,
+      page,
+      pageSize: 100
+    }}), {status: 200, headers: {'Content-Type': 'application/json'}});
+  }) as typeof fetch;
+  try {
+    const result = await listAllConsultations(context);
+    await completeConsultation(context, 7, 3);
+    assert.deepEqual(result.items.map(item => item.consultationId), [1, 2]);
+    assert.deepEqual(requests.slice(0, 2).map(request => request.url.searchParams.get('page')), ['1', '2']);
+    const transition = requests[2];
+    assert.equal(transition?.url.pathname, '/api/v1/projects/12/aesthetic/consultations/7/transitions');
+    assert.equal(transition?.method, 'POST');
+    assert.equal(transition?.headers.get('If-Match'), '"3"');
+    assert.deepEqual(transition?.body, {status: 'COMPLETED'});
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreWindow();
+  }
+});
+
+test('咨询预约候选仅保留映射完整且未关联的数据', async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreWindow = installWindow();
+  const requests: URL[] = [];
+  globalThis.fetch = (async (input) => {
+    const url = new URL(String(input));
+    requests.push(url);
+    if (url.pathname.endsWith('/consultations')) {
+      return new Response(JSON.stringify({data: {items: [{consultationId: 9, appointmentId: 1, status: 'DRAFT'}], total: 1, page: 1, pageSize: 100}}), {status: 200, headers: {'Content-Type': 'application/json'}});
+    }
+    if (url.searchParams.get('status') === 'ARRIVED') {
+      return new Response(JSON.stringify({data: {items: [
+        {appointmentId: 1, appointmentNo: 'A1', customerId: 1, consultantUserId: 11, departmentId: 21, scheduledStart: '2026-08-16T01:00:00Z', scheduledEnd: '2026-08-16T02:00:00Z', status: 'ARRIVED'},
+        {appointmentId: 3, appointmentNo: 'A3', customerId: 3, consultantUserId: 13, departmentId: 0, scheduledStart: '2026-08-16T03:00:00Z', scheduledEnd: '2026-08-16T04:00:00Z', status: 'ARRIVED'}
+      ], total: 2, page: 1, pageSize: 100}}), {status: 200, headers: {'Content-Type': 'application/json'}});
+    }
+    return new Response(JSON.stringify({data: {items: [
+      {appointmentId: 2, appointmentNo: 'A2', customerId: 2, consultantUserId: 12, departmentId: 22, scheduledStart: '2026-08-16T02:00:00Z', scheduledEnd: '2026-08-16T03:00:00Z', status: 'IN_SERVICE'}
+    ], total: 1, page: 1, pageSize: 100}}), {status: 200, headers: {'Content-Type': 'application/json'}});
+  }) as typeof fetch;
+  try {
+    const result = await listEligibleConsultationAppointments(context);
+    assert.deepEqual(result.map(item => item.appointmentId), [2]);
+    assert.deepEqual(
+      requests.filter(url => url.pathname.endsWith('/appointments')).map(url => url.searchParams.get('status')).sort(),
+      ['ARRIVED', 'IN_SERVICE']
+    );
+    assert.equal(requests.filter(url => url.pathname.endsWith('/consultations')).length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreWindow();
+  }
+});
+
 test('API 客户端发送 Bearer 和 JSON 业务数据', async () => {
   const originalFetch = globalThis.fetch;
   const restoreWindow = installWindow();
@@ -226,6 +358,50 @@ test('日结重开申请和审批保留原因与乐观锁版本', async () => {
     assert.equal((requests[0]?.body as {reason: string}).reason, '补录退款');
     assert.equal((requests[1]?.body as {reason: string}).reason, '财务负责人复核通过');
     assert.equal(requests[1]?.headers.get('If-Match'), '"3"');
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreWindow();
+  }
+});
+
+test('日结重开待审批列表自动聚合分页并返回 Approve 权限', async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreWindow = installWindow();
+  const requests: URL[] = [];
+  globalThis.fetch = (async (input) => {
+    const target = new URL(String(input));
+    requests.push(target);
+    const page = Number(target.searchParams.get('page'));
+    const count = page === 1 ? 100 : 1;
+    const offset = page === 1 ? 0 : 100;
+    const items = Array.from({length: count}, (_, index) => ({
+      reopenRequestId: offset + index + 1,
+      dailyClosureId: offset + index + 11,
+      businessDate: '2026-08-16',
+      reason: '补录退款',
+      status: 'PENDING',
+      requestedBy: 7,
+      requestedAt: '2026-08-16T10:00:00Z',
+      version: 1
+    }));
+    return new Response(JSON.stringify({data: {
+      items,
+      total: 101,
+      page,
+      pageSize: 100,
+      permissions: {query: true, create: false, update: false, delete: false, export: false, import: false, approve: true}
+    }}), {status: 200, headers: {'Content-Type': 'application/json'}});
+  }) as typeof fetch;
+  try {
+    const result = await listAllDailyCloseReopenRequests(context, {status: 'PENDING'});
+    assert.equal(result.items.length, 101);
+    assert.equal(result.permissions.approve, true);
+    assert.deepEqual(requests.map(request => request.pathname), [
+      '/api/v1/projects/12/aesthetic/daily-close-reopen-requests',
+      '/api/v1/projects/12/aesthetic/daily-close-reopen-requests'
+    ]);
+    assert.deepEqual(requests.map(request => request.searchParams.get('page')), ['1', '2']);
+    assert.ok(requests.every(request => request.searchParams.get('status') === 'PENDING' && request.searchParams.get('pageSize') === '100'));
   } finally {
     globalThis.fetch = originalFetch;
     restoreWindow();

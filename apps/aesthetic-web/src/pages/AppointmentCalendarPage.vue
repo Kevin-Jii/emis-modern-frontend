@@ -1,22 +1,24 @@
 <script setup lang="ts">
 import {computed, onMounted, reactive, ref, watch} from 'vue';
 import {
-  ElButton, ElCalendar, ElDatePicker, ElForm, ElFormItem, ElInput, ElInputNumber, ElMessage,
+  ElButton, ElCalendar, ElDatePicker, ElForm, ElFormItem, ElInput, ElMessage,
   ElOption, ElSelect, ElTag
 } from 'element-plus';
 import {Check, Plus, Refresh} from '@element-plus/icons-vue';
 import {EmisDrawer} from '@emis/ui-vue';
 import {
   createAppointment,
-  listAppointments,
+  listAllAppointments,
+  listAllCustomers,
   type AestheticApiContext,
   type AestheticAppointment,
+  type AestheticCustomer,
   type AestheticPermissions,
   type AppointmentInput
 } from '../api/aesthetic-api';
 import {
-  listResourceOptions,
-  listWorkSchedules,
+  listAllResourceOptions,
+  listAllWorkSchedules,
   scheduleCovers,
   transitionAppointment,
   type ResourceOption,
@@ -25,7 +27,7 @@ import {
 import PageHeader from '../components/PageHeader.vue';
 import RequestState from '../components/RequestState.vue';
 import {useRequestState} from '../composables/request-state';
-import {shanghaiBusinessDate, shanghaiDateTime, shanghaiMonthRange} from '../business-date';
+import {shanghaiBusinessDate, shanghaiDateTime, shanghaiLocalDateTime, shanghaiMonthRange} from '../business-date';
 
 type AppointmentRow = AestheticAppointment & {version?: number};
 type ResourceType = ResourceOption['type'];
@@ -35,11 +37,13 @@ const calendarDate = ref(new Date());
 const selectedDate = ref(shanghaiBusinessDate());
 const appointmentStatus = ref('');
 const rows = ref<AppointmentRow[]>([]);
+const customers = ref<AestheticCustomer[]>([]);
 const resources = ref<ResourceOption[]>([]);
 const schedules = ref<WorkSchedule[]>([]);
 const permissions = ref<AestheticPermissions | null>(null);
 const drawerOpen = ref(false);
 const resourcesLoading = ref(false);
+const customersLoading = ref(false);
 const transitioningId = ref(0);
 const selectedResources = reactive<Record<ResourceType, number | undefined>>({STAFF: undefined, ROOM: undefined, EQUIPMENT: undefined});
 const {isLoading, isForbidden, isSubmitting, accessError, begin, fail, finish} = useRequestState();
@@ -48,7 +52,7 @@ const form = reactive<AppointmentInput>({
   consultantUserId: 0, departmentId: 0, notes: '', resourceIds: []
 });
 const apiContext = computed<AestheticApiContext>(() => props);
-const selectedRows = computed(() => rows.value.filter((row) => row.scheduledStart.slice(0, 10) === selectedDate.value));
+const selectedRows = computed(() => rows.value.filter((row) => appointmentLocalDateTime(row).slice(0, 10) === selectedDate.value));
 const hasAppointmentWindow = computed(() => Boolean(form.scheduledStart && form.scheduledEnd && form.scheduledStart < form.scheduledEnd));
 const nextStatus = {REQUESTED: 'CONFIRMED', CONFIRMED: 'ARRIVED', ARRIVED: 'IN_SERVICE', IN_SERVICE: 'COMPLETED'} as const;
 const statusLabels: Record<string, string> = {
@@ -60,12 +64,17 @@ function monthRange(date: Date) {
 }
 
 function dayCount(day: string) {
-  return rows.value.filter((row) => row.scheduledStart.slice(0, 10) === day).length;
+  return rows.value.filter((row) => appointmentLocalDateTime(row).slice(0, 10) === day).length;
+}
+
+function appointmentLocalDateTime(row: AppointmentRow) {
+  return shanghaiLocalDateTime(row.scheduledStart);
 }
 
 function resourceOptions(type: ResourceType) {
   return resources.value.filter((resource) => resource.type === type && resource.status === 'ACTIVE' && schedules.value.some((schedule) => {
-    return schedule.resourceId === resource.resourceId && scheduleCovers(schedule, form.scheduledStart, form.scheduledEnd);
+    const departmentMatches = !resource.departmentId || !form.departmentId || resource.departmentId === form.departmentId;
+    return departmentMatches && schedule.resourceId === resource.resourceId && scheduleCovers(schedule, form.scheduledStart, form.scheduledEnd);
   }));
 }
 
@@ -76,8 +85,8 @@ function nextStatusFor(row: AppointmentRow) {
 async function loadAppointments() {
   begin();
   try {
-    const result = await listAppointments(apiContext.value, {
-      ...monthRange(calendarDate.value), status: appointmentStatus.value || undefined, page: 1, pageSize: 500
+    const result = await listAllAppointments(apiContext.value, {
+      ...monthRange(calendarDate.value), status: appointmentStatus.value || undefined
     });
     rows.value = result.items as AppointmentRow[];
     permissions.value = result.permissions;
@@ -93,8 +102,8 @@ async function loadResourceAvailability() {
   resourcesLoading.value = true;
   try {
     const [resourcePage, schedulePage] = await Promise.all([
-      listResourceOptions(apiContext.value, {status: 'ACTIVE', page: 1, pageSize: 500}),
-      listWorkSchedules(apiContext.value, {status: 'AVAILABLE', page: 1, pageSize: 500})
+      listAllResourceOptions(apiContext.value, {status: 'ACTIVE'}),
+      listAllWorkSchedules(apiContext.value, {status: 'AVAILABLE'})
     ]);
     resources.value = resourcePage.items;
     schedules.value = schedulePage.items;
@@ -104,6 +113,19 @@ async function loadResourceAvailability() {
     ElMessage.error(error instanceof Error ? error.message : '预约资源可用性加载失败');
   } finally {
     resourcesLoading.value = false;
+  }
+}
+
+async function loadCustomerOptions() {
+  customersLoading.value = true;
+  try {
+    const result = await listAllCustomers(apiContext.value, {status: 'ACTIVE'});
+    customers.value = result.items;
+  } catch (error) {
+    customers.value = [];
+    ElMessage.error(error instanceof Error ? error.message : '客户候选加载失败');
+  } finally {
+    customersLoading.value = false;
   }
 }
 
@@ -119,7 +141,7 @@ function openCreate() {
   });
   Object.assign(selectedResources, {STAFF: undefined, ROOM: undefined, EQUIPMENT: undefined});
   drawerOpen.value = true;
-  void loadResourceAvailability();
+  void Promise.all([loadCustomerOptions(), loadResourceAvailability()]);
 }
 
 function clearResourceSelection() {
@@ -171,6 +193,11 @@ async function advanceAppointment(row: AppointmentRow) {
 
 watch(calendarDate, loadAppointments);
 watch(() => [form.scheduledStart, form.scheduledEnd], clearResourceSelection);
+watch(() => selectedResources.STAFF, (resourceId) => {
+  const staff = resources.value.find(resource => resource.resourceId === resourceId && resource.type === 'STAFF');
+  form.consultantUserId = staff?.externalUserId || 0;
+  form.departmentId = staff?.departmentId || 0;
+});
 onMounted(loadAppointments);
 </script>
 
@@ -203,7 +230,7 @@ onMounted(loadAppointments);
           <header class="section-heading"><h2>{{ selectedDate }} 日程</h2><span>{{ selectedRows.length }} 项</span></header>
           <div v-if="selectedRows.length" class="agenda-list">
             <article v-for="appointment in selectedRows" :key="appointment.appointmentId">
-              <time>{{ appointment.scheduledStart.slice(11, 16) }}</time>
+              <time>{{ appointmentLocalDateTime(appointment).slice(11, 16) }}</time>
               <div>
                 <strong>{{ appointment.customerName || `客户 #${appointment.customerId}` }}</strong>
                 <span>{{ appointment.departmentName || appointment.appointmentType || appointment.appointmentNo }} · {{ appointment.providerName || '多资源预约' }}</span>
@@ -228,10 +255,13 @@ onMounted(loadAppointments);
       <ElForm label-position="top" class="drawer-form">
         <div class="form-grid">
           <ElFormItem label="预约编号" required><ElInput v-model="form.appointmentNo" maxlength="64" /></ElFormItem>
-          <ElFormItem label="客户 ID" required><ElInputNumber v-model="form.customerId" :min="1" controls-position="right" /></ElFormItem>
+          <ElFormItem label="预约客户" required>
+            <ElSelect v-model="form.customerId" filterable :loading="customersLoading" placeholder="选择有效客户">
+              <ElOption v-for="customer in customers" :key="customer.customerId" :label="`${customer.fullName} · ${customer.customerNo} · ${customer.mobile || '未登记手机'}`" :value="customer.customerId" />
+            </ElSelect>
+          </ElFormItem>
           <ElFormItem label="预约类型"><ElSelect v-model="form.appointmentType"><ElOption label="到院咨询" value="CONSULTATION" /><ElOption label="治疗执行" value="TREATMENT" /><ElOption label="复诊" value="REVIEW" /></ElSelect></ElFormItem>
-          <ElFormItem label="咨询师用户 ID" required><ElInputNumber v-model="form.consultantUserId" :min="1" controls-position="right" /></ElFormItem>
-          <ElFormItem label="服务部门 ID" required><ElInputNumber v-model="form.departmentId" :min="1" controls-position="right" /></ElFormItem>
+          <ElFormItem label="人员归属" required class="form-span"><ElInput :model-value="form.consultantUserId ? `平台用户 #${form.consultantUserId} · 部门 #${form.departmentId}` : '请先选择人员资源'" disabled /></ElFormItem>
           <ElFormItem label="开始时间" required><ElDatePicker v-model="form.scheduledStart" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" /></ElFormItem>
           <ElFormItem label="结束时间" required><ElDatePicker v-model="form.scheduledEnd" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" /></ElFormItem>
           <ElFormItem label="人员资源" required>

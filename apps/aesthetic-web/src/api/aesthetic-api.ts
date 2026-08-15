@@ -82,6 +82,8 @@ export type AestheticAppointment = {
   appointmentId: number;
   appointmentNo: string;
   customerId: number;
+  consultantUserId?: number;
+  departmentId?: number;
   customerName?: string;
   mobile?: string;
   appointmentType?: string;
@@ -188,6 +190,7 @@ export type DailyCloseSummary = {
 export type DailyCloseReopenRequest = {
   reopenRequestId: number;
   dailyClosureId: number;
+  businessDate?: string;
   reason: string;
   status: string;
   requestedBy: number;
@@ -488,6 +491,19 @@ export async function listCustomers(context: AestheticApiContext, query: PageQue
   return normalizePage(data, query.page, query.pageSize);
 }
 
+export async function listAllCustomers(context: AestheticApiContext, query: Record<string, unknown> = {}) {
+  const pageSize = 100;
+  let page = 1;
+  let result = await listCustomers(context, {...query, page, pageSize});
+  const items = [...result.items];
+  while (items.length < result.total && result.items.length > 0) {
+    page += 1;
+    result = await listCustomers(context, {...query, page, pageSize});
+    items.push(...result.items);
+  }
+  return {...result, items, page: 1, pageSize};
+}
+
 export function createCustomer(context: AestheticApiContext, input: CustomerInput) {
   return requestAesthetic<AestheticCustomer>(context, '/customers', {method: 'POST', body: input});
 }
@@ -519,8 +535,43 @@ export async function listConsultations(context: AestheticApiContext, query: Pag
   return normalizePage(data, query.page, query.pageSize);
 }
 
+export async function listAllConsultations(context: AestheticApiContext, query: Record<string, unknown> = {}) {
+  const pageSize = 100;
+  let page = 1;
+  let result = await listConsultations(context, {...query, page, pageSize});
+  const items = [...result.items];
+  while (items.length < result.total && result.items.length > 0) {
+    page += 1;
+    result = await listConsultations(context, {...query, page, pageSize});
+    items.push(...result.items);
+  }
+  return {...result, items, page: 1, pageSize};
+}
+
+export async function listEligibleConsultationAppointments(context: AestheticApiContext) {
+  const [arrived, inService, consultations] = await Promise.all([
+    listAllAppointments(context, {status: 'ARRIVED'}),
+    listAllAppointments(context, {status: 'IN_SERVICE'}),
+    listAllConsultations(context)
+  ]);
+  const linkedAppointmentIds = new Set(
+    consultations.items.map(item => item.appointmentId).filter((id): id is number => Number(id) > 0)
+  );
+  return [...arrived.items, ...inService.items]
+    .filter(item => Number(item.consultantUserId) > 0 && Number(item.departmentId) > 0 && !linkedAppointmentIds.has(item.appointmentId))
+    .sort((left, right) => Date.parse(left.scheduledStart) - Date.parse(right.scheduledStart));
+}
+
 export function saveConsultation(context: AestheticApiContext, input: ConsultationInput) {
   return requestAesthetic<ConsultationPlan>(context, '/consultations', {method: 'POST', body: input});
+}
+
+export function completeConsultation(context: AestheticApiContext, consultationId: number, version: number) {
+  return requestAesthetic<ConsultationPlan>(context, `/consultations/${consultationId}/transitions`, {
+    method: 'POST',
+    headers: {'If-Match': `"${version}"`},
+    body: {status: 'COMPLETED'}
+  });
 }
 
 export async function listCashierOrders(context: AestheticApiContext, query: PageQuery) {
@@ -584,6 +635,25 @@ export function approveDailyCloseReopen(context: AestheticApiContext, reopenRequ
     headers: {'If-Match': `"${version}"`},
     body: {reason}
   });
+}
+
+export async function listDailyCloseReopenRequests(context: AestheticApiContext, query: PageQuery) {
+  const data = await requestAesthetic<WirePageResult<DailyCloseReopenRequest>>(context, '/daily-close-reopen-requests', {query});
+  return normalizePage(data, query.page, query.pageSize);
+}
+
+export async function listAllDailyCloseReopenRequests(context: AestheticApiContext, query: Record<string, unknown> = {}) {
+  const pageSize = 100;
+  let page = 1;
+  const first = await listDailyCloseReopenRequests(context, {...query, page, pageSize});
+  let current = first;
+  const items = [...first.items];
+  while (items.length < first.total && current.items.length > 0) {
+    page += 1;
+    current = await listDailyCloseReopenRequests(context, {...query, page, pageSize});
+    items.push(...current.items);
+  }
+  return {...first, items, page: 1, pageSize};
 }
 
 export function fetchBusinessReport(context: AestheticApiContext, query: {from: string; to: string}) {

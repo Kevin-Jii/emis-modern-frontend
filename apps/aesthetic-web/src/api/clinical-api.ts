@@ -254,8 +254,25 @@ async function listClinical<T>(context: AestheticApiContext, path: string, query
   return normalizePage(data, query.page, query.pageSize);
 }
 
+async function listAllClinical<T>(context: AestheticApiContext, path: string, query: Record<string, unknown> = {}) {
+  const pageSize = 100;
+  let page = 1;
+  let result = await listClinical<T>(context, path, {...query, page, pageSize});
+  const items = [...result.items];
+  while (items.length < result.total && result.items.length > 0) {
+    page += 1;
+    result = await listClinical<T>(context, path, {...query, page, pageSize});
+    items.push(...result.items);
+  }
+  return {...result, items, page: 1, pageSize};
+}
+
 export function listTreatmentPlans(context: AestheticApiContext, query: PageQuery) {
   return listClinical<TreatmentPlan>(context, '/treatment-plans', query);
+}
+
+export function listAllTreatmentPlans(context: AestheticApiContext, query: Record<string, unknown> = {}) {
+  return listAllClinical<TreatmentPlan>(context, '/treatment-plans', query);
 }
 
 export function createTreatmentPlan(context: AestheticApiContext, input: TreatmentPlanInput) {
@@ -272,6 +289,10 @@ export function transitionTreatmentPlan(context: AestheticApiContext, treatmentP
 
 export function listOrders(context: AestheticApiContext, query: PageQuery) {
   return listClinical<AestheticOrder>(context, '/orders', query);
+}
+
+export function listAllOrders(context: AestheticApiContext, query: Record<string, unknown> = {}) {
+  return listAllClinical<AestheticOrder>(context, '/orders', query);
 }
 
 export function createOrder(context: AestheticApiContext, input: OrderInput) {
@@ -298,6 +319,10 @@ export function listPayments(context: AestheticApiContext, query: PageQuery) {
   return listClinical<Payment>(context, '/payments', query);
 }
 
+export function listAllPayments(context: AestheticApiContext, query: Record<string, unknown> = {}) {
+  return listAllClinical<Payment>(context, '/payments', query);
+}
+
 export function refundPayment(context: AestheticApiContext, paymentId: number, input: RefundInput, idempotencyKey = createIdempotencyKey('aesthetic-refund')) {
   return requestAesthetic<Refund>(context, `/payments/${paymentId}/refunds`, {
     method: 'POST',
@@ -308,6 +333,10 @@ export function refundPayment(context: AestheticApiContext, paymentId: number, i
 
 export function listTreatmentRecords(context: AestheticApiContext, query: PageQuery) {
   return listClinical<TreatmentRecord>(context, '/treatments', query);
+}
+
+export function listAllTreatmentRecords(context: AestheticApiContext, query: Record<string, unknown> = {}) {
+  return listAllClinical<TreatmentRecord>(context, '/treatments', query);
 }
 
 export function createTreatmentRecord(context: AestheticApiContext, input: TreatmentRecordInput) {

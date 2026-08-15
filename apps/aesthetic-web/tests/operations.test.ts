@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type {AestheticApiContext} from '../src/api/aesthetic-api';
 import {
-  createPackageRecord, getCustomer360, saveCustomerOwnership, saveCustomerServiceRelation, saveEmployeeSchedule,
+  createPackageRecord, getCustomer360, listAllEmployeeSchedules, listAllResourceOptions, listAllShiftDefinitions, listAllStores,
+  saveCustomerOwnership, saveCustomerServiceRelation, saveEmployeeSchedule,
   saveShiftDefinition, saveStore, saveVisitReception, scheduleCovers, transitionAppointment, updateCustomerDetail,
   type AestheticStore, type CustomerOwnership, type CustomerServiceRelation, type EmployeeSchedule,
   type ShiftDefinition, type VisitReception
@@ -93,19 +94,119 @@ test('资源排班覆盖计算同时校验状态、日期和完整时段', () =>
 test('客户 360 合并真实业务时间线与客户关系事实并按时间倒序', async () => {
   const originalFetch = globalThis.fetch;
   const restoreWindow = installWindow();
+  const listRequests: URL[] = [];
   globalThis.fetch = (async (input) => {
-    const path = new URL(String(input)).pathname;
+    const url = new URL(String(input));
+    const path = url.pathname;
     if (path.endsWith('/customers/8')) return json({customerId: 8, projectId: 12, customerNo: 'C008', fullName: '测试客户', status: 'ACTIVE', version: 1, createdAt: '2026-08-01T09:00:00+08:00', updatedAt: '2026-08-01T09:00:00+08:00'});
     if (path.endsWith('/customers/8/timeline')) return json({projectId: 12, customerId: 8, items: [{eventType: 'ORDER', eventId: 33, occurredAt: '2026-08-16T11:00:00+08:00', title: '订单 O033', status: 'PAID'}]});
-    if (path.endsWith('/customer-ownerships')) return json({items: [{customerOwnershipId: 2, customerId: 8, aestheticStoreId: 1, ownershipType: 'PRIMARY', effectiveAt: '2026-08-02T09:00:00+08:00', status: 'ACTIVE', version: 1}, {customerOwnershipId: 99, customerId: 9, aestheticStoreId: 1, ownershipType: 'PRIMARY', effectiveAt: '2026-08-03T09:00:00+08:00', status: 'ACTIVE', version: 1}], total: 2, page: 1, pageSize: 100});
+    listRequests.push(url);
+    if (path.endsWith('/customer-ownerships')) {
+      const page = Number(url.searchParams.get('page'));
+      return json({items: [{customerOwnershipId: page === 1 ? 2 : 5, customerId: 8, aestheticStoreId: page, ownershipType: page === 1 ? 'PRIMARY' : 'SECONDARY', effectiveAt: page === 1 ? '2026-08-02T09:00:00+08:00' : '2026-08-03T09:00:00+08:00', status: 'ACTIVE', version: 1}], total: 2, page, pageSize: 100});
+    }
     if (path.endsWith('/customer-service-relations')) return json({items: [{customerServiceRelationId: 3, customerId: 8, serviceStoreId: 2, businessType: 'STEWARD', externalServedByUserId: 20, servedAt: '2026-08-10T09:00:00+08:00', status: 'ACTIVE', version: 1}], total: 1, page: 1, pageSize: 100});
+    if (path.endsWith('/customer-packages')) return json({items: [{customerPackageId: 6, customerId: 8, packageId: 7, packageCode: 'PKG-7', packageName: '焕肤疗程', purchasedQuantity: '3.00', remainingQuantity: '2.00', validFrom: '2026-08-16', status: 'ACTIVE', version: 1}], total: 1, page: 1, pageSize: 100});
     return json({items: [{visitReceptionId: 4, customerId: 8, receptionNo: 'R004', customerServiceRelationId: 3, serviceStoreId: 2, externalReceptionistUserId: 20, arrivedAt: '2026-08-16T10:00:00+08:00', status: 'WAITING', version: 1}], total: 1, page: 1, pageSize: 100});
   }) as typeof fetch;
   try {
     const result = await getCustomer360(context, 8);
-    assert.equal(result.ownerships.length, 1);
-    assert.deepEqual(result.timeline.map((item) => item.type), ['ORDER', 'RECEPTION', 'SERVICE', 'OWNERSHIP', 'PROFILE']);
+    assert.equal(result.customerPackages[0]?.remainingQuantity, '2.00');
+    assert.equal(result.ownerships.length, 2);
+    assert.deepEqual(result.timeline.map((item) => item.type), ['ORDER', 'RECEPTION', 'SERVICE', 'OWNERSHIP', 'OWNERSHIP', 'PROFILE']);
     assert.equal(result.timeline[0]?.detail, '业务记录 #33');
+    assert.ok(listRequests.every(url => url.searchParams.get('customerId') === '8'));
+    assert.ok(listRequests.every(url => !url.searchParams.has('q')));
+    assert.deepEqual(
+      listRequests.filter(url => url.pathname.endsWith('/customer-ownerships')).map(url => url.searchParams.get('page')),
+      ['1', '2']
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreWindow();
+  }
+});
+
+test('资源选择器自动聚合分页并保留人员映射字段', async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreWindow = installWindow();
+  const requests: URL[] = [];
+  globalThis.fetch = (async (input) => {
+    const url = new URL(String(input));
+    requests.push(url);
+    const page = Number(url.searchParams.get('page'));
+    return json({
+      items: [{
+        resourceId: page,
+        resourceCode: `STAFF-${page}`,
+        type: 'STAFF',
+        name: `员工 ${page}`,
+        slotMinutes: 30,
+        externalUserId: 100 + page,
+        departmentId: 200 + page,
+        aestheticStoreId: 300 + page,
+        status: 'ACTIVE',
+        version: 1
+      }],
+      total: 2,
+      page,
+      pageSize: 100
+    });
+  }) as typeof fetch;
+  try {
+    const result = await listAllResourceOptions(context, {status: 'ACTIVE'});
+    assert.deepEqual(result.items.map(item => item.resourceId), [1, 2]);
+    assert.deepEqual(result.items[1], {
+      resourceId: 2,
+      resourceCode: 'STAFF-2',
+      type: 'STAFF',
+      name: '员工 2',
+      slotMinutes: 30,
+      externalUserId: 102,
+      departmentId: 202,
+      aestheticStoreId: 302,
+      status: 'ACTIVE',
+      version: 1
+    });
+    assert.deepEqual(requests.map(url => url.searchParams.get('page')), ['1', '2']);
+    assert.ok(requests.every(url => url.searchParams.get('status') === 'ACTIVE'));
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreWindow();
+  }
+});
+
+test('门店、班次和员工排班候选使用真实资源路径并自动聚合分页', async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreWindow = installWindow();
+  const requests: URL[] = [];
+  globalThis.fetch = (async (input) => {
+    const url = new URL(String(input));
+    requests.push(url);
+    const page = Number(url.searchParams.get('page'));
+    const path = url.pathname;
+    if (path.endsWith('/stores')) return json({items: [{aestheticStoreId: page, storeCode: `S${page}`, storeName: `门店 ${page}`, status: 'ACTIVE'}], total: 2, page, pageSize: 100});
+    if (path.endsWith('/shift-definitions')) return json({items: [{shiftDefinitionId: page, aestheticStoreId: 1, shiftCode: `D${page}`, shiftName: `班次 ${page}`, status: 'ACTIVE'}], total: 2, page, pageSize: 100});
+    return json({items: [{employeeScheduleId: page, aestheticStoreId: 1, shiftDefinitionId: 1, externalEmployeeUserId: 10 + page, scheduleDate: '2026-08-16', status: 'SCHEDULED'}], total: 2, page, pageSize: 100});
+  }) as typeof fetch;
+  try {
+    const [stores, shifts, schedules] = await Promise.all([
+      listAllStores(context, {status: 'ACTIVE'}),
+      listAllShiftDefinitions(context, {status: 'ACTIVE'}),
+      listAllEmployeeSchedules(context, {status: 'SCHEDULED'})
+    ]);
+    assert.deepEqual(stores.items.map(item => item.aestheticStoreId), [1, 2]);
+    assert.deepEqual(shifts.items.map(item => item.shiftDefinitionId), [1, 2]);
+    assert.deepEqual(schedules.items.map(item => item.employeeScheduleId), [1, 2]);
+    assert.deepEqual(requests.map(url => url.pathname).sort(), [
+      '/api/v1/projects/12/aesthetic/employee-schedules',
+      '/api/v1/projects/12/aesthetic/employee-schedules',
+      '/api/v1/projects/12/aesthetic/shift-definitions',
+      '/api/v1/projects/12/aesthetic/shift-definitions',
+      '/api/v1/projects/12/aesthetic/stores',
+      '/api/v1/projects/12/aesthetic/stores'
+    ]);
+    assert.ok(requests.every(url => url.searchParams.get('pageSize') === '100'));
   } finally {
     globalThis.fetch = originalFetch;
     restoreWindow();

@@ -1,17 +1,28 @@
 <script setup lang="ts">
 import {computed, onMounted, reactive, ref} from 'vue';
-import {ElButton, ElDatePicker, ElForm, ElFormItem, ElInput, ElInputNumber, ElMessage, ElOption, ElPagination, ElSelect, ElTable, ElTableColumn, ElTag} from 'element-plus';
+import {ElButton, ElDatePicker, ElForm, ElFormItem, ElInput, ElMessage, ElOption, ElPagination, ElSelect, ElTable, ElTableColumn, ElTag} from 'element-plus';
 import {Check, EditPen, Plus, Refresh, Search} from '@element-plus/icons-vue';
 import {EmisDrawer} from '@emis/ui-vue';
-import {type AestheticApiContext, type AestheticPermissions} from '../api/aesthetic-api';
-import {listVisitReceptions, saveVisitReception, type VisitReception, type VisitReceptionInput} from '../api/operations-api';
+import {listAllCustomers, type AestheticApiContext, type AestheticAppointment, type AestheticCustomer, type AestheticPermissions} from '../api/aesthetic-api';
+import {
+  listAllCustomerServiceRelations, listAllResourceOptions, listAllStores, listReceptionAppointmentOptions,
+  listVisitReceptions, saveVisitReception, type AestheticStore, type CustomerServiceRelation,
+  type ResourceOption, type VisitReception, type VisitReceptionInput
+} from '../api/operations-api';
 import PageHeader from '../components/PageHeader.vue';
 import RequestState from '../components/RequestState.vue';
 import {useRequestState} from '../composables/request-state';
-import {shanghaiBusinessDate, shanghaiDateTime} from '../business-date';
+import {shanghaiBusinessDate, shanghaiDateTime, shanghaiLocalDateTime} from '../business-date';
+
+type StaffOption = ResourceOption & {externalUserId: number};
 
 const props = defineProps<{projectId: string; apiBaseUrl: string; accessToken?: string}>();
 const rows = ref<VisitReception[]>([]);
+const customers = ref<AestheticCustomer[]>([]);
+const stores = ref<AestheticStore[]>([]);
+const staffResources = ref<ResourceOption[]>([]);
+const serviceRelationOptions = ref<CustomerServiceRelation[]>([]);
+const appointmentOptions = ref<AestheticAppointment[]>([]);
 const total = ref(0);
 const pageNum = ref(1);
 const pageSize = ref(20);
@@ -21,18 +32,63 @@ const status = ref('');
 const drawerOpen = ref(false);
 const editing = ref<VisitReception | null>(null);
 const transitioningId = ref(0);
+const selectorRequests = ref(0);
+const selectorError = ref('');
+let dependencyRequestSequence = 0;
 const form = reactive<VisitReceptionInput>({receptionNo: '', customerId: 0, customerServiceRelationId: 0, serviceStoreId: 0, appointmentId: undefined, externalReceptionistUserId: 0, externalDepartmentId: undefined, arrivedAt: '', completedAt: undefined, status: 'WAITING', notes: ''});
 const apiContext = computed<AestheticApiContext>(() => props);
 const {isLoading, isForbidden, isSubmitting, accessError, begin, fail, finish} = useRequestState();
+const selectorLoading = computed(() => selectorRequests.value > 0);
 const statusLabels: Record<string, string> = {WAITING: '待接待', IN_SERVICE: '服务中', COMPLETED: '已完成', CANCELLED: '已取消'};
 const nextStatus = {WAITING: 'IN_SERVICE', IN_SERVICE: 'COMPLETED'} as const;
+const receptionStatusOptions = computed(() => {
+  if (!editing.value) return ['WAITING'];
+  if (editing.value.status === 'WAITING') return ['WAITING', 'IN_SERVICE', 'CANCELLED'];
+  if (editing.value.status === 'IN_SERVICE') return ['IN_SERVICE', 'COMPLETED', 'CANCELLED'];
+  return [editing.value.status];
+});
+const staffOptions = computed<StaffOption[]>(() => {
+  const byUser = new Map<number, StaffOption>();
+  for (const resource of staffResources.value) {
+    if (resource.type !== 'STAFF' || !resource.externalUserId) continue;
+    if (form.serviceStoreId && resource.aestheticStoreId && resource.aestheticStoreId !== form.serviceStoreId) continue;
+    const previous = byUser.get(resource.externalUserId);
+    if (!previous || (previous.status !== 'ACTIVE' && resource.status === 'ACTIVE')) byUser.set(resource.externalUserId, {...resource, externalUserId: resource.externalUserId});
+  }
+  return [...byUser.values()].sort((left, right) => left.name.localeCompare(right.name, 'zh-CN'));
+});
+
+function customerLabel(customerId: number) {
+  const customer = customers.value.find(item => item.customerId === customerId);
+  return customer ? `${customer.fullName} · ${customer.customerNo}` : `客户 #${customerId}`;
+}
+
+function storeLabel(storeId: number) {
+  const store = stores.value.find(item => item.aestheticStoreId === storeId);
+  return store ? `${store.storeName} · ${store.storeCode}` : `门店 #${storeId}`;
+}
+
+function staffLabel(userId?: number) {
+  if (!userId) return '未指定';
+  const resource = staffResources.value.find(item => item.type === 'STAFF' && item.externalUserId === userId);
+  return resource ? `${resource.name} · ${resource.resourceCode}` : `员工 #${userId}`;
+}
+
+function relationLabel(relation: CustomerServiceRelation) {
+  const typeLabels: Record<string, string> = {STEWARD: '专属管家', CONSULTATION: '咨询师', MEDICAL: '医疗团队', NURSING: '护理团队', VISIT: '临时接待'};
+  return `${typeLabels[relation.businessType] || relation.businessType} · ${storeLabel(relation.serviceStoreId)} · ${staffLabel(relation.externalServedByUserId)}`;
+}
+
+function appointmentLabel(appointment: AestheticAppointment) {
+  return `${appointment.appointmentNo} · ${pickerDateTime(appointment.scheduledStart)} · ${statusLabels[appointment.status] || appointment.status}`;
+}
 
 function defaultDateTime() {
   return `${shanghaiBusinessDate()} 09:00:00`;
 }
 
 function pickerDateTime(value?: string) {
-  return value ? value.replace('T', ' ').slice(0, 19) : undefined;
+  return shanghaiLocalDateTime(value) || undefined;
 }
 
 function apiDateTime(value?: string) {
@@ -64,9 +120,80 @@ async function loadReceptions() {
   }
 }
 
+async function loadSelectorOptions() {
+  selectorRequests.value += 1;
+  selectorError.value = '';
+  try {
+    const [customerPage, storePage, resourcePage] = await Promise.all([
+      listAllCustomers(apiContext.value),
+      listAllStores(apiContext.value),
+      listAllResourceOptions(apiContext.value)
+    ]);
+    customers.value = customerPage.items;
+    stores.value = storePage.items;
+    staffResources.value = resourcePage.items;
+  } catch (error) {
+    customers.value = [];
+    stores.value = [];
+    staffResources.value = [];
+    selectorError.value = error instanceof Error ? error.message : '客户、门店与员工候选加载失败';
+  } finally {
+    selectorRequests.value -= 1;
+  }
+}
+
+async function loadCustomerDependencies(customerId: number, includeHistory = false) {
+  const requestSequence = ++dependencyRequestSequence;
+  serviceRelationOptions.value = [];
+  appointmentOptions.value = [];
+  if (!customerId) return;
+  selectorRequests.value += 1;
+  selectorError.value = '';
+  try {
+    const [relationPage, appointments] = await Promise.all([
+      listAllCustomerServiceRelations(apiContext.value, {customerId, status: includeHistory ? undefined : 'ACTIVE'}),
+      listReceptionAppointmentOptions(apiContext.value, customerId, includeHistory)
+    ]);
+    if (requestSequence === dependencyRequestSequence) {
+      serviceRelationOptions.value = relationPage.items;
+      appointmentOptions.value = appointments;
+    }
+  } catch (error) {
+    if (requestSequence === dependencyRequestSequence) selectorError.value = error instanceof Error ? error.message : '服务关系与预约候选加载失败';
+  } finally {
+    selectorRequests.value -= 1;
+  }
+}
+
+function selectCustomer(customerId: number) {
+  form.customerServiceRelationId = 0;
+  form.serviceStoreId = 0;
+  form.appointmentId = undefined;
+  form.externalReceptionistUserId = 0;
+  form.externalDepartmentId = undefined;
+  void loadCustomerDependencies(customerId);
+}
+
+function selectServiceRelation(relationId: number) {
+  const relation = serviceRelationOptions.value.find(item => item.customerServiceRelationId === relationId);
+  if (!relation) return;
+  form.customerId = relation.customerId;
+  form.serviceStoreId = relation.serviceStoreId;
+  const assigned = staffOptions.value.find(item => item.status === 'ACTIVE' && item.externalUserId === relation.externalServedByUserId);
+  form.externalReceptionistUserId = assigned?.externalUserId || 0;
+  form.externalDepartmentId = assigned?.departmentId;
+}
+
+function selectReceptionist(userId?: number) {
+  const resource = staffOptions.value.find(item => item.externalUserId === userId);
+  form.externalDepartmentId = resource?.departmentId;
+}
+
 function openCreate() {
   editing.value = null;
   Object.assign(form, {receptionNo: '', customerId: 0, customerServiceRelationId: 0, serviceStoreId: 0, appointmentId: undefined, externalReceptionistUserId: 0, externalDepartmentId: undefined, arrivedAt: defaultDateTime(), completedAt: undefined, status: 'WAITING', notes: ''});
+  serviceRelationOptions.value = [];
+  appointmentOptions.value = [];
   drawerOpen.value = true;
 }
 
@@ -75,12 +202,30 @@ function openEdit(row: unknown) {
   editing.value = reception;
   Object.assign(form, {...toInput(reception), arrivedAt: pickerDateTime(reception.arrivedAt), completedAt: pickerDateTime(reception.completedAt)});
   drawerOpen.value = true;
+  void loadCustomerDependencies(reception.customerId, true);
 }
 
 async function submitReception() {
   if (!form.receptionNo.trim() || !form.customerId || !form.customerServiceRelationId || !form.serviceStoreId || !form.externalReceptionistUserId || !form.arrivedAt || (form.status === 'COMPLETED' && !form.completedAt)) {
     ElMessage.warning('请填写接待编号、客户、服务关系、门店、接待人和到店时间；完成时必须填写完成时间');
     return;
+  }
+  if (!editing.value) {
+    const relation = serviceRelationOptions.value.find(item => item.customerServiceRelationId === form.customerServiceRelationId);
+    const receptionist = staffOptions.value.find(item => item.externalUserId === form.externalReceptionistUserId && item.status === 'ACTIVE');
+    const appointment = form.appointmentId ? appointmentOptions.value.find(item => item.appointmentId === form.appointmentId) : undefined;
+    if (!relation || relation.customerId !== form.customerId || relation.serviceStoreId !== form.serviceStoreId) {
+      ElMessage.warning('请选择当前客户有效的服务关系');
+      return;
+    }
+    if (!receptionist) {
+      ElMessage.warning('请选择本次服务门店的在岗接待员工');
+      return;
+    }
+    if (form.appointmentId && (!appointment || appointment.customerId !== form.customerId)) {
+      ElMessage.warning('请选择当前客户可到店的预约');
+      return;
+    }
   }
   isSubmitting.value = true;
   try {
@@ -121,7 +266,10 @@ function search() {
   void loadReceptions();
 }
 
-onMounted(loadReceptions);
+onMounted(() => {
+  void loadReceptions();
+  void loadSelectorOptions();
+});
 </script>
 
 <template>
@@ -132,22 +280,23 @@ onMounted(loadReceptions);
     <section class="filter-bar"><ElInput v-model="keyword" clearable placeholder="接待编号或客户 ID" :prefix-icon="Search" @keyup.enter="search" /><ElSelect v-model="status" clearable placeholder="接待状态"><ElOption v-for="(label, value) in statusLabels" :key="value" :label="label" :value="value" /></ElSelect><div class="filter-actions"><ElButton type="primary" @click="search">查询</ElButton></div></section>
     <RequestState :loading="isLoading" :forbidden="isForbidden" :error="accessError" :empty="!rows.length" empty-title="暂无到店接待" empty-description="客户签到后登记本次服务门店和接待管家。" @retry="loadReceptions">
       <section class="workspace-section table-section"><div class="table-scroll"><ElTable :data="rows" row-key="visitReceptionId" stripe>
-        <ElTableColumn prop="receptionNo" label="接待编号" min-width="140" /><ElTableColumn label="客户" min-width="105"><template #default="scope">客户 #{{ scope.row.customerId }}</template></ElTableColumn>
-        <ElTableColumn label="服务门店" min-width="105"><template #default="scope">门店 #{{ scope.row.serviceStoreId }}</template></ElTableColumn><ElTableColumn label="接待管家" min-width="120"><template #default="scope">员工 #{{ scope.row.externalReceptionistUserId }}</template></ElTableColumn>
-        <ElTableColumn prop="arrivedAt" label="到店时间" min-width="170" /><ElTableColumn label="状态" width="100"><template #default="scope"><ElTag effect="plain" :type="scope.row.status === 'COMPLETED' ? 'success' : scope.row.status === 'CANCELLED' ? 'info' : 'warning'">{{ statusLabels[scope.row.status] || scope.row.status }}</ElTag></template></ElTableColumn>
+        <ElTableColumn prop="receptionNo" label="接待编号" min-width="140" /><ElTableColumn label="客户" min-width="150"><template #default="scope">{{ customerLabel(scope.row.customerId) }}</template></ElTableColumn>
+        <ElTableColumn label="服务门店" min-width="150"><template #default="scope">{{ storeLabel(scope.row.serviceStoreId) }}</template></ElTableColumn><ElTableColumn label="接待管家" min-width="150"><template #default="scope">{{ staffLabel(scope.row.externalReceptionistUserId) }}</template></ElTableColumn>
+        <ElTableColumn label="到店时间" min-width="170"><template #default="scope">{{ pickerDateTime(scope.row.arrivedAt) }}</template></ElTableColumn><ElTableColumn label="状态" width="100"><template #default="scope"><ElTag effect="plain" :type="scope.row.status === 'COMPLETED' ? 'success' : scope.row.status === 'CANCELLED' ? 'info' : 'warning'">{{ statusLabels[scope.row.status] || scope.row.status }}</ElTag></template></ElTableColumn>
         <ElTableColumn v-if="permissions?.update" label="操作" min-width="180" fixed="right"><template #default="scope"><ElButton link :icon="EditPen" @click="openEdit(scope.row)">编辑</ElButton><ElButton v-if="nextReceptionStatus(scope.row)" link type="primary" :icon="Check" :loading="transitioningId === scope.row.visitReceptionId" @click="advanceReception(scope.row)">{{ statusLabels[nextReceptionStatus(scope.row)!] }}</ElButton></template></ElTableColumn>
       </ElTable></div><footer class="pagination-bar"><ElPagination v-model:current-page="pageNum" v-model:page-size="pageSize" :total="total" layout="total, sizes, prev, pager, next" @change="loadReceptions" /></footer></section>
     </RequestState>
 
     <EmisDrawer v-model="drawerOpen" :title="editing ? '编辑接待记录' : '登记客户到店'" width="620px">
       <ElForm label-position="top" class="drawer-form"><div class="form-grid">
-        <ElFormItem label="接待编号" required><ElInput v-model="form.receptionNo" :disabled="Boolean(editing)" maxlength="64" /></ElFormItem><ElFormItem label="客户 ID" required><ElInputNumber v-model="form.customerId" :disabled="Boolean(editing)" :min="1" controls-position="right" /></ElFormItem>
-        <ElFormItem label="客户服务关系 ID" required><ElInputNumber v-model="form.customerServiceRelationId" :disabled="Boolean(editing)" :min="1" controls-position="right" /></ElFormItem><ElFormItem label="本次服务门店 ID" required><ElInputNumber v-model="form.serviceStoreId" :disabled="Boolean(editing)" :min="1" controls-position="right" /></ElFormItem>
-        <ElFormItem label="预约 ID"><ElInputNumber v-model="form.appointmentId" :disabled="Boolean(editing)" :min="1" controls-position="right" /></ElFormItem><ElFormItem label="接待员工用户 ID" required><ElInputNumber v-model="form.externalReceptionistUserId" :disabled="Boolean(editing)" :min="1" controls-position="right" /></ElFormItem>
-        <ElFormItem label="接待部门 ID"><ElInputNumber v-model="form.externalDepartmentId" :min="1" controls-position="right" /></ElFormItem><ElFormItem label="状态"><ElSelect v-model="form.status"><ElOption v-for="(label, value) in statusLabels" :key="value" :label="label" :value="value" /></ElSelect></ElFormItem>
+        <ElFormItem label="接待编号" required><ElInput v-model="form.receptionNo" :disabled="Boolean(editing)" maxlength="64" /></ElFormItem><ElFormItem label="客户" required><ElSelect v-model="form.customerId" filterable :loading="selectorLoading" :disabled="Boolean(editing)" placeholder="选择到店客户" @change="selectCustomer"><ElOption v-for="customer in customers" :key="customer.customerId" :label="`${customer.fullName} · ${customer.customerNo} · ${customer.mobile || '未登记手机'}`" :value="customer.customerId" :disabled="customer.status !== 'ACTIVE'" /></ElSelect></ElFormItem>
+        <ElFormItem label="客户服务关系" required class="form-span"><ElSelect v-model="form.customerServiceRelationId" filterable :loading="selectorLoading" :disabled="Boolean(editing) || !form.customerId" placeholder="选择当前有效的管家或服务团队" @change="selectServiceRelation"><ElOption v-for="relation in serviceRelationOptions" :key="relation.customerServiceRelationId" :label="relationLabel(relation)" :value="relation.customerServiceRelationId" :disabled="relation.status !== 'ACTIVE' && !editing" /></ElSelect></ElFormItem>
+        <ElFormItem label="本次服务门店" required><ElSelect v-model="form.serviceStoreId" disabled placeholder="由服务关系自动带出"><ElOption v-for="store in stores" :key="store.aestheticStoreId" :label="`${store.storeName} · ${store.storeCode}`" :value="store.aestheticStoreId" /></ElSelect></ElFormItem><ElFormItem label="关联预约"><ElSelect v-model="form.appointmentId" clearable filterable :loading="selectorLoading" :disabled="Boolean(editing) || !form.customerId" placeholder="可选；选择已确认或已到店预约"><ElOption v-for="appointment in appointmentOptions" :key="appointment.appointmentId" :label="appointmentLabel(appointment)" :value="appointment.appointmentId" /></ElSelect></ElFormItem>
+        <ElFormItem label="接待员工" required><ElSelect v-model="form.externalReceptionistUserId" filterable :loading="selectorLoading" :disabled="Boolean(editing) || !form.serviceStoreId" placeholder="选择本门店员工" @change="selectReceptionist"><ElOption v-for="staff in staffOptions" :key="staff.externalUserId" :label="`${staff.name} · ${staff.resourceCode}`" :value="staff.externalUserId" :disabled="staff.status !== 'ACTIVE'" /></ElSelect></ElFormItem><ElFormItem label="接待部门"><ElInput :model-value="form.externalDepartmentId ? `部门 #${form.externalDepartmentId}` : '由接待员工自动带出'" disabled /></ElFormItem>
+        <ElFormItem label="状态"><ElSelect v-model="form.status"><ElOption v-for="value in receptionStatusOptions" :key="value" :label="statusLabels[value]" :value="value" /></ElSelect></ElFormItem>
         <ElFormItem label="到店时间" required><ElDatePicker v-model="form.arrivedAt" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" /></ElFormItem><ElFormItem v-if="form.status === 'COMPLETED'" label="完成时间" required><ElDatePicker v-model="form.completedAt" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" /></ElFormItem>
         <ElFormItem label="接待备注" class="form-span"><ElInput v-model="form.notes" type="textarea" :rows="3" maxlength="1000" show-word-limit /></ElFormItem>
-      </div></ElForm>
+      </div><p v-if="selectorError" class="form-hint">候选数据加载失败：{{ selectorError }}</p><p v-else-if="form.customerId && !selectorLoading && !serviceRelationOptions.length" class="form-hint">该客户暂无有效服务关系，请先在“客户归属与服务关系”中建立管家或服务团队。</p></ElForm>
       <template #footer><ElButton @click="drawerOpen = false">取消</ElButton><ElButton type="primary" :loading="isSubmitting" @click="submitReception">保存接待</ElButton></template>
     </EmisDrawer>
   </section>
