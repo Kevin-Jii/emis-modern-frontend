@@ -1,10 +1,11 @@
 import type {RouteRecordRaw} from 'vue-router';
-import DashboardPage from './pages/DashboardPage.vue';
-import DynamicFormWorkspacePage from './pages/DynamicFormWorkspacePage.vue';
-import MigrationStatusPage from './pages/MigrationStatusPage.vue';
-import PatientWorkspacePage from './pages/PatientWorkspacePage.vue';
-import EmergencyCoordinationPage from './pages/EmergencyCoordinationPage.vue';
-import NotFoundPage from './pages/NotFoundPage.vue';
+
+const DashboardPage = () => import('./pages/DashboardPage.vue');
+const DynamicFormWorkspacePage = () => import('./pages/DynamicFormWorkspacePage.vue');
+const MigrationStatusPage = () => import('./pages/MigrationStatusPage.vue');
+const PatientWorkspacePage = () => import('./pages/PatientWorkspacePage.vue');
+const EmergencyCoordinationPage = () => import('./pages/EmergencyCoordinationPage.vue');
+const NotFoundPage = () => import('./pages/NotFoundPage.vue');
 
 export const firstAidRoutes: RouteRecordRaw[] = [
   {path: '/', redirect: '/first-aid/dashboard'},

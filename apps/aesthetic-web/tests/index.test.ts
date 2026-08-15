@@ -1,0 +1,298 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import ExcelJS from 'exceljs';
+import {aestheticMenus} from '../src/navigation';
+import {
+  AestheticApiError,
+  AestheticImportFileError,
+  approveDailyCloseReopen,
+  commitImport,
+  createCustomer,
+  fetchAestheticBootstrap,
+  formatMoney,
+  listAppointments,
+  listCashierOrders,
+  listCatalogItems,
+  listFollowups,
+  parseAestheticImportFile,
+  previewImport,
+  projectAestheticUrl,
+  refundCashierOrder,
+  requestDailyCloseReopen,
+  settleCashierOrder,
+  type AestheticApiContext
+} from '../src/api/aesthetic-api';
+import {shanghaiBusinessDate, shanghaiDateTime, shanghaiMonthRange} from '../src/business-date';
+
+const context: AestheticApiContext = {apiBaseUrl: '/api', projectId: '12', accessToken: 'signed-token'};
+
+async function workbookFile(sheetName: string, configure: (worksheet: ExcelJS.Worksheet) => void) {
+  const workbook = new ExcelJS.Workbook();
+  const worksheet = workbook.addWorksheet(sheetName);
+  configure(worksheet);
+  const buffer = await workbook.xlsx.writeBuffer();
+  return new File([new Uint8Array(buffer)], 'migration.xlsx', {type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+
+function installWindow() {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {configurable: true, value: {location: {origin: 'http://localhost'}}});
+  return () => {
+    if (descriptor) Object.defineProperty(globalThis, 'window', descriptor);
+    else Reflect.deleteProperty(globalThis, 'window');
+  };
+}
+
+test('项目级 API 地址固定进入 aesthetic 服务边界', () => {
+  assert.equal(projectAestheticUrl(context, '/customers'), '/api/v1/projects/12/aesthetic/customers');
+  assert.throws(
+    () => projectAestheticUrl({...context, projectId: ''}, '/customers'),
+    (error) => error instanceof AestheticApiError && error.errorCode === 'PROJECT_REQUIRED'
+  );
+});
+
+test('业务日期固定按 Asia/Shanghai 计算', () => {
+  assert.equal(shanghaiBusinessDate(new Date('2026-08-15T16:30:00.000Z')), '2026-08-16');
+  assert.deepEqual(shanghaiMonthRange(new Date('2026-01-31T16:30:00.000Z')), {startDate: '2026-02-01', endDate: '2026-02-28'});
+  assert.equal(shanghaiDateTime('2026-08-16 09:30:00'), '2026-08-16T09:30:00+08:00');
+});
+
+test('Excel 导入按类型读取指定工作表并稳定转换日期', async () => {
+  const file = await workbookFile('客户', worksheet => {
+    worksheet.addRow(['customer_no', 'birth_date', 'last_visit_at', 'opening_amount']);
+    worksheet.addRow(['C001', new Date('2026-08-16T00:00:00.000Z'), new Date('2026-08-16T09:30:00.000Z'), 1280.5]);
+    worksheet.addRow([]);
+    worksheet.addRow(['C002', new Date('2026-08-17T00:00:00.000Z'), null, 0]);
+    worksheet.getColumn(2).numFmt = 'yyyy-mm-dd';
+    worksheet.getColumn(3).numFmt = 'yyyy-mm-dd hh:mm:ss';
+  });
+  const rows = await parseAestheticImportFile(file, 'CUSTOMERS');
+  assert.deepEqual(rows, [
+    {rowNumber: 2, data: {customer_no: 'C001', birth_date: '2026-08-16', last_visit_at: '2026-08-16 09:30:00', opening_amount: 1280.5}},
+    {rowNumber: 4, data: {customer_no: 'C002', birth_date: '2026-08-17', last_visit_at: null, opening_amount: 0}}
+  ]);
+});
+
+test('Excel 导入拒绝缺少目标工作表', async () => {
+  const file = await workbookFile('服务项目', worksheet => {
+    worksheet.addRow(['item_code']);
+    worksheet.addRow(['ITEM-1']);
+  });
+  await assert.rejects(
+    parseAestheticImportFile(file, 'CUSTOMERS'),
+    (error) => error instanceof AestheticImportFileError && error.errorCode === 'MISSING_WORKSHEET'
+  );
+});
+
+test('CSV 导入支持引号字段并拒绝异常表头和空数据', async () => {
+  const valid = new File(['customer_no,full_name\r\nC001,"张,女士"\r\n\r\n'], 'customers.csv', {type: 'text/csv'});
+  assert.deepEqual(await parseAestheticImportFile(valid, 'CUSTOMERS'), [
+    {rowNumber: 2, data: {customer_no: 'C001', full_name: '张,女士'}}
+  ]);
+  const invalidHeader = new File(['Customer No,mobile\nC001,13800000000'], 'customers.csv', {type: 'text/csv'});
+  await assert.rejects(
+    parseAestheticImportFile(invalidHeader, 'CUSTOMERS'),
+    (error) => error instanceof AestheticImportFileError && error.errorCode === 'INVALID_HEADER'
+  );
+  const empty = new File(['customer_no,mobile\n'], 'customers.csv', {type: 'text/csv'});
+  await assert.rejects(
+    parseAestheticImportFile(empty, 'CUSTOMERS'),
+    (error) => error instanceof AestheticImportFileError && error.errorCode === 'EMPTY_IMPORT_DATA'
+  );
+});
+
+test('导入预检请求必须携带解析后的逐行数据', async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreWindow = installWindow();
+  let requestBody: Record<string, unknown> = {};
+  globalThis.fetch = (async (_input, init) => {
+    requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    return new Response(JSON.stringify({data: {importJobId: 9, importType: 'CUSTOMERS', fileName: 'customers.xlsx', totalRows: 1, succeededRows: 1, failedRows: 0, status: 'PENDING', version: 1}}), {status: 201, headers: {'Content-Type': 'application/json'}});
+  }) as typeof fetch;
+  try {
+    const rows = [{rowNumber: 2, data: {customer_no: 'C001'}}];
+    await previewImport(context, {importType: 'CUSTOMERS', fileId: 17, fileName: 'customers.xlsx', sha256: 'a'.repeat(64), rows});
+    assert.deepEqual(requestBody.rows, rows);
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreWindow();
+  }
+  assert.throws(
+    () => previewImport(context, {importType: 'CUSTOMERS', fileId: 17, fileName: 'customers.xlsx', sha256: 'a'.repeat(64), rows: []}),
+    (error) => error instanceof AestheticImportFileError && error.errorCode === 'EMPTY_IMPORT_DATA'
+  );
+});
+
+test('列表优先读取 items/page 并发送 page/pageSize', async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreWindow = installWindow();
+  let capturedUrl = new URL('http://localhost');
+  globalThis.fetch = (async (input) => {
+    capturedUrl = new URL(String(input));
+    return new Response(JSON.stringify({data: {
+      items: [{appointmentId: 7, appointmentNo: 'A7', customerId: 2, customerName: '测试客户', appointmentType: 'CONSULTATION', scheduledStart: '2026-08-16T09:00:00Z', scheduledEnd: '2026-08-16T09:30:00Z', providerName: '', status: 'REQUESTED'}],
+      rows: [{appointmentId: 99}],
+      total: 1,
+      page: 2,
+      pageSize: 50,
+      permissions: {query: true}
+    }}), {status: 200, headers: {'Content-Type': 'application/json'}});
+  }) as typeof fetch;
+  try {
+    const result = await listAppointments(context, {startDate: '2026-08-01', endDate: '2026-08-31', page: 2, pageSize: 50});
+    assert.equal(result.items[0]?.appointmentId, 7);
+    assert.equal(result.page, 2);
+    assert.equal(result.permissions.query, true);
+    assert.equal(capturedUrl.searchParams.get('page'), '2');
+    assert.equal(capturedUrl.searchParams.get('pageSize'), '50');
+    assert.equal(capturedUrl.searchParams.has('pageNum'), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreWindow();
+  }
+});
+
+test('API 客户端发送 Bearer 和 JSON 业务数据', async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreWindow = installWindow();
+  const requests: Array<{url: URL; method: string; authorization: string; body?: unknown}> = [];
+  const responses = [
+    {projectId: 12, service: 'aesthetic', modules: []},
+    {customerId: 9, customerNo: 'C0009', fullName: '测试客户', mobile: '13800000000', gender: '', source: 'ONLINE', status: 'ACTIVE'}
+  ];
+  globalThis.fetch = (async (input, init) => {
+    const headers = new Headers(init?.headers);
+    requests.push({url: new URL(String(input)), method: init?.method || 'GET', authorization: headers.get('Authorization') || '', body: init?.body ? JSON.parse(String(init.body)) as unknown : undefined});
+    return new Response(JSON.stringify({data: responses[requests.length - 1]}), {status: requests.length === 2 ? 201 : 200, headers: {'Content-Type': 'application/json'}});
+  }) as typeof fetch;
+  try {
+    await fetchAestheticBootstrap(context);
+    await createCustomer(context, {customerNo: 'C0009', fullName: '测试客户', mobile: '13800000000', gender: '', source: 'ONLINE', status: 'ACTIVE'});
+    assert.deepEqual(requests.map(request => request.url.pathname), [
+      '/api/v1/projects/12/aesthetic/bootstrap',
+      '/api/v1/projects/12/aesthetic/customers'
+    ]);
+    assert.ok(requests.every(request => request.authorization === 'Bearer signed-token'));
+    assert.equal((requests[1]?.body as {fullName: string}).fullName, '测试客户');
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreWindow();
+  }
+});
+
+test('金额保持两位小数字符串，资金与导入提交发送幂等头', async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreWindow = installWindow();
+  const requests: Array<{url: URL; headers: Headers; body?: unknown}> = [];
+  globalThis.fetch = (async (input, init) => {
+    requests.push({url: new URL(String(input)), headers: new Headers(init?.headers), body: init?.body ? JSON.parse(String(init.body)) as unknown : undefined});
+    return new Response(JSON.stringify({data: {}}), {status: 200, headers: {'Content-Type': 'application/json'}});
+  }) as typeof fetch;
+  try {
+    await settleCashierOrder(context, 21, {amount: '100.00', method: 'CASH'}, 'payment-fixed');
+    await refundCashierOrder(context, 33, {amount: '20.00', reason: '重复收费'}, 'refund-fixed');
+    await commitImport(context, 45, 3, 'import-fixed');
+    assert.deepEqual(requests.map(request => request.url.pathname), [
+      '/api/v1/projects/12/aesthetic/orders/21/payments/offline',
+      '/api/v1/projects/12/aesthetic/payments/33/refunds',
+      '/api/v1/projects/12/aesthetic/imports/45/commit'
+    ]);
+    assert.deepEqual(requests.map(request => request.headers.get('Idempotency-Key')), ['payment-fixed', 'refund-fixed', 'import-fixed']);
+    assert.equal(requests[2]?.headers.get('If-Match'), '"3"');
+    assert.equal(typeof (requests[0]?.body as {amount: unknown}).amount, 'string');
+    assert.equal(formatMoney('100.00'), '¥100.00');
+    assert.equal(formatMoney('100' as string), '—');
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreWindow();
+  }
+});
+
+test('日结重开申请和审批保留原因与乐观锁版本', async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreWindow = installWindow();
+  const requests: Array<{url: URL; headers: Headers; body?: unknown}> = [];
+  globalThis.fetch = (async (input, init) => {
+    requests.push({url: new URL(String(input)), headers: new Headers(init?.headers), body: init?.body ? JSON.parse(String(init.body)) as unknown : undefined});
+    return new Response(JSON.stringify({data: {reopenRequestId: 81, dailyClosureId: 9, reason: '补录退款', status: 'PENDING', requestedBy: 7, requestedAt: '2026-08-16T10:00:00Z', version: 1}}), {status: 200, headers: {'Content-Type': 'application/json'}});
+  }) as typeof fetch;
+  try {
+    await requestDailyCloseReopen(context, 9, '补录退款');
+    await approveDailyCloseReopen(context, 81, 3, '财务负责人复核通过');
+    assert.deepEqual(requests.map(request => request.url.pathname), [
+      '/api/v1/projects/12/aesthetic/daily-closes/9/reopen-requests',
+      '/api/v1/projects/12/aesthetic/daily-closes/reopen-requests/81/approve'
+    ]);
+    assert.equal((requests[0]?.body as {reason: string}).reason, '补录退款');
+    assert.equal((requests[1]?.body as {reason: string}).reason, '财务负责人复核通过');
+    assert.equal(requests[1]?.headers.get('If-Match'), '"3"');
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreWindow();
+  }
+});
+
+test('列表请求只使用冻结资源路径', async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreWindow = installWindow();
+  const paths: string[] = [];
+  globalThis.fetch = (async (input) => {
+    paths.push(new URL(String(input)).pathname);
+    return new Response(JSON.stringify({data: {items: [], total: 0, page: 1, pageSize: 20}}), {status: 200, headers: {'Content-Type': 'application/json'}});
+  }) as typeof fetch;
+  try {
+    await listCashierOrders(context, {page: 1, pageSize: 20});
+    await listFollowups(context, {page: 1, pageSize: 20});
+    await listCatalogItems(context, {resourceType: 'TREATMENT_ITEM', page: 1, pageSize: 20});
+    await listCatalogItems(context, {resourceType: 'PACKAGE', page: 1, pageSize: 20});
+    await listCatalogItems(context, {resourceType: 'ROOM', page: 1, pageSize: 20});
+    assert.deepEqual(paths, [
+      '/api/v1/projects/12/aesthetic/orders',
+      '/api/v1/projects/12/aesthetic/followups',
+      '/api/v1/projects/12/aesthetic/catalog',
+      '/api/v1/projects/12/aesthetic/packages',
+      '/api/v1/projects/12/aesthetic/resources'
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreWindow();
+  }
+});
+
+test('错误信封保留 HTTP 状态和服务错误码', async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreWindow = installWindow();
+  globalThis.fetch = (async () => new Response(JSON.stringify({error: {code: 'PROJECT_ACCESS_DENIED', message: '无权访问该项目'}}), {status: 403, headers: {'Content-Type': 'application/json'}})) as typeof fetch;
+  try {
+    await assert.rejects(fetchAestheticBootstrap(context), (error) => error instanceof AestheticApiError && error.status === 403 && error.errorCode === 'PROJECT_ACCESS_DENIED');
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreWindow();
+  }
+});
+
+test('导航按七条业务主线覆盖全部已交付页面', () => {
+  assert.deepEqual(aestheticMenus.map(menu => menu.name), ['客户运营', '预约与排班', '机构与门店', '医疗管理', '交易与财务', '经营分析', '数据与配置']);
+  const leafPaths = aestheticMenus.flatMap(menu => menu.children?.map(child => child.path) || [menu.path]);
+  assert.deepEqual(leafPaths, [
+    '/aesthetic/customers',
+    '/aesthetic/customer-relations',
+    '/aesthetic/receptions',
+    '/aesthetic/consultations',
+    '/aesthetic/follow-ups',
+    '/aesthetic/appointments',
+    '/aesthetic/scheduling',
+    '/aesthetic/catalogs',
+    '/aesthetic/stores',
+    '/aesthetic/treatment-plans',
+    '/aesthetic/treatments',
+    '/aesthetic/consents',
+    '/aesthetic/orders',
+    '/aesthetic/cashier',
+    '/aesthetic/daily-close',
+    '/aesthetic/dashboard',
+    '/aesthetic/reports',
+    '/aesthetic/imports'
+  ]);
+  assert.equal(new Set(leafPaths).size, leafPaths.length);
+});

@@ -3,11 +3,61 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#0c68d6" />
     <title>急救中心管理系统</title>
+    <style>
+      html, body, #app { width: 100%; min-height: 100%; margin: 0; }
+      body { background: #f5f7fa; }
+      .app-bootstrap {
+        display: grid;
+        grid-template-rows: 36px minmax(0, 1fr);
+        min-height: 100vh;
+        overflow: hidden;
+        color: #303133;
+        background: #f5f7fa;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      }
+      .app-bootstrap__topbar {
+        display: flex;
+        align-items: center;
+        padding: 0 16px;
+        color: #fff;
+        background: linear-gradient(90deg, #0c68d6, #0041ab);
+        font-size: 13px;
+        font-weight: 650;
+      }
+      .app-bootstrap__workspace { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 0; }
+      .app-bootstrap__sidebar { border-right: 1px solid #e4e7ed; background: #fff; }
+      .app-bootstrap__sidebar::before {
+        display: block;
+        height: 46px;
+        border-bottom: 1px solid #e4e7ed;
+        content: '';
+      }
+      .app-bootstrap__content {
+        background:
+          linear-gradient(105deg, rgba(5, 33, 53, .94), rgba(9, 57, 78, .82)),
+          url('/legacy/public/static/img/bgakground.png') center / cover no-repeat;
+      }
+      @media (max-width: 920px) {
+        .app-bootstrap__workspace { grid-template-columns: 200px minmax(0, 1fr); }
+      }
+      @media (max-width: 680px) {
+        .app-bootstrap__workspace { grid-template-columns: minmax(0, 1fr); }
+        .app-bootstrap__sidebar { display: none; }
+      }
+    </style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <main class="app-bootstrap" aria-label="急救中心管理系统正在启动">
+        <header class="app-bootstrap__topbar">急救中心管理系统</header>
+        <div class="app-bootstrap__workspace">
+          <aside class="app-bootstrap__sidebar" aria-hidden="true"></aside>
+          <section class="app-bootstrap__content" aria-hidden="true"></section>
+        </div>
+      </main>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

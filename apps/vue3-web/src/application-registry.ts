@@ -47,6 +47,7 @@ const PersonnelShiftMaintenancePage = defineAsyncComponent(() => import('./modul
 const ApplicationCenterConfigPage = defineAsyncComponent(() => import('./modules/application-center/ApplicationCenterConfigPage.vue'));
 const DynamicFormDesignerPage = defineAsyncComponent(() => import('./modules/dynamic-form/DynamicFormWorkspacePage.vue'));
 const NotificationMaintenancePage = defineAsyncComponent(() => import('./modules/notification-maintenance/NotificationMaintenancePage.vue'));
+const TimelineMaintenancePage = defineAsyncComponent(() => import('./modules/timeline-maintenance/TimelineMaintenancePage.vue'));
 const PreTriageRegistrationPage = defineAsyncComponent(() => import('./modules/pre-triage/PreTriageRegistrationPage.vue'));
 const ObservationRoomPage = defineAsyncComponent(() => import('./modules/menu_room_observation/ObservationRoomPage.vue'));
 const GradeformsRatingPage = defineAsyncComponent(() => import('./modules/gradeforms/RatingListPage.vue'));
@@ -134,6 +135,7 @@ const componentRegistry: Record<string, Component> = {
   'nursing-records': NursingRecordsPage,
   'nursing-third-link': NursingThirdLinkPage,
   'notification-maintenance': NotificationMaintenancePage,
+  'timeline-maintenance': TimelineMaintenancePage,
   'observation-room': ObservationRoomPage,
   'personnel-maintenance': PersonnelMaintainPage,
   'personnel-schedule': NurseSchedulingPage,
@@ -183,6 +185,7 @@ export const applicationComponentOptions = [
   {key: 'nursing-records', label: '护理记录', permissionModule: 'NURSING_CONDITION_RECORD'},
   {key: 'nursing-third-link', label: '护理单链接', permissionModule: 'NURSING_EXTERNAL_LINK'},
   {key: 'notification-maintenance', label: '消息通知维护', permissionModule: 'NOTIFICATION_MANAGEMENT'},
+  {key: 'timeline-maintenance', label: '时间轴维护', permissionModule: 'TIMELINE_MAINTENANCE'},
   {key: 'observation-room', label: '床位卡', permissionModule: 'MENU_ROOM_OBSERVATION'},
   {key: 'personnel-maintenance', label: '人员维护', permissionModule: 'PERSONNEL_BASIC_INFO'},
   {key: 'personnel-schedule', label: '护士排班', permissionModule: 'PERSONNEL_SCHEDULE'},

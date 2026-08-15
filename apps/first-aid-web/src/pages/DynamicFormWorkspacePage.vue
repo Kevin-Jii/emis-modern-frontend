@@ -5,6 +5,7 @@ import {
   DynamicFormDesignerPage,
   createRemoteDynamicFormRepository
 } from '@emis/dynamic-form-vue';
+import '@emis/dynamic-form-vue/dist/index.css';
 
 const props = defineProps<{
   projectId: string;

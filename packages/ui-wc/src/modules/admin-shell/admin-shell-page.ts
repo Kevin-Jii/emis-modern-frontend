@@ -250,12 +250,12 @@ export class AdminShell extends LitElement {
     .error-state strong { color: #bd5838; }
     .error-state p { margin-bottom: 0; font-size: 13px; }
 
-    .collapsed { grid-template-columns: 64px minmax(0, 1fr); }
-    .collapsed .sidebar-label,
-    .collapsed .sidebar-footer span { display: none; }
-    .collapsed .sidebar-head { justify-content: center; padding: 0; }
-    .collapsed .menu-wrap { padding-right: 8px; padding-left: 8px; }
-    .collapsed .sidebar-footer { justify-content: center; padding: 0; }
+    .admin-shell.collapsed .workspace { grid-template-columns: 64px minmax(0, 1fr); }
+    .admin-shell.collapsed .sidebar-label,
+    .admin-shell.collapsed .sidebar-footer span { display: none; }
+    .admin-shell.collapsed .sidebar-head { justify-content: center; padding: 0; }
+    .admin-shell.collapsed .menu-wrap { padding-right: 8px; padding-left: 8px; }
+    .admin-shell.collapsed .sidebar-footer { justify-content: center; padding: 0; }
 
     @media (max-width: 920px) {
       .topbar-context { display: none; }
@@ -265,11 +265,25 @@ export class AdminShell extends LitElement {
 
     @media (max-width: 680px) {
       .admin-shell { grid-template-rows: 36px minmax(0, 1fr); }
-      .workspace, .collapsed { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+      .admin-shell.has-auth-notice { grid-template-rows: 36px auto minmax(0, 1fr); }
+      .workspace,
+      .admin-shell.collapsed .workspace { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
       .sidebar { max-height: 310px; border-right: 0; border-bottom: 1px solid var(--admin-line); }
-      .collapsed .sidebar { display: none; }
-      .collapsed { grid-template-rows: minmax(0, 1fr); }
+      .admin-shell.collapsed .sidebar { display: none; }
+      .admin-shell.collapsed .workspace { grid-template-rows: minmax(0, 1fr); }
       .content { padding: 0; }
+      .auth-notice {
+        position: static;
+        top: auto;
+        right: auto;
+        left: auto;
+        justify-self: stretch;
+        width: auto;
+        min-width: 0;
+        max-width: none;
+        margin: 8px 10px 0;
+        overflow-wrap: anywhere;
+      }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -291,7 +305,7 @@ export class AdminShell extends LitElement {
   @state() private userProfile: AdminUserProfile | null = null;
   @state() private menus: AdminMenu[] = [];
   @state() private activePath = '';
-  @state() private collapsed = false;
+  @property({type: Boolean, reflect: true}) collapsed = false;
   @state() private errorMessage = '';
   @state() private authNotice: AuthNotice | null = null;
   private loadedOnce = false;
@@ -578,8 +592,7 @@ export class AdminShell extends LitElement {
 
   render() {
     return html`
-      <main class="admin-shell ${this.collapsed ? 'collapsed' : ''}">
-        ${this.authNotice ? html`<div class="auth-notice auth-notice-${this.authNotice.type}" role="${this.authNotice.type === 'error' ? 'alert' : 'status'}">${this.authNotice.message}</div>` : ''}
+      <main class="admin-shell ${this.collapsed ? 'collapsed' : ''} ${this.authNotice ? 'has-auth-notice' : ''}">
         <header class="topbar">
           <div class="brand"><img class="brand-icon" src=${EMIS_PROJECT_ICON} alt="" aria-hidden="true" /><div class="brand-content"><slot name="brand">${this.systemName}</slot></div></div>
           <div class="topbar-actions" aria-label="当前部门和登录用户">
@@ -588,6 +601,7 @@ export class AdminShell extends LitElement {
             <span class="context-item">${this.userName}</span>
           </div>
         </header>
+        ${this.authNotice ? html`<div class="auth-notice auth-notice-${this.authNotice.type}" role="${this.authNotice.type === 'error' ? 'alert' : 'status'}">${this.authNotice.message}</div>` : ''}
         <div class="workspace">
           <aside class="sidebar" aria-label="系统菜单">
             <div class="sidebar-head"><span class="sidebar-label">系统菜单</span></div>

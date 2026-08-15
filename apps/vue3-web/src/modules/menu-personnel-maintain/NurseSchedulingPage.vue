@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue';
+import {useRoute, useRouter} from 'vue-router';
 import {
   ArrowLeft,
   ArrowRight,
@@ -8,6 +9,7 @@ import {
   Refresh,
   Search,
   Select,
+  Setting,
   Upload
 } from '@element-plus/icons-vue';
 import {
@@ -39,6 +41,8 @@ type Props = {projectId: string; apiBaseUrl: string; accessToken?: string};
 type ScheduleDay = {date: string; weekday: string; displayDate: string; isToday: boolean; isWeekend: boolean};
 
 const props = defineProps<Props>();
+const route = useRoute();
+const router = useRouter();
 const WEEKDAY_LABELS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 const context = computed<PersonnelMaintainApiContext>(() => ({
   apiBaseUrl: props.apiBaseUrl,
@@ -279,6 +283,11 @@ async function refreshWeek() {
   await loadWeek();
 }
 
+async function openShiftMaintenance() {
+  if (!await confirmDiscardChanges()) return;
+  await router.push({path: '/personnel/shift-maintenance', query: route.query});
+}
+
 function updateAssignment(value: unknown, date: string, selectedValue: unknown) {
   const row = value as PersonnelScheduleRow;
   const shiftCode = String(selectedValue || '').trim();
@@ -435,6 +444,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload));
         <p>按周维护护理人员班次与出勤安排</p>
       </div>
       <div class="schedule-header-actions">
+        <ElButton :icon="Setting" @click="openShiftMaintenance">班次维护</ElButton>
         <ElButton :icon="CopyDocument" :loading="isCopying" :disabled="!permissions.update || !hasScheduleData || !hasShiftDictionary" @click="copyPreviousWeek">复制上周</ElButton>
         <ElButton :icon="Refresh" :loading="isLoading" @click="refreshWeek">刷新</ElButton>
         <ElButton type="primary" :icon="Upload" :loading="isSaving" :disabled="!canSave" @click="saveSchedule">保存排班</ElButton>
@@ -507,7 +517,11 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload));
       :closable="false"
       title="当前项目尚未配置启用班次，请先在班次维护中新增并启用班次"
       show-icon
-    />
+    >
+      <template #default>
+        <ElButton link type="primary" @click="openShiftMaintenance">前往班次维护</ElButton>
+      </template>
+    </ElAlert>
 
     <div v-if="selectedRows.length" class="batch-toolbar" aria-label="批量排班">
       <span class="batch-selection"><Select aria-hidden="true" />已选择 {{ selectedRows.length }} 人</span>

@@ -1,0 +1,95 @@
+<script setup lang="ts">
+import {computed, onMounted, reactive, ref} from 'vue';
+import {ElButton, ElForm, ElFormItem, ElInput, ElInputNumber, ElOption, ElPagination, ElSelect, ElTable, ElTableColumn, ElTag, ElMessage} from 'element-plus';
+import {Plus, Refresh, Search} from '@element-plus/icons-vue';
+import {EmisDrawer} from '@emis/ui-vue';
+import {listConsultations, saveConsultation, type AestheticApiContext, type AestheticPermissions, type ConsultationInput, type ConsultationPlan} from '../api/aesthetic-api';
+import PageHeader from '../components/PageHeader.vue';
+import RequestState from '../components/RequestState.vue';
+import {useRequestState} from '../composables/request-state';
+
+const props = defineProps<{projectId: string; apiBaseUrl: string; accessToken?: string}>();
+const rows = ref<ConsultationPlan[]>([]);
+const total = ref(0);
+const pageNum = ref(1);
+const pageSize = ref(20);
+const permissions = ref<AestheticPermissions | null>(null);
+const drawerOpen = ref(false);
+const filters = reactive({keyword: '', status: ''});
+const form = reactive<ConsultationInput>({consultationNo: '', customerId: 0, appointmentId: 0, consultantUserId: 0, needsSummary: '', contraindications: '', recommendation: ''});
+const {isLoading, isForbidden, isSubmitting, accessError, begin, fail, finish} = useRequestState();
+const apiContext = computed<AestheticApiContext>(() => props);
+
+async function loadConsultations() {
+  begin();
+  try {
+    const result = await listConsultations(apiContext.value, {...filters, q: filters.keyword.trim() || undefined, page: pageNum.value, pageSize: pageSize.value});
+    rows.value = result.items;
+    total.value = result.total;
+    permissions.value = result.permissions;
+  } catch (error) {
+    rows.value = [];
+    total.value = 0;
+    fail(error, '咨询方案加载失败');
+  } finally {
+    finish();
+  }
+}
+
+function openCreate() {
+  Object.assign(form, {consultationNo: '', customerId: 0, appointmentId: 0, consultantUserId: 0, needsSummary: '', contraindications: '', recommendation: ''});
+  drawerOpen.value = true;
+}
+
+async function submitConsultation() {
+  if (!form.consultationNo.trim() || !form.customerId || !form.consultantUserId || !form.needsSummary.trim()) {
+    ElMessage.warning('请填写咨询编号、客户、咨询师和诉求摘要');
+    return;
+  }
+  isSubmitting.value = true;
+  try {
+    await saveConsultation(apiContext.value, {...form, consultationNo: form.consultationNo.trim(), needsSummary: form.needsSummary.trim()});
+    ElMessage.success('咨询记录已创建');
+    drawerOpen.value = false;
+    await loadConsultations();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '咨询方案保存失败');
+  } finally {
+    isSubmitting.value = false;
+  }
+}
+
+onMounted(loadConsultations);
+</script>
+
+<template>
+  <section class="workspace-page">
+    <PageHeader title="咨询与方案" description="记录客户诉求、禁忌信息和治疗建议；批准后的治疗方案由独立方案资源承载。" :meta="`${total} 条咨询`">
+      <template #actions><ElButton :icon="Refresh" circle title="刷新咨询" @click="loadConsultations" /><ElButton v-if="permissions?.create" type="primary" :icon="Plus" @click="openCreate">新建咨询</ElButton></template>
+    </PageHeader>
+    <section class="filter-bar"><ElInput v-model="filters.keyword" clearable placeholder="客户、方案编号或项目" :prefix-icon="Search" @keyup.enter="loadConsultations" /><ElSelect v-model="filters.status" clearable placeholder="方案状态"><ElOption label="草稿" value="DRAFT" /><ElOption label="已报价" value="QUOTED" /><ElOption label="已接受" value="ACCEPTED" /><ElOption label="已失效" value="EXPIRED" /></ElSelect><div class="filter-actions"><ElButton type="primary" @click="loadConsultations">查询</ElButton></div></section>
+    <RequestState :loading="isLoading" :forbidden="isForbidden" :error="accessError" :empty="!rows.length" empty-title="暂无咨询记录" empty-description="完成首次咨询后在此建立可追踪的治疗建议。" @retry="loadConsultations">
+      <section class="workspace-section table-section"><div class="table-scroll"><ElTable :data="rows" row-key="consultationId" stripe>
+        <ElTableColumn prop="consultationNo" label="咨询编号" min-width="130" />
+        <ElTableColumn label="客户" min-width="110"><template #default="scope">客户 #{{ scope.row.customerId }}</template></ElTableColumn>
+        <ElTableColumn prop="needsSummary" label="核心诉求" min-width="220" show-overflow-tooltip />
+        <ElTableColumn prop="recommendation" label="治疗建议" min-width="220" show-overflow-tooltip />
+        <ElTableColumn label="咨询师" min-width="100"><template #default="scope">员工 #{{ scope.row.consultantUserId }}</template></ElTableColumn>
+        <ElTableColumn label="状态" width="96"><template #default="scope"><ElTag effect="plain">{{ scope.row.status }}</ElTag></template></ElTableColumn>
+      </ElTable></div><footer class="pagination-bar"><ElPagination v-model:current-page="pageNum" v-model:page-size="pageSize" :total="total" layout="total, sizes, prev, pager, next" @change="loadConsultations" /></footer></section>
+    </RequestState>
+
+    <EmisDrawer v-model="drawerOpen" title="新建咨询记录" width="620px">
+      <ElForm label-position="top" class="drawer-form"><div class="form-grid">
+        <ElFormItem label="咨询编号" required><ElInput v-model="form.consultationNo" maxlength="64" /></ElFormItem>
+        <ElFormItem label="客户 ID" required><ElInputNumber v-model="form.customerId" :min="1" /></ElFormItem>
+        <ElFormItem label="关联预约 ID"><ElInputNumber v-model="form.appointmentId" :min="0" /></ElFormItem>
+        <ElFormItem label="咨询师员工 ID" required><ElInputNumber v-model="form.consultantUserId" :min="1" /></ElFormItem>
+        <ElFormItem label="客户诉求" required class="form-span"><ElInput v-model="form.needsSummary" type="textarea" :rows="3" maxlength="1000" show-word-limit /></ElFormItem>
+        <ElFormItem label="禁忌与风险" class="form-span"><ElInput v-model="form.contraindications" type="textarea" :rows="3" maxlength="1000" show-word-limit /></ElFormItem>
+        <ElFormItem label="治疗建议" class="form-span"><ElInput v-model="form.recommendation" type="textarea" :rows="4" maxlength="2000" show-word-limit /></ElFormItem>
+      </div></ElForm>
+      <template #footer><ElButton @click="drawerOpen = false">取消</ElButton><ElButton type="primary" :loading="isSubmitting" @click="submitConsultation">保存咨询</ElButton></template>
+    </EmisDrawer>
+  </section>
+</template>
