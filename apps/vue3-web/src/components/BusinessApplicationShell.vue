@@ -220,9 +220,9 @@ function handleMenuSelect(menuId: string) {
   font-weight: 700;
 }
 
-.business-workspace { display: grid; min-width: 0; min-height: 0; grid-template-columns: 192px minmax(0, 1fr); overflow: hidden; }
+.business-workspace { display: grid; width: 100%; height: 100%; min-width: 0; min-height: 0; max-height: calc(100dvh - 56px); grid-template-columns: 192px minmax(0, 1fr); overflow: hidden; }
 .business-workspace.navigation-hidden { grid-template-columns: minmax(0, 1fr); }
-.business-side-navigation { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; border-right: 1px solid #dfe5eb; background: #fff; scrollbar-gutter: stable; }
+.business-side-navigation { width: 100%; height: 100%; min-width: 0; min-height: 0; max-height: 100%; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; border-right: 1px solid #dfe5eb; background: #fff; scrollbar-gutter: stable; }
 .business-vertical-menu {
   min-height: 100%;
   border-right: 0;

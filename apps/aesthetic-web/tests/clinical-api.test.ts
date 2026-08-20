@@ -225,6 +225,8 @@ test('同意书签署以模板版本锁和模板内容哈希固化证据', async
       fileId: 72,
       fileSha256: 'd'.repeat(64),
       templateVersion: 6,
+      formData: {confirmed: true},
+      formDataSha256: 'c'.repeat(64),
       evidence: {
         signerName: '客户甲',
         signerRole: 'CUSTOMER',
@@ -237,6 +239,7 @@ test('同意书签署以模板版本锁和模板内容哈希固化证据', async
     assert.equal(headers.get('If-Match'), '"6"');
     assert.equal((body.evidence as {signedContentHash: string}).signedContentHash, 'f'.repeat(64));
     assert.equal(body.templateVersion, 6);
+    assert.deepEqual(body.formData, {confirmed: true});
   } finally {
     globalThis.fetch = originalFetch;
     restoreWindow();

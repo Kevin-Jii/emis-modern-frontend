@@ -8,6 +8,7 @@ import {
   approveDailyCloseReopen,
   commitImport,
   completeConsultation,
+  createAppointment,
   createCustomer,
   fetchAestheticBootstrap,
   fetchDailyClose,
@@ -33,6 +34,28 @@ import {shanghaiBusinessDate, shanghaiDateTime, shanghaiLocalDateTime, shanghaiM
 import {createRouterAfterProjectAuth} from '../src/router-bootstrap';
 
 const context: AestheticApiContext = {apiBaseUrl: '/api', projectId: '12', accessToken: 'signed-token'};
+
+test('创建预约透传本次服务门店和资源组合', async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreWindow = installWindow();
+  let body: Record<string, unknown> = {};
+  globalThis.fetch = (async (_input, init) => {
+    body = JSON.parse(String(init?.body));
+    return new Response(JSON.stringify({data: {appointmentId: 1, ...body, status: 'REQUESTED', version: 1}}), {status: 201, headers: {'Content-Type': 'application/json'}});
+  }) as typeof fetch;
+  try {
+    await createAppointment(context, {
+      appointmentNo: 'APP-001', customerId: 8, serviceStoreId: 3, appointmentType: 'CONSULTATION',
+      scheduledStart: '2026-08-16T01:00:00Z', scheduledEnd: '2026-08-16T01:30:00Z',
+      consultantUserId: 20, departmentId: 30, resourceIds: [40, 41]
+    });
+    assert.equal(body.serviceStoreId, 3);
+    assert.deepEqual(body.resourceIds, [40, 41]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreWindow();
+  }
+});
 
 async function workbookFile(sheetName: string, configure: (worksheet: ExcelJS.Worksheet) => void) {
   const workbook = new ExcelJS.Workbook();
@@ -504,13 +527,18 @@ test('导航按七条业务主线覆盖全部已交付页面', () => {
   assert.deepEqual(leafPaths, [
     '/aesthetic/customers',
     '/aesthetic/customer-relations',
+    '/aesthetic/steward-workbench',
     '/aesthetic/receptions',
     '/aesthetic/consultations',
     '/aesthetic/follow-ups',
     '/aesthetic/appointments',
     '/aesthetic/scheduling',
     '/aesthetic/catalogs',
+    '/aesthetic/organizations',
     '/aesthetic/stores',
+    '/aesthetic/departments',
+    '/aesthetic/employees',
+    '/aesthetic/platform-organizations',
     '/aesthetic/treatment-plans',
     '/aesthetic/treatments',
     '/aesthetic/consents',
@@ -522,4 +550,5 @@ test('导航按七条业务主线覆盖全部已交付页面', () => {
     '/aesthetic/imports'
   ]);
   assert.equal(new Set(leafPaths).size, leafPaths.length);
+  assert.ok(aestheticMenus.every(menu => String(menu.meta?.icon || '').length > 0));
 });

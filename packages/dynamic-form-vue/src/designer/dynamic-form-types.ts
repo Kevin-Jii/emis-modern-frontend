@@ -7,6 +7,7 @@ export const FORM_FIELD_TYPES = [
   'radio',
   'checkbox',
   'image',
+  'signature',
   'table',
   'score',
   'face-score',
@@ -42,6 +43,13 @@ export type DynamicFormImageConfig = {
   maxSizeMb: number;
   accept: string;
   fit: 'cover' | 'contain';
+};
+
+export type DynamicFormSignatureConfig = {
+  width: number;
+  height: number;
+  penColor: string;
+  lineWidth: number;
 };
 
 export type DynamicFormTableColumnType = 'text' | 'number' | 'select' | 'date';
@@ -149,6 +157,7 @@ export type DynamicFormField = {
   options: DynamicFormOption[];
   optionSource: DynamicFormOptionSource;
   image: DynamicFormImageConfig | null;
+  signature: DynamicFormSignatureConfig | null;
   table: DynamicFormTableConfig | null;
   score: DynamicFormScoreConfig | null;
   search: DynamicFormSearchConfig | null;
@@ -216,6 +225,7 @@ export const FIELD_PALETTE: readonly FieldPaletteItem[] = [
   {type: 'radio', label: '单选组', description: '平铺的互斥选项', category: '选择字段'},
   {type: 'checkbox', label: '多选组', description: '可选择多个选项', category: '选择字段'},
   {type: 'image', label: '图片上传', description: '采集并预览图片', category: '媒体'},
+  {type: 'signature', label: '手写签名', description: '鼠标或触控采集签名', category: '媒体'},
   {type: 'table', label: '明细表格', description: '可增删行的结构化明细', category: '高级字段'},
   {type: 'score', label: '评分', description: '0 至 10 分连续评分', category: '高级字段'},
   {type: 'face-score', label: '脸谱评分', description: '疼痛脸谱可视化评分', category: '高级字段'},
@@ -246,6 +256,13 @@ export const DEFAULT_IMAGE_CONFIG: DynamicFormImageConfig = {
   maxSizeMb: 5,
   accept: 'image/jpeg,image/png,image/webp',
   fit: 'cover'
+};
+
+export const DEFAULT_SIGNATURE_CONFIG: DynamicFormSignatureConfig = {
+  width: 720,
+  height: 240,
+  penColor: '#172033',
+  lineWidth: 3
 };
 
 export const DEFAULT_TABLE_CONFIG: DynamicFormTableConfig = {
@@ -301,6 +318,8 @@ export function createField(type: DynamicFormFieldType, index = 0, layoutColumns
       ? ''
       : type === 'image'
         ? '请选择图片'
+        : type === 'signature'
+          ? '请完成手写签名'
         : ['select', 'date', 'datetime'].includes(type)
           ? `请选择${label}`
           : type === 'search-input'
@@ -308,7 +327,7 @@ export function createField(type: DynamicFormFieldType, index = 0, layoutColumns
           : `请输入${label}`,
     description: '',
     defaultValue: ['checkbox', 'image', 'table'].includes(type) ? [] : type === 'switch' ? false : ['number', 'score', 'face-score'].includes(type) ? null : '',
-    span: structural || ['textarea', 'radio', 'checkbox', 'image', 'table', 'score', 'face-score'].includes(type) ? 24 : 12,
+    span: structural || ['textarea', 'radio', 'checkbox', 'image', 'signature', 'table', 'score', 'face-score'].includes(type) ? 24 : 12,
     required: false,
     readonly: false,
     disabled: false,
@@ -320,6 +339,7 @@ export function createField(type: DynamicFormFieldType, index = 0, layoutColumns
       : [],
     optionSource: {type: 'static', dictionaryCode: ''},
     image: type === 'image' ? cloneValue(DEFAULT_IMAGE_CONFIG) : null,
+    signature: type === 'signature' ? cloneValue(DEFAULT_SIGNATURE_CONFIG) : null,
     table: type === 'table' ? createTableConfig() : null,
     score: type === 'score' || type === 'face-score' ? cloneValue(DEFAULT_SCORE_CONFIG) : null,
     search: type === 'search-input' ? cloneValue(DEFAULT_SEARCH_CONFIG) : null,
@@ -375,6 +395,7 @@ export function normalizeFormField(input: DynamicFormField): DynamicFormField {
   const source = input as DynamicFormField & {
     optionSource?: Partial<DynamicFormOptionSource>;
     image?: Partial<DynamicFormImageConfig> | null;
+    signature?: Partial<DynamicFormSignatureConfig> | null;
     table?: Partial<DynamicFormTableConfig> | null;
     score?: Partial<DynamicFormScoreConfig> | null;
     search?: Partial<DynamicFormSearchConfig> | null;
@@ -391,6 +412,7 @@ export function normalizeFormField(input: DynamicFormField): DynamicFormField {
     image: inputType === 'image'
       ? normalizeImageConfig(source.image)
       : null,
+    signature: inputType === 'signature' ? normalizeSignatureConfig(source.signature) : null,
     table: inputType === 'table' ? normalizeTableConfig(source.table) : null,
     score: inputType === 'score' || inputType === 'face-score' ? normalizeScoreConfig(source.score) : null,
     search: inputType === 'search-input' ? normalizeSearchConfig(source.search) : null,
@@ -446,6 +468,17 @@ function normalizeImageConfig(config?: Partial<DynamicFormImageConfig> | null): 
     maxSizeMb,
     accept: String(config?.accept || DEFAULT_IMAGE_CONFIG.accept),
     fit: config?.fit === 'contain' ? 'contain' : 'cover'
+  };
+}
+
+function normalizeSignatureConfig(config?: Partial<DynamicFormSignatureConfig> | null): DynamicFormSignatureConfig {
+  return {
+    width: Math.min(2048, Math.max(320, Number(config?.width) || DEFAULT_SIGNATURE_CONFIG.width)),
+    height: Math.min(1024, Math.max(100, Number(config?.height) || DEFAULT_SIGNATURE_CONFIG.height)),
+    penColor: /^#[0-9a-f]{6}$/i.test(String(config?.penColor || ''))
+      ? String(config?.penColor)
+      : DEFAULT_SIGNATURE_CONFIG.penColor,
+    lineWidth: Math.min(20, Math.max(1, Number(config?.lineWidth) || DEFAULT_SIGNATURE_CONFIG.lineWidth))
   };
 }
 

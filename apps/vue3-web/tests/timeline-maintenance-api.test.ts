@@ -18,7 +18,6 @@ const context: TimelineMaintenanceApiContext = {
 };
 
 const input: TimelineDefinitionInput = {
-  timelineCode: 'CHEST_PAIN',
   timelineName: '胸痛时间轴',
   description: '胸痛中心救治节点',
   status: 'DRAFT',
@@ -85,7 +84,7 @@ test('时间轴接口覆盖详情、新增、完整更新、删除和发布读�
       body: init?.body ? JSON.parse(String(init.body)) : undefined
     });
     if (init?.method === 'DELETE') return new Response(null, {status: 204});
-    return jsonResponse({timelineId: 9, projectId: 42, version: 4, ...input}, init?.method === 'POST' ? 201 : 200);
+    return jsonResponse({timelineId: 9, projectId: 42, timelineCode: 'TL_20260816T120000_A1B2C3D4E5', version: 4, ...input}, init?.method === 'POST' ? 201 : 200);
   }) as typeof fetch;
 
   try {
@@ -103,6 +102,8 @@ test('时间轴接口覆盖详情、新增、完整更新、删除和发布读�
       '/api/v1/projects/42/timeline-maintenance/definitions/9',
       '/api/v1/projects/42/timeline-maintenance/components/CHEST_PAIN'
     ]);
+    assert.equal('timelineCode' in (requests[1]?.body as TimelineDefinitionInput), false);
+    assert.equal('timelineCode' in (requests[2]?.body as TimelineDefinitionInput), false);
     assert.equal((requests[2]?.body as TimelineDefinitionInput).version, 3);
     assert.equal(requests[3]?.url.searchParams.get('version'), '4');
   } finally {

@@ -63,7 +63,7 @@ export type TimelineDefinition = {
 
 export type TimelineDefinitionInput = Pick<
   TimelineDefinition,
-  'timelineCode' | 'timelineName' | 'description' | 'status' | 'stages'
+  'timelineName' | 'description' | 'status' | 'stages'
 > & {
   timelineId?: number;
   version?: number;
@@ -171,7 +171,7 @@ export function getTimelineDefinition(context: TimelineMaintenanceApiContext, ti
   return requestJson<TimelineDefinition>(context, `/definitions/${timelineId}`);
 }
 
-/** POST /api/v1/projects/{projectId}/timeline-maintenance/definitions. */
+/** POST /api/v1/projects/{projectId}/timeline-maintenance/definitions. timelineCode 由服务端生成。 */
 export function createTimelineDefinition(
   context: TimelineMaintenanceApiContext,
   input: TimelineDefinitionInput

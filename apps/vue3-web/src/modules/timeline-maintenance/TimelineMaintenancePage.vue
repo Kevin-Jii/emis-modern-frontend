@@ -57,7 +57,6 @@ type TimelineDialogMode = 'create' | 'edit' | null;
 type ItemDialogMode = 'create' | 'edit' | null;
 
 type TimelineForm = {
-  timelineCode: string;
   timelineName: string;
   description: string;
   status: TimelineStatus;
@@ -96,7 +95,6 @@ const statusOptions: Array<{value: TimelineStatus | ''; label: string}> = [
   {value: 'DISABLED', label: '已停用'}
 ];
 const keyPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
-const codePattern = /^[A-Z][A-Z0-9_]{1,63}$/;
 
 const context = computed<TimelineMaintenanceApiContext>(() => ({
   apiBaseUrl: props.apiBaseUrl,
@@ -158,7 +156,6 @@ const totalNodeCount = computed(() => (
 
 function createEmptyTimelineForm(): TimelineForm {
   return {
-    timelineCode: '',
     timelineName: '',
     description: '',
     status: 'DRAFT',
@@ -211,7 +208,6 @@ function cloneDefinition(value: TimelineDefinition): TimelineDefinition {
 function normalizedInput(value: TimelineDefinition): TimelineDefinitionInput {
   return {
     timelineId: value.timelineId,
-    timelineCode: value.timelineCode.trim().toUpperCase(),
     timelineName: value.timelineName.trim(),
     description: value.description.trim(),
     status: value.status,
@@ -441,7 +437,6 @@ function openEditTimeline() {
   if (!definition.value || !permissions.value.update) return;
   replaceReactive(timelineForm, {
     ...createEmptyTimelineForm(),
-    timelineCode: definition.value.timelineCode,
     timelineName: definition.value.timelineName,
     description: definition.value.description,
     status: definition.value.status
@@ -450,11 +445,6 @@ function openEditTimeline() {
 }
 
 function validateTimelineBase() {
-  timelineForm.timelineCode = timelineForm.timelineCode.trim().toUpperCase();
-  if (!codePattern.test(timelineForm.timelineCode)) {
-    ElMessage.warning('时间轴编码必须以大写字母开头，只能包含大写字母、数字和下划线，且至少 2 位');
-    return false;
-  }
   if (!timelineForm.timelineName.trim() || timelineForm.timelineName.trim().length > 120) {
     ElMessage.warning('时间轴名称不能为空且不能超过 120 个字符');
     return false;
@@ -478,7 +468,6 @@ async function submitTimeline() {
     saving.value = true;
     try {
       const created = await createTimelineDefinition(context.value, {
-        timelineCode: timelineForm.timelineCode,
         timelineName: timelineForm.timelineName.trim(),
         description: timelineForm.description.trim(),
         status: timelineForm.status,
@@ -511,7 +500,6 @@ async function submitTimeline() {
   }
   if (!definition.value) return;
   const next = cloneDefinition(definition.value);
-  next.timelineCode = timelineForm.timelineCode;
   next.timelineName = timelineForm.timelineName;
   next.description = timelineForm.description;
   next.status = timelineForm.status;
@@ -993,6 +981,7 @@ onMounted(() => {
 
     <EmisDialog
       v-model="timelineDialogOpen"
+      class="timeline-definition-dialog"
       :title="timelineDialogMode === 'create' ? '新增时间轴' : '编辑时间轴'"
       width="min(760px, calc(100vw - 32px))"
       :close-on-click-modal="false"
@@ -1003,9 +992,6 @@ onMounted(() => {
       <ElForm label-width="92px" size="small" class="maintenance-form">
         <div class="form-section-title">基本信息</div>
         <div class="form-grid">
-          <ElFormItem label="时间轴编码" required>
-            <ElInput v-model="timelineForm.timelineCode" maxlength="64" placeholder="大写字母、数字、下划线" @input="timelineForm.timelineCode = timelineForm.timelineCode.toUpperCase()" />
-          </ElFormItem>
           <ElFormItem label="时间轴名称" required>
             <ElInput v-model="timelineForm.timelineName" maxlength="120" />
           </ElFormItem>
@@ -1347,6 +1333,10 @@ onMounted(() => {
 
 .maintenance-form {
   padding: 0 4px;
+}
+
+:global(.timeline-definition-dialog .emis-overlay-title-text) {
+  color: #fff !important;
 }
 
 .form-section-title {

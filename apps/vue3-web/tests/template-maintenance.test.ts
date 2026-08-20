@@ -14,6 +14,7 @@ import applicationRegistrySource from '../src/application-registry.ts?raw';
 import appSource from '../src/App.vue?raw';
 import documentReadonlySource from '../src/modules/document-center/DocumentReadonlyView.vue?raw';
 import documentToolbarSource from '../src/modules/document-center/DocumentEditorToolbar.vue?raw';
+import documentSignatureDialogSource from '../src/modules/document-center/DocumentSignatureDialog.vue?raw';
 
 test('template maintenance status supports explicit and backend status values', () => {
   assert.equal(isTemplateMaintenanceRowEnabled({id: 1, code: 'a', name: 'A', status: 'DRAFT', enabled: true}), true);
@@ -242,6 +243,9 @@ test('clinical and template designers share one complete toolbar capability cont
   assert.doesNotMatch(documentPlatformSource, /document\.execCommand/);
   assert.equal((documentPlatformSource.match(/class="template-token-strip"/g) || []).length, 1);
   assert.equal(documentPlatformSource.includes('function insertToken('), false);
+  assert.match(documentToolbarSource, />手写签名<\/ElButton>/);
+  assert.match(documentSignatureDialogSource, /<EmisSignaturePad/);
+  assert.match(documentSignatureDialogSource, /v-model="signatureValue"/);
 });
 
 test('clinical A3 and A4 editors paginate the actual TipTap flow and allow tables to split', () => {

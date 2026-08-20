@@ -182,8 +182,12 @@ export type ConsentTemplateInput = {
   templateCode: string;
   templateName: string;
   templateRevision: number;
-  fileId: number;
-  fileSha256: string;
+  dynamicFormId: string;
+  dynamicFormVersion: number;
+  definitionSnapshot: unknown;
+  definitionSha256: string;
+  fileId?: number;
+  fileSha256?: string;
 };
 
 export type ConsentTemplate = ConsentTemplateInput & {
@@ -196,14 +200,20 @@ export type ConsentSignatureInput = {
   consentTemplateId: number;
   customerId: number;
   treatmentRecordId?: number;
-  fileId: number;
-  fileSha256: string;
+  fileId?: number;
+  fileSha256?: string;
   templateVersion: number;
+  formData: Record<string, unknown>;
+  formDataSha256: string;
   evidence: SignatureEvidence;
 };
 
 export type ConsentSignature = Omit<ConsentSignatureInput, 'templateVersion' | 'evidence'> & {
   consentSignatureId: number;
+  dynamicFormId?: string;
+  dynamicFormVersion?: number;
+  definitionSnapshot?: unknown;
+  definitionSha256?: string;
   evidence?: SignatureEvidence;
   signerUserId?: number;
   signerName?: string;
@@ -376,6 +386,10 @@ export function attachTreatmentFile(context: AestheticApiContext, treatmentRecor
 
 export function listConsentTemplates(context: AestheticApiContext, query: PageQuery) {
   return listClinical<ConsentTemplate>(context, '/consent-templates', query);
+}
+
+export function listAllConsentTemplates(context: AestheticApiContext, query: Record<string, unknown> = {}) {
+  return listAllClinical<ConsentTemplate>(context, '/consent-templates', query);
 }
 
 export function createConsentTemplate(context: AestheticApiContext, input: ConsentTemplateInput) {

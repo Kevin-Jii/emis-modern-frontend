@@ -88,6 +88,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid #2d8e89; outline-offs
 .table-section > .request-state { border: 0; border-radius: 0; }
 .pagination-bar { display: flex; min-height: 48px; align-items: center; justify-content: flex-end; padding: 7px 12px; border-top: 1px solid #e7ebed; overflow-x: auto; }
 .cell-secondary { display: block; margin-top: 2px; color: #718087; font-size: 11px; }
+.table-primary { color: #2d4147; font-size: 12px; font-weight: 650; }
 .el-table th.el-table__cell { color: #55666d; background: #f6f8f8; font-size: 12px; font-weight: 650; }
 .el-table td.el-table__cell { color: #34464c; font-size: 12px; }
 .el-button { border-radius: 4px; }
@@ -186,6 +187,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid #2d8e89; outline-offs
 .package-item-row { display: grid; grid-template-columns: minmax(220px, 1fr) 96px minmax(140px, .55fr) 34px; align-items: center; gap: 8px; padding: 9px 0; border-bottom: 1px solid #e7ecee; }
 .package-item-row .el-input-number, .package-item-row .el-select { width: 100%; }
 .resource-warning, .form-hint { margin: 8px 0 0; padding: 9px 11px; border: 1px solid #e6c8ad; border-radius: 4px; color: #77583e; background: #fff9f4; font-size: 11px; line-height: 1.55; }
+.transfer-summary { display: grid; gap: 4px; margin-bottom: 14px; padding: 11px 13px; border-bottom: 1px solid #ccd9da; background: #f5f8f8; }
+.transfer-summary strong { color: #263d42; font-size: 13px; }
+.transfer-summary span { color: #63767c; font-size: 11px; }
+.steward-metrics article { min-width: 130px; }
 
 .treatment-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
 .treatment-summary div { display: grid; gap: 5px; padding: 10px 12px; border-bottom: 1px solid #cfdcdd; background: #f6f9f9; }

@@ -129,7 +129,7 @@ onMounted(loadDailyClose);
             <div><dt>退款金额</dt><dd>− {{ formatMoney(summary.refund) }}</dd></div>
             <div class="is-primary"><dt>净收金额</dt><dd>{{ formatMoney(summary.net) }}</dd></div>
           </dl>
-          <footer v-if="summary.status === 'LOCKED'"><span>关账人 #{{ summary.closedBy || '—' }}</span><time>{{ summary.closedAt || '' }}</time></footer>
+          <footer v-if="summary.status === 'LOCKED'"><span>关账人 #{{ summary.closedBy || '未记录' }}</span><time>{{ summary.closedAt || '' }}</time></footer>
         </section>
         <section v-if="summary.status === 'LOCKED' && reopenMode" class="workspace-section reopen-panel">
           <header class="section-heading"><h2>{{ reopenMode === 'request' ? '申请重开营业日' : '审批重开申请' }}</h2><span>所有动作写入审计记录</span></header>

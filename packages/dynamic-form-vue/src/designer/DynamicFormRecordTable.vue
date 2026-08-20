@@ -67,6 +67,10 @@ function imageValues(value: DynamicFormValue | undefined) {
   return Array.isArray(value) ? value.filter(item => typeof item === 'string') as string[] : [];
 }
 
+function signatureValue(value: DynamicFormValue | undefined) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
 function displayValue(field: DynamicFormField, value: DynamicFormValue | undefined) {
   if (value === undefined || value === null || value === '') return '未填写';
   if (Array.isArray(value)) {
@@ -95,7 +99,7 @@ function tableCellLabel(field: DynamicFormField, columnKey: string, value: unkno
 }
 
 function isWideRow(row: DetailRow) {
-  if (['textarea', 'table', 'image'].includes(row.field.type)) return true;
+  if (['textarea', 'table', 'image', 'signature'].includes(row.field.type)) return true;
   return displayValue(row.field, row.value).length > 32;
 }
 </script>
@@ -132,6 +136,10 @@ function isWideRow(row: DetailRow) {
               <img v-for="(url, index) in imageValues(row.value)" :key="`${row.id}:${index}`" :src="url" :alt="`${row.field.label} ${index + 1}`" />
               <span v-if="!imageValues(row.value).length">未填写</span>
             </div>
+            <div v-else-if="row.field.type === 'signature'" class="record-signature">
+              <img v-if="signatureValue(row.value)" :src="signatureValue(row.value)" :alt="row.field.label" />
+              <span v-else>未填写</span>
+            </div>
             <span v-else>{{ displayValue(row.field, row.value) }}</span>
           </div>
         </div>
@@ -158,6 +166,10 @@ function isWideRow(row: DetailRow) {
               <img v-for="(url, index) in imageValues(row.value)" :key="`${row.id}:${index}`" :src="url" :alt="`${row.field.label} ${index + 1}`" />
               <span v-if="!imageValues(row.value).length">未填写</span>
             </div>
+            <div v-else-if="row.field.type === 'signature'" class="record-signature">
+              <img v-if="signatureValue(row.value)" :src="signatureValue(row.value)" :alt="row.field.label" />
+              <span v-else>未填写</span>
+            </div>
             <span v-else>{{ displayValue(row.field, row.value) }}</span>
           </template>
         </ElTableColumn>
@@ -183,6 +195,8 @@ function isWideRow(row: DetailRow) {
 .nested-record-table { width: 100%; }
 .record-images { display: flex; min-height: 28px; flex-wrap: wrap; gap: 8px; }
 .record-images img { width: 72px; height: 72px; object-fit: cover; border: 1px solid #d7e0e5; border-radius: 4px; }
+.record-signature { display: flex; min-height: 48px; align-items: center; }
+.record-signature img { display: block; width: auto; max-width: 220px; height: 56px; object-fit: contain; }
 @media (max-width: 800px) {
   .record-compact-grid { grid-template-columns: minmax(0, 1fr); }
   .record-compact-item.is-wide { grid-column: auto; grid-template-columns: minmax(124px, 34%) minmax(0, 1fr); }

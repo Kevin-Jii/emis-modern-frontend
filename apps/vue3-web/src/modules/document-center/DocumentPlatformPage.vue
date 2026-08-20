@@ -1424,7 +1424,7 @@ function insertDocumentBarcode(payload: DocumentBarcodeInsertPayload) {
 function insertDocumentSignature(payload: DocumentSignatureInsertPayload) {
   const width = Math.min(260, payload.width);
   const height = Math.max(1, Math.round(payload.height * width / payload.width));
-  insertDocumentImage({...payload, width, height, kind: 'signature'}, '电子签名已插入');
+  insertDocumentImage({...payload, width, height, kind: 'signature'}, '手写签名已插入');
 }
 function finishTemplateInsertion(message: string) {
   const instance = templateEditor.value;
@@ -1474,7 +1474,7 @@ function insertTemplateBarcode(payload: DocumentBarcodeInsertPayload) {
 function insertTemplateSignature(payload: DocumentSignatureInsertPayload) {
   const width = Math.min(260, payload.width);
   const height = Math.max(1, Math.round(payload.height * width / payload.width));
-  insertTemplateImage({...payload, width, height, kind: 'signature'}, '电子签名已插入模板');
+  insertTemplateImage({...payload, width, height, kind: 'signature'}, '手写签名已插入模板');
 }
 function insertDocumentTableAtPosition(options: DocumentTableOptions, position?: number) {
   const instance = editor.value;

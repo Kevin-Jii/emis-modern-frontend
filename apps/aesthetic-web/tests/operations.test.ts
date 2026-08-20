@@ -3,10 +3,11 @@ import test from 'node:test';
 import type {AestheticApiContext} from '../src/api/aesthetic-api';
 import {
   createPackageRecord, getCustomer360, listAllEmployeeSchedules, listAllResourceOptions, listAllShiftDefinitions, listAllStores,
-  saveCustomerOwnership, saveCustomerServiceRelation, saveEmployeeSchedule,
-  saveShiftDefinition, saveStore, saveVisitReception, scheduleCovers, transitionAppointment, updateCustomerDetail,
-  type AestheticStore, type CustomerOwnership, type CustomerServiceRelation, type EmployeeSchedule,
-  type ShiftDefinition, type VisitReception
+  saveCustomerOwnership, saveCustomerServiceAssignment, saveCustomerServiceRelation, saveDepartment, saveDepartmentSchedule, saveEmployee, saveEmployeeSchedule,
+  saveOrganization, savePlatformStoreMapping, saveShiftDefinition, saveStore, saveVisitReception, scheduleCovers,
+  transferCustomerOwnership, transferCustomerServiceAssignments, transitionAppointment, updateCustomerDetail,
+  type AestheticDepartment, type AestheticEmployee, type AestheticOrganization, type AestheticStore, type CustomerOwnership, type CustomerServiceAssignment, type CustomerServiceRelation, type DepartmentSchedule, type EmployeeSchedule,
+  type PlatformStoreMapping, type ShiftDefinition, type VisitReception
 } from '../src/api/operations-api';
 
 const context: AestheticApiContext = {apiBaseUrl: '/api', projectId: '12', accessToken: 'signed-token'};
@@ -45,38 +46,103 @@ test('客户更新和预约流转携带 If-Match 版本', async () => {
   }
 });
 
-test('六类组织资源使用固定 collection 路径并在更新时携带版本', async () => {
+test('组织人员资源及原子转移使用固定路径、版本和幂等键', async () => {
   const originalFetch = globalThis.fetch;
   const restoreWindow = installWindow();
-  const requests: Array<{path: string; method: string; version: string | null}> = [];
+  const requests: Array<{path: string; method: string; version: string | null; idempotencyKey: string | null}> = [];
   globalThis.fetch = (async (input, init) => {
-    requests.push({path: new URL(String(input)).pathname, method: init?.method || 'GET', version: new Headers(init?.headers).get('If-Match')});
+    requests.push({path: new URL(String(input)).pathname, method: init?.method || 'GET', version: new Headers(init?.headers).get('If-Match'), idempotencyKey: new Headers(init?.headers).get('Idempotency-Key')});
+    return json({version: 2, transferredCount: 4, previous: {}, current: {}});
+  }) as typeof fetch;
+  const organization: AestheticOrganization = {organizationId: 1, parentOrganizationId: 0, organizationCode: 'ORG-1', organizationName: '测试集团', organizationType: 'GROUP', status: 'ACTIVE', version: 3};
+  const department: AestheticDepartment = {aestheticDepartmentId: 2, organizationId: 1, aestheticStoreId: 8, departmentCode: 'D-2', departmentName: '客服部', departmentType: 'CUSTOMER_SERVICE', status: 'ACTIVE', version: 4};
+  const employee: AestheticEmployee = {aestheticEmployeeId: 3, organizationId: 1, aestheticStoreId: 8, aestheticDepartmentId: 2, platformUserId: 30, employeeNo: 'E30', employeeName: '王芳', positionType: 'STEWARD', status: 'ACTIVE', version: 5};
+  const assignment: CustomerServiceAssignment = {customerServiceAssignmentId: 4, customerId: 9, customerOwnershipId: 5, ownershipStoreId: 8, aestheticEmployeeId: 3, serviceRole: 'STEWARD', isPrimary: true, effectiveAt: '2026-08-16T09:00:00+08:00', status: 'ACTIVE', version: 6};
+  const departmentSchedule: DepartmentSchedule = {departmentScheduleId: 7, aestheticStoreId: 8, aestheticDepartmentId: 2, shiftDefinitionId: 6, scheduleDate: '2026-08-16', requiredStaffCount: 4, status: 'SCHEDULED', version: 7};
+  const ownership: CustomerOwnership = {customerOwnershipId: 5, projectId: 12, customerId: 9, aestheticStoreId: 8, ownershipType: 'PRIMARY', effectiveAt: '2026-08-16T09:00:00+08:00', status: 'ACTIVE', version: 8};
+  try {
+    await saveOrganization(context, {parentOrganizationId: 0, organizationName: '测试集团', organizationType: 'GROUP', status: 'ACTIVE'}, organization);
+    await saveDepartment(context, {organizationId: 1, aestheticStoreId: 8, departmentName: '客服部', departmentType: 'CUSTOMER_SERVICE', status: 'ACTIVE'}, department);
+    await saveEmployee(context, {organizationId: 1, aestheticStoreId: 8, aestheticDepartmentId: 2, platformUserId: 30, employeeNo: 'E30', employeeName: '王芳', positionType: 'STEWARD', status: 'ACTIVE'}, employee);
+    await saveCustomerServiceAssignment(context, {customerId: 9, customerOwnershipId: 5, ownershipStoreId: 8, aestheticEmployeeId: 3, serviceRole: 'STEWARD', isPrimary: true, effectiveAt: assignment.effectiveAt, status: 'ACTIVE'}, assignment);
+    await saveDepartmentSchedule(context, {aestheticStoreId: 8, aestheticDepartmentId: 2, shiftDefinitionId: 6, scheduleDate: '2026-08-16', requiredStaffCount: 4, status: 'SCHEDULED'}, departmentSchedule);
+    await transferCustomerOwnership(context, ownership, {targetAestheticStoreId: 10, effectiveAt: '2026-08-17T09:00:00+08:00', reason: '客户申请'});
+    await transferCustomerServiceAssignments(context, {sourceAestheticEmployeeId: 3, targetAestheticEmployeeId: 11, effectiveAt: '2026-08-17T09:00:00+08:00', reason: '岗位调整'}, 'transfer-key-1');
+    assert.deepEqual(requests.map(item => item.path), [
+      '/api/v1/projects/12/aesthetic/organizations/1', '/api/v1/projects/12/aesthetic/departments/2', '/api/v1/projects/12/aesthetic/employees/3',
+      '/api/v1/projects/12/aesthetic/customer-service-assignments/4', '/api/v1/projects/12/aesthetic/department-schedules/7',
+      '/api/v1/projects/12/aesthetic/customer-ownerships/5/transfer', '/api/v1/projects/12/aesthetic/customer-service-assignments/transfers'
+    ]);
+    assert.deepEqual(requests.slice(0, 6).map(item => item.version), ['"3"', '"4"', '"5"', '"6"', '"7"', '"8"']);
+    assert.equal(requests[6]?.idempotencyKey, 'transfer-key-1');
+    assert.ok(requests.every(item => item.method === 'POST' || item.method === 'PUT'));
+  } finally { globalThis.fetch = originalFetch; restoreWindow(); }
+});
+
+test('新建跨店接待提交归属快照并允许后端同事务生成 VISIT 关系', async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreWindow = installWindow();
+  let body: Record<string, unknown> = {};
+  globalThis.fetch = (async (_input, init) => {
+    body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    return json({visitReceptionId: 1, version: 1}, 201);
+  }) as typeof fetch;
+  try {
+    await saveVisitReception(context, {
+      receptionNo: 'R-001', customerId: 9, customerServiceRelationId: 0, customerOwnershipId: 5, ownershipStoreId: 8,
+      serviceStoreId: 10, receptionistEmployeeId: 20, temporaryStewardEmployeeId: 21, externalReceptionistUserId: 0,
+      arrivedAt: '2026-08-16T09:00:00+08:00', status: 'WAITING'
+    });
+    assert.equal(body.customerServiceRelationId, 0);
+    assert.equal(body.customerOwnershipId, 5);
+    assert.equal(body.ownershipStoreId, 8);
+    assert.equal(body.serviceStoreId, 10);
+    assert.equal(body.receptionistEmployeeId, 20);
+    assert.equal(body.temporaryStewardEmployeeId, 21);
+  } finally { globalThis.fetch = originalFetch; restoreWindow(); }
+});
+
+test('七类组织资源使用固定 collection 路径并在更新时携带版本', async () => {
+  const originalFetch = globalThis.fetch;
+  const restoreWindow = installWindow();
+  const requests: Array<{path: string; method: string; version: string | null; body?: unknown}> = [];
+  globalThis.fetch = (async (input, init) => {
+    requests.push({
+      path: new URL(String(input)).pathname,
+      method: init?.method || 'GET',
+      version: new Headers(init?.headers).get('If-Match'),
+      body: init?.body ? JSON.parse(String(init.body)) : undefined
+    });
     return json({version: 2});
   }) as typeof fetch;
-  const store: AestheticStore = {aestheticStoreId: 1, projectId: 12, storeCode: 'HZ', storeName: '杭州店', externalStoreId: 101, timezone: 'Asia/Shanghai', status: 'ACTIVE', version: 4, createdAt: '', updatedAt: ''};
+  const store: AestheticStore = {aestheticStoreId: 1, projectId: 12, organizationId: 30, storeCode: 'HZ', storeName: '杭州店', status: 'ACTIVE', version: 4, createdAt: '', updatedAt: ''};
+  const mapping: PlatformStoreMapping = {platformStoreMappingId: 7, projectId: 12, aestheticStoreId: 1, platformStoreId: 101, platformOrgId: 201, platformDepartmentId: 301, status: 'ACTIVE', version: 10};
   const ownership: CustomerOwnership = {customerOwnershipId: 2, projectId: 12, customerId: 8, aestheticStoreId: 1, ownershipType: 'PRIMARY', effectiveAt: '2026-08-16T09:00:00+08:00', status: 'ACTIVE', version: 5};
   const service: CustomerServiceRelation = {customerServiceRelationId: 3, projectId: 12, customerId: 8, customerOwnershipId: 2, ownershipStoreId: 1, serviceStoreId: 1, businessType: 'STEWARD', externalServedByUserId: 20, servedAt: '2026-08-16T09:00:00+08:00', status: 'ACTIVE', version: 6};
   const reception: VisitReception = {visitReceptionId: 4, projectId: 12, receptionNo: 'R004', customerId: 8, customerServiceRelationId: 3, serviceStoreId: 1, externalReceptionistUserId: 20, arrivedAt: '2026-08-16T09:30:00+08:00', status: 'WAITING', version: 7};
   const shift: ShiftDefinition = {shiftDefinitionId: 5, projectId: 12, aestheticStoreId: 1, shiftCode: 'DAY', shiftName: '早班', startTime: '09:00', endTime: '18:00', spansNextDay: false, status: 'ACTIVE', version: 8, createdAt: ''};
   const employee: EmployeeSchedule = {employeeScheduleId: 6, projectId: 12, aestheticStoreId: 1, shiftDefinitionId: 5, externalEmployeeUserId: 20, scheduleDate: '2026-08-16', scheduledStart: '2026-08-16T09:00:00+08:00', scheduledEnd: '2026-08-16T18:00:00+08:00', status: 'SCHEDULED', version: 9};
   try {
-    await saveStore(context, {storeCode: 'HZ', storeName: '杭州店', externalStoreId: 101, timezone: 'Asia/Shanghai', status: 'ACTIVE'});
+    await saveStore(context, {organizationId: 30, storeName: '杭州店', status: 'ACTIVE'});
+    await savePlatformStoreMapping(context, {aestheticStoreId: 1, platformStoreId: 101, platformOrgId: 201, platformDepartmentId: 301, status: 'ACTIVE'});
     await saveCustomerOwnership(context, {customerId: 8, aestheticStoreId: 1, ownershipType: 'PRIMARY', effectiveAt: ownership.effectiveAt, status: 'ACTIVE'});
     await saveCustomerServiceRelation(context, {customerId: 8, customerOwnershipId: 2, ownershipStoreId: 1, serviceStoreId: 1, businessType: 'STEWARD', externalServedByUserId: 20, servedAt: service.servedAt, status: 'ACTIVE'});
     await saveVisitReception(context, {receptionNo: 'R004', customerId: 8, customerServiceRelationId: 3, serviceStoreId: 1, externalReceptionistUserId: 20, arrivedAt: reception.arrivedAt, status: 'WAITING'});
     await saveShiftDefinition(context, {aestheticStoreId: 1, shiftCode: 'DAY', shiftName: '早班', startTime: '09:00', endTime: '18:00', spansNextDay: false, status: 'ACTIVE'});
     await saveEmployeeSchedule(context, {aestheticStoreId: 1, shiftDefinitionId: 5, externalEmployeeUserId: 20, scheduleDate: '2026-08-16', scheduledStart: employee.scheduledStart, scheduledEnd: employee.scheduledEnd, status: 'SCHEDULED'});
-    await saveStore(context, {storeCode: 'HZ', storeName: '杭州店', externalStoreId: 101, timezone: 'Asia/Shanghai', status: 'ACTIVE'}, store);
+    await saveStore(context, {organizationId: 30, storeName: '杭州店', status: 'ACTIVE'}, store);
+    await savePlatformStoreMapping(context, {aestheticStoreId: 1, platformStoreId: 101, platformOrgId: 201, platformDepartmentId: 301, status: 'ACTIVE'}, mapping);
     await saveCustomerOwnership(context, {customerId: 8, aestheticStoreId: 1, ownershipType: 'PRIMARY', effectiveAt: ownership.effectiveAt, status: 'ACTIVE'}, ownership);
     await saveCustomerServiceRelation(context, {customerId: 8, customerOwnershipId: 2, ownershipStoreId: 1, serviceStoreId: 1, businessType: 'STEWARD', externalServedByUserId: 20, servedAt: service.servedAt, status: 'ACTIVE'}, service);
     await saveVisitReception(context, {receptionNo: 'R004', customerId: 8, customerServiceRelationId: 3, serviceStoreId: 1, externalReceptionistUserId: 20, arrivedAt: reception.arrivedAt, status: 'WAITING'}, reception);
     await saveShiftDefinition(context, {aestheticStoreId: 1, shiftCode: 'DAY', shiftName: '早班', startTime: '09:00', endTime: '18:00', spansNextDay: false, status: 'ACTIVE'}, shift);
     await saveEmployeeSchedule(context, {aestheticStoreId: 1, shiftDefinitionId: 5, externalEmployeeUserId: 20, scheduleDate: '2026-08-16', scheduledStart: employee.scheduledStart, scheduledEnd: employee.scheduledEnd, status: 'SCHEDULED'}, employee);
-    const collections = ['stores', 'customer-ownerships', 'customer-service-relations', 'visit-receptions', 'shift-definitions', 'employee-schedules'];
-    assert.deepEqual(requests.slice(0, 6).map((request) => request.path), collections.map((name) => `/api/v1/projects/12/aesthetic/${name}`));
-    assert.ok(requests.slice(0, 6).every((request) => request.method === 'POST' && request.version === null));
-    assert.deepEqual(requests.slice(6).map((request) => request.version), ['"4"', '"5"', '"6"', '"7"', '"8"', '"9"']);
-    assert.ok(requests.slice(6).every((request) => request.method === 'PUT'));
+    const collections = ['stores', 'platform-store-mappings', 'customer-ownerships', 'customer-service-relations', 'visit-receptions', 'shift-definitions', 'employee-schedules'];
+    assert.deepEqual(requests.slice(0, 7).map((request) => request.path), collections.map((name) => `/api/v1/projects/12/aesthetic/${name}`));
+    assert.ok(requests.slice(0, 7).every((request) => request.method === 'POST' && request.version === null));
+    assert.deepEqual(requests[0]?.body, {organizationId: 30, storeName: '杭州店', status: 'ACTIVE'});
+    assert.deepEqual(requests.slice(7).map((request) => request.version), ['"4"', '"10"', '"5"', '"6"', '"7"', '"8"', '"9"']);
+    assert.ok(requests.slice(7).every((request) => request.method === 'PUT'));
   } finally {
     globalThis.fetch = originalFetch;
     restoreWindow();

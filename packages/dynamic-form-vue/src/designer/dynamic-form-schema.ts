@@ -20,6 +20,7 @@ const runtimeTypeMap: Record<DynamicFormField['type'], string> = {
   radio: 'form.radio',
   checkbox: 'form.checkbox-group',
   image: 'form.image-upload',
+  signature: 'form.signature',
   table: 'form.table',
   score: 'form.score',
   'face-score': 'form.face-score',
@@ -125,6 +126,7 @@ function fieldWidget(field: DynamicFormField): RuntimeWidgetSchemaInput {
         ? field.options.map(({label, value}) => ({label, value}))
         : [],
       image: field.type === 'image' ? field.image : undefined,
+      signature: field.type === 'signature' ? field.signature : undefined,
       table: field.type === 'table' ? field.table : undefined,
       score: field.type === 'score' || field.type === 'face-score' ? field.score : undefined,
       search: field.type === 'search-input' ? field.search : undefined,

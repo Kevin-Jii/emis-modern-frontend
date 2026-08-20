@@ -3,7 +3,7 @@ import {computed, ref} from 'vue';
 import type {Editor} from '@tiptap/core';
 import {ElButton, ElCheckbox, ElInputNumber, ElOption, ElPopover, ElSelect} from 'element-plus';
 import {
-  Back, Calendar, Check, CircleCheck, DataAnalysis, Delete, EditPen, Files, FullScreen, Grid, Picture, Plus,
+  Back, Calendar, Check, CircleCheck, DataAnalysis, Delete, EditPen, Files, FullScreen, Grid, Plus,
   RefreshLeft, RefreshRight, Search, Tickets
 } from '@element-plus/icons-vue';
 import DocumentBarcodeDialog, {type DocumentBarcodeInsertPayload} from './DocumentBarcodeDialog.vue';
@@ -263,7 +263,7 @@ function openDateDialog() {
             <span class="document-insert-menu-divider" aria-hidden="true"></span>
             <ElButton text class="document-insert-menu-item" :icon="FullScreen" role="menuitem" @click="openImageDialog('qrcode')">二维码</ElButton>
             <ElButton text class="document-insert-menu-item" :icon="Tickets" role="menuitem" @click="openImageDialog('barcode')">条形码</ElButton>
-            <ElButton text class="document-insert-menu-item" :icon="Picture" role="menuitem" @click="openImageDialog('signature')">电子签名</ElButton>
+            <ElButton text class="document-insert-menu-item" :icon="EditPen" role="menuitem" @click="openImageDialog('signature')">手写签名</ElButton>
             <ElButton text class="document-insert-menu-item" :icon="Files" role="menuitem" @click="emitInsert('insert-periodontal')">牙周图</ElButton>
             <ElButton text class="document-insert-menu-item" :icon="Files" role="menuitem" @click="emitInsert('insert-permanent-dentition')">恒牙牙位图</ElButton>
             <ElButton text class="document-insert-menu-item" :icon="Calendar" role="menuitem" @click="emitInsert('open-menstrual-history')">月经史</ElButton>

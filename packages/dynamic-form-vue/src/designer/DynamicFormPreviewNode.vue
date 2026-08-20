@@ -15,6 +15,7 @@ import {
 } from 'element-plus';
 import DynamicFormScoreInput from './DynamicFormScoreInput.vue';
 import DynamicFormSearchInput from './DynamicFormSearchInput.vue';
+import DynamicFormSignatureInput from './DynamicFormSignatureInput.vue';
 import DynamicFormTableInput from './DynamicFormTableInput.vue';
 import {
   DEFAULT_IMAGE_CONFIG,
@@ -249,7 +250,7 @@ function bubbleAction(field: DynamicFormField, event: 'focus' | 'blur') {
       '--preview-label-width': `${settings.labelWidth}px`
     }"
   >
-    <label :for="field.type === 'image' ? `${field.id}-image-input` : field.id"><span v-if="field.required" aria-hidden="true">*</span>{{ field.label }}</label>
+    <label :for="field.type === 'image' ? `${field.id}-image-input` : field.type === 'signature' ? undefined : field.id"><span v-if="field.required" aria-hidden="true">*</span>{{ field.label }}</label>
     <div class="preview-control">
       <ElInput
         v-if="field.type === 'text' || field.type === 'textarea'"
@@ -380,6 +381,12 @@ function bubbleAction(field: DynamicFormField, event: 'focus' | 'blur') {
           />
         </label>
       </div>
+      <DynamicFormSignatureInput
+        v-if="field.type === 'signature'"
+        :field="field"
+        :model-value="values[field.key]"
+        @change="value => emit('update', field, value, 'change')"
+      />
       <small v-if="dictionaryError()" class="preview-error">{{ dictionaryError() }}</small>
       <small v-else-if="localImageError" class="preview-error">{{ localImageError }}</small>
       <small v-if="errors[field.key]" class="preview-error">{{ errors[field.key] }}</small>

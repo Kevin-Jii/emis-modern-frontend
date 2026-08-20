@@ -82,6 +82,7 @@ export type AestheticAppointment = {
   appointmentId: number;
   appointmentNo: string;
   customerId: number;
+  serviceStoreId: number;
   consultantUserId?: number;
   departmentId?: number;
   customerName?: string;
@@ -99,6 +100,7 @@ export type AestheticAppointment = {
 export type AppointmentInput = {
   appointmentNo: string;
   customerId: number;
+  serviceStoreId: number;
   appointmentType: string;
   scheduledStart: string;
   scheduledEnd: string;

@@ -202,28 +202,33 @@ test('admission assessment runtime reports missing and unpublished form definiti
   );
 });
 
-test('advanced dynamic fields keep table, score, facial score and API lookup contracts', () => {
+test('advanced dynamic fields keep table, score, signature and API lookup contracts', () => {
   const table = createField('table', 0);
   const score = createField('score', 1);
   const facial = createField('face-score', 2);
   const search = createField('search-input', 3);
+  const signature = createField('signature', 4);
   search.search = {...search.search!, url: '/v1/projects/{projectId}/patients', minChars: 0, debounceMs: 0};
+  signature.signature = {...signature.signature!, width: 960, height: 280, penColor: '#123456', lineWidth: 5};
 
   const normalizedSearch = normalizeFormField(search);
   assert.equal(table.table?.columns.length, 2);
   assert.deepEqual(table.defaultValue, []);
   assert.equal(score.score?.max, 10);
   assert.equal(facial.score?.max, 10);
+  assert.equal(signature.defaultValue, '');
+  assert.deepEqual(signature.signature, {width: 960, height: 280, penColor: '#123456', lineWidth: 5});
   assert.equal(normalizedSearch.search?.minChars, 0);
   assert.equal(normalizedSearch.search?.debounceMs, 0);
 
   const schema = formToRuntimeSchema({
     ...admissionNursingAssessmentForm,
     id: 'advanced-fields-test',
-    fields: [table, score, facial, normalizedSearch]
+    fields: [table, score, facial, normalizedSearch, signature]
   });
   const widgets = schema.application.pages[0]!.layout.children;
-  assert.deepEqual(widgets.map(widget => widget.type), ['form.table', 'form.score', 'form.face-score', 'form.search-input']);
+  assert.deepEqual(widgets.map(widget => widget.type), ['form.table', 'form.score', 'form.face-score', 'form.search-input', 'form.signature']);
   assert.equal(widgets[0]!.props.table.columns.length, 2);
   assert.equal(widgets[3]!.props.search.url, '/v1/projects/{projectId}/patients');
+  assert.equal(widgets[4]!.props.signature.penColor, '#123456');
 });

@@ -248,6 +248,8 @@ async function printAssessment() {
     .nested-record-table th { text-align: left; background: #f0f1f2 !important; }
     .record-images { display: flex; flex-wrap: wrap; gap: 3mm; }
     .record-images img { width: 22mm; height: 22mm; border: .5pt solid #858b8f; object-fit: contain; }
+    .record-signature { display: flex; min-height: 12mm; align-items: center; }
+    .record-signature img { display: block; width: auto; max-width: 48mm; height: 12mm; object-fit: contain; }
     .el-tag { display: inline-block; padding: .5mm 1mm; border: .5pt solid #999; }
     .assessment-print-signature { display: flex; justify-content: flex-end; gap: 14mm; margin-top: 3mm; font-size: 8.5pt; break-inside: avoid; }
   </style>

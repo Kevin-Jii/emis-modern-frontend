@@ -950,6 +950,16 @@ function rowStatus(row: unknown) {
                     <label><span>允许格式</span><ElInput v-model="selectedField.image.accept" placeholder="image/jpeg,image/png,image/webp" @change="checkpoint" /></label>
                     <label><span>图片适配</span><ElSelect v-model="selectedField.image.fit" @change="checkpoint"><ElOption label="裁切填充" value="cover" /><ElOption label="完整显示" value="contain" /></ElSelect></label>
                   </section>
+                  <section v-if="selectedField.type === 'signature' && selectedField.signature" class="advanced-config-editor">
+                    <div class="two-column-inputs">
+                      <label><span>画布宽度</span><ElInputNumber v-model="selectedField.signature.width" :min="320" :max="2048" :step="40" controls-position="right" @change="checkpoint" /></label>
+                      <label><span>画布高度</span><ElInputNumber v-model="selectedField.signature.height" :min="100" :max="1024" :step="20" controls-position="right" @change="checkpoint" /></label>
+                    </div>
+                    <div class="two-column-inputs">
+                      <label><span>画笔颜色</span><input v-model="selectedField.signature.penColor" class="signature-color-input" type="color" aria-label="画笔颜色" @change="checkpoint"></label>
+                      <label><span>画笔粗细</span><ElInputNumber v-model="selectedField.signature.lineWidth" :min="1" :max="20" controls-position="right" @change="checkpoint" /></label>
+                    </div>
+                  </section>
                   <section v-if="selectedField.type === 'search-input' && selectedField.search" class="advanced-config-editor">
                     <label><span>接口地址</span><ElInput v-model="selectedField.search.url" placeholder="/v1/projects/{projectId}/patients/search" @change="checkpoint" /></label>
                     <div class="two-column-inputs">
@@ -1248,6 +1258,8 @@ button { font: inherit; }
 .advanced-config-editor label > span,
 .table-config-editor label > span,
 .table-column-editor label > span { color: #536171; font-size: 10px; font-weight: 600; }
+.signature-color-input { width: 100%; height: 32px; padding: 3px 5px; border: 1px solid #dcdfe6; border-radius: 4px; background: #fff; cursor: pointer; }
+.signature-color-input:focus-visible { border-color: #0c68d6; outline: 2px solid rgb(12 104 214 / 14%); }
 .table-config-editor > header,
 .table-column-options > header { display: flex; align-items: center; justify-content: space-between; color: #536171; font-size: 10px; font-weight: 650; }
 .table-column-editor { display: grid; gap: 9px; padding: 10px; border: 1px solid #dce4eb; border-radius: 5px; background: #fafbfd; }

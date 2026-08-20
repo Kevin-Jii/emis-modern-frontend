@@ -1,38 +1,48 @@
 <script setup lang="ts">
-import {computed, onMounted, reactive, ref} from 'vue';
+import {computed, nextTick, onMounted, reactive, ref} from 'vue';
 import {
   ElAlert,
   ElButton,
+  ElCheckbox,
   ElForm,
   ElFormItem,
   ElInput,
-  ElInputNumber,
   ElMessage,
   ElOption,
   ElPagination,
   ElSelect,
   ElTable,
   ElTableColumn,
-  ElTabs,
   ElTabPane,
+  ElTabs,
   ElTag
 } from 'element-plus';
-import {EditPen, Plus, Refresh, Search, Upload} from '@element-plus/icons-vue';
+import {DocumentChecked, EditPen, Refresh, Search, View} from '@element-plus/icons-vue';
 import {EmisDrawer} from '@emis/ui-vue';
+import {
+  createRemoteDynamicFormRepository,
+  DynamicFormPreview,
+  DynamicFormRecordTable,
+  normalizeFormDefinition,
+  type DynamicFormDefinition,
+  type DynamicFormValues
+} from '@emis/dynamic-form-vue';
+import '@emis/dynamic-form-vue/dist/index.css';
 import {
   clinicalActionError,
   createConsentTemplate,
+  listAllConsentTemplates,
   listAllTreatmentRecords,
   listConsents,
   listConsentTemplates,
   sha256Text,
   signConsent,
-  uploadClinicalFile,
   type ConsentSignature,
   type ConsentTemplate,
   type TreatmentRecord
 } from '../api/clinical-api';
 import {listAllCustomers, type AestheticApiContext, type AestheticCustomer, type AestheticPermissions} from '../api/aesthetic-api';
+import {canonicalJson, resolvePublishedConsentForms, type PublishedConsentForm} from '../consent-dynamic-form';
 import PageHeader from '../components/PageHeader.vue';
 import RequestState from '../components/RequestState.vue';
 import SignaturePad from '../components/SignaturePad.vue';
@@ -49,11 +59,17 @@ type ConsentSignDraft = {
 
 const props = defineProps<{projectId: string; apiBaseUrl: string; accessToken?: string; user?: Record<string, unknown> | null}>();
 const apiContext = computed<AestheticApiContext>(() => props);
+const formRepository = computed(() => createRemoteDynamicFormRepository({
+  apiBaseUrl: props.apiBaseUrl,
+  accessToken: props.accessToken
+}));
+
 const activeTab = ref<'templates' | 'signed'>('templates');
 const templates = ref<ConsentTemplate[]>([]);
 const consents = ref<ConsentSignature[]>([]);
 const customers = ref<AestheticCustomer[]>([]);
 const treatmentRecords = ref<TreatmentRecord[]>([]);
+const publishedForms = ref<PublishedConsentForm[]>([]);
 const templateTotal = ref(0);
 const consentTotal = ref(0);
 const templatePage = ref(1);
@@ -62,21 +78,60 @@ const pageSize = ref(20);
 const templatePermissions = ref<AestheticPermissions | null>(null);
 const consentPermissions = ref<AestheticPermissions | null>(null);
 const keyword = ref('');
-const templateDrawerOpen = ref(false);
 const signDrawerOpen = ref(false);
-const selectedTemplate = ref<ConsentTemplate | null>(null);
-const templateFile = ref<File | null>(null);
-const signedFile = ref<File | null>(null);
+const detailDrawerOpen = ref(false);
+const selectedConsent = ref<ConsentSignature | null>(null);
+const selectedDynamicFormId = ref('');
+const confirmedFormData = ref<DynamicFormValues | null>(null);
+const editorInitialValues = ref<DynamicFormValues>({});
+const editorRevision = ref(0);
 const signaturePad = ref<InstanceType<typeof SignaturePad> | null>(null);
 const hasSignature = ref(false);
+const hasReadContent = ref(false);
 const actionError = ref('');
 const actionConflict = ref(false);
-const isUploading = ref(false);
+const isSigning = ref(false);
 const signOptionsLoading = ref(false);
+const dynamicFormsLoading = ref(false);
+const dynamicFormsError = ref('');
 const {isLoading, isForbidden, accessError, begin, fail, finish} = useRequestState();
 
-const templateForm = reactive({templateCode: '', templateName: '', templateRevision: 1});
-const signForm = reactive<ConsentSignDraft>({customerId: undefined, treatmentRecordId: undefined, signerName: '', signerRole: 'CUSTOMER'});
+const signForm = reactive<ConsentSignDraft>({
+  customerId: undefined,
+  treatmentRecordId: undefined,
+  signerName: '',
+  signerRole: 'CUSTOMER'
+});
+
+const selectedPublishedForm = computed(() => publishedForms.value.find(item => item.definition.id === selectedDynamicFormId.value) || null);
+const previewDefinition = computed<DynamicFormDefinition | null>(() => {
+  const form = selectedPublishedForm.value?.definition;
+  if (!form) return null;
+  return {
+    ...form,
+    settings: {
+      ...form.settings,
+      showReset: true,
+      resetText: '重置正文',
+      submitText: '确认正文并继续'
+    }
+  };
+});
+const canStartSigning = computed(() => Boolean(consentPermissions.value?.update));
+const canCompleteSigning = computed(() => Boolean(
+  selectedPublishedForm.value &&
+  isSelectedId(signForm.customerId) &&
+  signForm.signerName.trim() &&
+  confirmedFormData.value &&
+  hasReadContent.value &&
+  hasSignature.value
+));
+const detailDefinition = computed<DynamicFormDefinition | null>(() => {
+  const snapshot = selectedConsent.value?.definitionSnapshot;
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return null;
+  return normalizeFormDefinition(snapshot as DynamicFormDefinition);
+});
+const detailValues = computed<DynamicFormValues>(() => (selectedConsent.value?.formData || {}) as DynamicFormValues);
 
 function customerName(customerId: number) {
   return customers.value.find(customer => customer.customerId === customerId)?.fullName || `客户 #${customerId}`;
@@ -94,6 +149,10 @@ function consentSignedAt(value: unknown) {
 function consentDigest(value: unknown) {
   const consent = value as Partial<ConsentSignature>;
   return consent.signatureDigest || consent.evidence?.signatureDigest || '';
+}
+
+function shortHash(value?: string) {
+  return value ? `${value.slice(0, 12)}…${value.slice(-8)}` : '未记录';
 }
 
 function clearActionError() {
@@ -140,64 +199,18 @@ async function loadConsents() {
   }
 }
 
-function openTemplateCreate() {
-  Object.assign(templateForm, {templateCode: '', templateName: '', templateRevision: 1});
-  templateFile.value = null;
-  clearActionError();
-  templateDrawerOpen.value = true;
-}
-
-function selectTemplateFile(event: Event) {
-  templateFile.value = (event.target as HTMLInputElement).files?.[0] || null;
-}
-
-function selectSignedFile(event: Event) {
-  signedFile.value = (event.target as HTMLInputElement).files?.[0] || null;
-}
-
-async function submitTemplate() {
-  const file = templateFile.value;
-  if (!templateForm.templateCode.trim() || !templateForm.templateName.trim() || templateForm.templateRevision <= 0 || !file) {
-    ElMessage.warning('请填写模板编码、名称和版本，并选择模板文件');
-    return;
-  }
-  clearActionError();
-  isUploading.value = true;
+async function loadPublishedForms() {
+  dynamicFormsLoading.value = true;
+  dynamicFormsError.value = '';
   try {
-    const uploaded = await uploadClinicalFile(
-      apiContext.value,
-      file,
-      'CONSENT_DOCUMENT',
-      'CONSENT_TEMPLATE',
-      templateForm.templateCode.trim()
-    );
-    await createConsentTemplate(apiContext.value, {
-      templateCode: templateForm.templateCode.trim(),
-      templateName: templateForm.templateName.trim(),
-      templateRevision: templateForm.templateRevision,
-      fileId: uploaded.fileId,
-      fileSha256: uploaded.sha256
-    });
-    ElMessage.success('同意书模板已上传并启用');
-    templateDrawerOpen.value = false;
-    await loadConsents();
+    publishedForms.value = resolvePublishedConsentForms(await formRepository.value.list());
+    if (!publishedForms.value.length) dynamicFormsError.value = '当前项目没有可签署的已发布动态表单';
   } catch (error) {
-    setActionError(error, '同意书模板创建失败');
+    publishedForms.value = [];
+    dynamicFormsError.value = error instanceof Error ? error.message : '已发布动态表单加载失败';
   } finally {
-    isUploading.value = false;
+    dynamicFormsLoading.value = false;
   }
-}
-
-function openSign(value: unknown) {
-  const template = value as ConsentTemplate;
-  selectedTemplate.value = template;
-  Object.assign(signForm, {customerId: undefined, treatmentRecordId: undefined, signerName: '', signerRole: 'CUSTOMER'});
-  signedFile.value = null;
-  hasSignature.value = false;
-  clearActionError();
-  signDrawerOpen.value = true;
-  requestAnimationFrame(() => signaturePad.value?.clear());
-  void loadSignOptions();
 }
 
 async function loadSignOptions() {
@@ -218,6 +231,42 @@ async function loadSignOptions() {
   }
 }
 
+function resetSigningDraft() {
+  selectedDynamicFormId.value = '';
+  confirmedFormData.value = null;
+  editorInitialValues.value = {};
+  editorRevision.value += 1;
+  Object.assign(signForm, {customerId: undefined, treatmentRecordId: undefined, signerName: '', signerRole: 'CUSTOMER'});
+  hasSignature.value = false;
+  hasReadContent.value = false;
+  clearActionError();
+}
+
+async function openSign(template?: ConsentTemplate) {
+  resetSigningDraft();
+  signDrawerOpen.value = true;
+  await Promise.all([loadPublishedForms(), loadSignOptions()]);
+  if (template?.dynamicFormId) {
+    const published = publishedForms.value.find(item => item.definition.id === template.dynamicFormId);
+    if (published) selectedDynamicFormId.value = published.definition.id;
+  }
+  await nextTick();
+  signaturePad.value?.clear();
+}
+
+function openTemplateSign(value: unknown) {
+  void openSign(value as ConsentTemplate);
+}
+
+function selectDynamicForm() {
+  confirmedFormData.value = null;
+  editorInitialValues.value = {};
+  editorRevision.value += 1;
+  hasReadContent.value = false;
+  hasSignature.value = false;
+  signaturePad.value?.clear();
+}
+
 function selectCustomer(customerId?: number) {
   const customer = customers.value.find(item => item.customerId === Number(customerId));
   if (customer && !signForm.signerName.trim()) signForm.signerName = customer.fullName;
@@ -234,13 +283,74 @@ function selectTreatment(treatmentRecordId?: number) {
   selectCustomer(treatment.customerId);
 }
 
+function confirmFormContent(values: DynamicFormValues) {
+  confirmedFormData.value = JSON.parse(canonicalJson(values)) as DynamicFormValues;
+  editorInitialValues.value = confirmedFormData.value;
+  hasReadContent.value = false;
+  hasSignature.value = false;
+  signaturePad.value?.clear();
+}
+
+async function returnToForm() {
+  confirmedFormData.value = null;
+  hasReadContent.value = false;
+  hasSignature.value = false;
+  editorRevision.value += 1;
+  await nextTick();
+  signaturePad.value?.clear();
+}
+
+async function ensureConsentTemplate(published: PublishedConsentForm) {
+  const definitionSnapshot = JSON.parse(canonicalJson(published.definition)) as DynamicFormDefinition;
+  const definitionSha256 = await sha256Text(canonicalJson(definitionSnapshot));
+  const allTemplates = (await listAllConsentTemplates(apiContext.value)).items;
+  const existing = allTemplates.find(template =>
+    template.dynamicFormId === published.definition.id &&
+    template.dynamicFormVersion === published.publishedVersion.version
+  );
+  if (existing) {
+    if (existing.definitionSha256 && existing.definitionSha256 !== definitionSha256) {
+      throw new Error(`动态表单 ${published.definition.name} 的 V${published.publishedVersion.version} 内容与已固化快照不一致`);
+    }
+    return existing;
+  }
+  if (!templatePermissions.value?.create) {
+    throw new Error('当前发布版本尚未固化，且当前用户没有创建模板快照的权限');
+  }
+  try {
+    return await createConsentTemplate(apiContext.value, {
+      templateCode: published.definition.code,
+      templateName: published.definition.name,
+      templateRevision: published.publishedVersion.version,
+      dynamicFormId: published.definition.id,
+      dynamicFormVersion: published.publishedVersion.version,
+      definitionSnapshot,
+      definitionSha256
+    });
+  } catch (error) {
+    if (!clinicalActionError(error, '动态表单快照创建失败').conflict) throw error;
+    const concurrent = (await listAllConsentTemplates(apiContext.value)).items.find(template =>
+      template.dynamicFormId === published.definition.id &&
+      template.dynamicFormVersion === published.publishedVersion.version &&
+      template.definitionSha256 === definitionSha256
+    );
+    if (concurrent) return concurrent;
+    throw error;
+  }
+}
+
+function openSignedConsent(value: unknown) {
+  selectedConsent.value = value as ConsentSignature;
+  detailDrawerOpen.value = true;
+}
+
 async function submitSignature() {
-  const template = selectedTemplate.value;
+  const published = selectedPublishedForm.value;
+  const formData = confirmedFormData.value;
   const {customerId} = signForm;
-  const file = signedFile.value;
   const signatureData = signaturePad.value?.dataUrl() || '';
-  if (!template || !isSelectedId(customerId) || !file || !hasSignature.value || !signatureData) {
-    ElMessage.warning('请选择模板和签署文件，填写客户并完成手写签名');
+  if (!published || !formData || !isSelectedId(customerId) || !hasReadContent.value || !hasSignature.value || !signatureData) {
+    ElMessage.warning('请完成正文确认、阅读确认和手写签名');
     return;
   }
   if (!signForm.signerName.trim()) {
@@ -248,29 +358,25 @@ async function submitSignature() {
     return;
   }
   clearActionError();
-  isUploading.value = true;
+  isSigning.value = true;
   try {
-    const uploaded = await uploadClinicalFile(
-      apiContext.value,
-      file,
-      'CONSENT_DOCUMENT',
-      'CONSENT_SIGNATURE',
-      String(signForm.treatmentRecordId || customerId)
-    );
+    const template = await ensureConsentTemplate(published);
+    const formDataSha256 = await sha256Text(canonicalJson(formData));
+    const signedContentHash = await sha256Text(`${template.definitionSha256.toLowerCase()}:${formDataSha256.toLowerCase()}`);
     await signConsent(apiContext.value, {
       consentTemplateId: template.consentTemplateId,
       customerId,
       treatmentRecordId: isSelectedId(signForm.treatmentRecordId) ? signForm.treatmentRecordId : undefined,
-      fileId: uploaded.fileId,
-      fileSha256: uploaded.sha256,
       templateVersion: template.version,
+      formData,
+      formDataSha256,
       evidence: {
         signerName: signForm.signerName.trim(),
         signerRole: signForm.signerRole,
         method: 'DRAWN_SIGNATURE',
         signedAt: new Date().toISOString(),
         signatureDigest: await sha256Text(signatureData),
-        signedContentHash: template.fileSha256
+        signedContentHash
       }
     });
     ElMessage.success('知情同意已签署并固化证据链');
@@ -280,7 +386,7 @@ async function submitSignature() {
   } catch (error) {
     setActionError(error, '知情同意签署失败');
   } finally {
-    isUploading.value = false;
+    isSigning.value = false;
   }
 }
 
@@ -289,45 +395,46 @@ onMounted(loadConsents);
 
 <template>
   <section class="workspace-page">
-    <PageHeader title="知情同意" description="模板和已签文件均由平台文件服务保存，签署记录固化模板版本、双重校验和与签署时间。" :meta="`${templateTotal} 个模板 · ${consentTotal} 份签署`">
+    <PageHeader title="知情同意" description="签署绑定动态表单发布版本、填写数据哈希与手写签名摘要。" :meta="`${templateTotal} 个版本快照 · ${consentTotal} 份签署`">
       <template #actions>
         <ElButton :icon="Refresh" circle title="刷新知情同意" @click="loadConsents" />
-        <ElButton v-if="templatePermissions?.create" type="primary" :icon="Plus" @click="openTemplateCreate">新建模板</ElButton>
+        <ElButton v-if="canStartSigning" type="primary" :icon="DocumentChecked" @click="openSign()">发起签署</ElButton>
       </template>
     </PageHeader>
 
-    <ElAlert v-if="actionError && !templateDrawerOpen && !signDrawerOpen" :title="actionConflict ? '模板版本冲突' : '操作失败'" :description="actionError" type="error" show-icon :closable="false" class="clinical-alert" />
+    <ElAlert v-if="actionError && !signDrawerOpen" :title="actionConflict ? '模板版本冲突' : '操作失败'" :description="actionError" type="error" show-icon :closable="false" class="clinical-alert" />
 
     <section class="filter-bar compact-filter"><ElInput v-model="keyword" clearable placeholder="模板编码、名称或签署人" :prefix-icon="Search" @keyup.enter="loadConsents" /><div class="filter-actions"><ElButton type="primary" @click="loadConsents">查询</ElButton></div></section>
 
     <RequestState :loading="isLoading" :forbidden="isForbidden" :error="accessError" @retry="loadConsents">
       <section class="workspace-section consent-workspace">
         <ElTabs v-model="activeTab">
-          <ElTabPane label="同意书模板" name="templates">
+          <ElTabPane label="模板版本快照" name="templates">
             <div v-if="templates.length" class="table-scroll"><ElTable :data="templates" row-key="consentTemplateId" stripe>
-              <ElTableColumn prop="templateCode" label="模板编码" min-width="140" />
+              <ElTableColumn prop="templateCode" label="模板编码" min-width="150" />
               <ElTableColumn prop="templateName" label="模板名称" min-width="220" />
-              <ElTableColumn prop="templateRevision" label="修订版" width="88" align="center" />
-              <ElTableColumn label="文件校验和" min-width="190"><template #default="scope"><code class="hash-value">{{ scope.row.fileSha256 }}</code></template></ElTableColumn>
+              <ElTableColumn label="动态表单" min-width="180"><template #default="scope"><span>{{ scope.row.dynamicFormId || '历史文件模板' }}</span><small class="cell-secondary">发布版本 {{ scope.row.dynamicFormVersion ? `V${scope.row.dynamicFormVersion}` : '未记录' }}</small></template></ElTableColumn>
+              <ElTableColumn label="定义校验和" min-width="190"><template #default="scope"><code class="hash-value" :title="scope.row.definitionSha256 || scope.row.fileSha256">{{ shortHash(scope.row.definitionSha256 || scope.row.fileSha256) }}</code></template></ElTableColumn>
               <ElTableColumn label="状态" width="90"><template #default="scope"><ElTag effect="plain" type="success">{{ scope.row.status }}</ElTag></template></ElTableColumn>
-              <ElTableColumn prop="version" label="版本" width="70" align="center" />
-              <ElTableColumn v-if="consentPermissions?.update" label="操作" width="110" fixed="right"><template #default="scope"><ElButton link type="primary" :icon="EditPen" @click="openSign(scope.row)">发起签署</ElButton></template></ElTableColumn>
+              <ElTableColumn prop="version" label="记录版本" width="88" align="center" />
+              <ElTableColumn v-if="canStartSigning" label="操作" width="126" fixed="right"><template #default="scope"><ElButton link type="primary" :icon="EditPen" @click="openTemplateSign(scope.row)">按发布版签署</ElButton></template></ElTableColumn>
             </ElTable></div>
-            <div v-else class="inline-empty">暂无可用同意书模板</div>
+            <div v-else class="inline-empty">签署时将自动固化动态表单发布版本</div>
             <footer class="pagination-bar"><ElPagination v-model:current-page="templatePage" v-model:page-size="pageSize" :total="templateTotal" layout="total, sizes, prev, pager, next" @change="loadConsents" /></footer>
           </ElTabPane>
           <ElTabPane label="已签同意书" name="signed">
             <div v-if="consents.length" class="table-scroll"><ElTable :data="consents" row-key="consentSignatureId" stripe>
               <ElTableColumn prop="consentSignatureId" label="签署 ID" width="100" />
-              <ElTableColumn label="同意书模板" min-width="170"><template #default="scope">{{ consentTemplateName(scope.row.consentTemplateId) }}</template></ElTableColumn>
-              <ElTableColumn label="客户" min-width="120"><template #default="scope">{{ customerName(scope.row.customerId) }}</template></ElTableColumn>
+              <ElTableColumn label="同意书模板" min-width="190"><template #default="scope">{{ consentTemplateName(scope.row.consentTemplateId) }}</template></ElTableColumn>
+              <ElTableColumn label="客户" min-width="130"><template #default="scope">{{ customerName(scope.row.customerId) }}</template></ElTableColumn>
               <ElTableColumn label="治疗记录" min-width="110"><template #default="scope">{{ scope.row.treatmentRecordId ? `#${scope.row.treatmentRecordId}` : '未关联' }}</template></ElTableColumn>
               <ElTableColumn prop="signerName" label="签署人" min-width="120" />
-              <ElTableColumn label="签署角色 / 方式" min-width="160"><template #default="scope">{{ scope.row.signerRole || scope.row.evidence?.signerRole || '未记录' }} / {{ scope.row.signatureMethod || scope.row.evidence?.method || '未记录' }}</template></ElTableColumn>
+              <ElTableColumn label="签署角色 / 方式" min-width="170"><template #default="scope">{{ scope.row.signerRole || scope.row.evidence?.signerRole || '未记录' }} / {{ scope.row.signatureMethod || scope.row.evidence?.method || '未记录' }}</template></ElTableColumn>
               <ElTableColumn label="签署时间" min-width="170"><template #default="scope">{{ consentSignedAt(scope.row) }}</template></ElTableColumn>
-              <ElTableColumn label="签名摘要" min-width="190"><template #default="scope"><code class="hash-value">{{ consentDigest(scope.row) }}</code></template></ElTableColumn>
-              <ElTableColumn label="已签文件校验和" min-width="190"><template #default="scope"><code class="hash-value">{{ scope.row.fileSha256 }}</code></template></ElTableColumn>
+              <ElTableColumn label="表单数据校验和" min-width="190"><template #default="scope"><code class="hash-value" :title="scope.row.formDataSha256">{{ shortHash(scope.row.formDataSha256) }}</code></template></ElTableColumn>
+              <ElTableColumn label="签名摘要" min-width="190"><template #default="scope"><code class="hash-value" :title="consentDigest(scope.row)">{{ shortHash(consentDigest(scope.row)) }}</code></template></ElTableColumn>
               <ElTableColumn label="状态" width="90"><template #default="scope"><ElTag effect="plain" type="success">{{ scope.row.status }}</ElTag></template></ElTableColumn>
+              <ElTableColumn label="操作" width="82" fixed="right"><template #default="scope"><ElButton link type="primary" :icon="View" @click="openSignedConsent(scope.row)">查看</ElButton></template></ElTableColumn>
             </ElTable></div>
             <div v-else class="inline-empty">暂无已签知情同意书</div>
             <footer class="pagination-bar"><ElPagination v-model:current-page="consentPage" v-model:page-size="pageSize" :total="consentTotal" layout="total, sizes, prev, pager, next" @change="loadConsents" /></footer>
@@ -336,30 +443,69 @@ onMounted(loadConsents);
       </section>
     </RequestState>
 
-    <EmisDrawer v-model="templateDrawerOpen" title="新建同意书模板" width="600px">
-      <ElAlert v-if="actionError" title="模板创建失败" :description="actionError" type="error" show-icon :closable="false" class="drawer-alert" />
-      <ElForm label-position="top" class="drawer-form"><div class="form-grid">
-        <ElFormItem label="模板编码" required><ElInput v-model="templateForm.templateCode" maxlength="64" /></ElFormItem>
-        <ElFormItem label="模板名称" required><ElInput v-model="templateForm.templateName" maxlength="160" /></ElFormItem>
-        <ElFormItem label="修订版本" required><ElInputNumber v-model="templateForm.templateRevision" :min="1" :max="9999" /></ElFormItem>
-        <ElFormItem label="模板文件" required class="form-span"><input class="native-file-input" type="file" accept="application/pdf,image/*" @change="selectTemplateFile" /></ElFormItem>
+    <EmisDrawer v-model="signDrawerOpen" title="签署知情同意书" width="960px">
+      <ElAlert v-if="actionError" :title="actionConflict ? '模板已被其他人员更新' : '知情同意签署失败'" :description="actionError" type="error" show-icon :closable="false" class="drawer-alert" />
+      <ol class="sign-steps" aria-label="签署进度">
+        <li class="is-complete"><span>1</span><strong>选择对象</strong></li>
+        <li :class="{'is-complete': confirmedFormData}"><span>2</span><strong>确认正文</strong></li>
+        <li :class="{'is-complete': hasSignature}"><span>3</span><strong>完成签名</strong></li>
+      </ol>
+
+      <ElForm label-position="top" class="drawer-form sign-context-form"><div class="form-grid">
+        <ElFormItem label="已发布动态表单" required class="form-span">
+          <ElSelect v-model="selectedDynamicFormId" filterable :loading="dynamicFormsLoading" placeholder="选择已发布模板" @change="selectDynamicForm">
+            <ElOption v-for="item in publishedForms" :key="item.definition.id" :label="`${item.definition.name} · ${item.definition.code} · V${item.publishedVersion.version}`" :value="item.definition.id" />
+          </ElSelect>
+        </ElFormItem>
+        <ElFormItem label="签署客户" required><ElSelect v-model="signForm.customerId" filterable :loading="signOptionsLoading" placeholder="选择有效客户" @change="selectCustomer"><ElOption v-for="customer in customers" :key="customer.customerId" :label="`${customer.fullName} · ${customer.customerNo}`" :value="customer.customerId" /></ElSelect></ElFormItem>
+        <ElFormItem label="关联治疗记录"><ElSelect v-model="signForm.treatmentRecordId" clearable filterable :loading="signOptionsLoading" placeholder="可选：选择后关联客户" @change="selectTreatment"><ElOption v-for="record in treatmentRecords" :key="record.treatmentRecordId" :label="`${record.treatmentNo} · ${record.procedureName || '治疗项目'} · 客户 #${record.customerId}`" :value="record.treatmentRecordId" /></ElSelect></ElFormItem>
+        <ElFormItem label="签署人姓名" required><ElInput v-model="signForm.signerName" maxlength="120" /></ElFormItem>
+        <ElFormItem label="签署角色" required><ElSelect v-model="signForm.signerRole"><ElOption label="客户本人" value="CUSTOMER" /><ElOption label="法定代理人" value="LEGAL_REPRESENTATIVE" /><ElOption label="监护人" value="GUARDIAN" /></ElSelect></ElFormItem>
       </div></ElForm>
-      <ElAlert title="模板发布后按版本引用" description="更新内容时请创建新的修订版，既有签署继续绑定原模板文件哈希。" type="info" show-icon :closable="false" />
-      <template #footer><ElButton @click="templateDrawerOpen = false">取消</ElButton><ElButton type="primary" :icon="Upload" :loading="isUploading" @click="submitTemplate">上传并启用</ElButton></template>
+
+      <ElAlert v-if="dynamicFormsError" title="没有可签署模板" :description="dynamicFormsError" type="warning" show-icon :closable="false" class="drawer-alert" />
+      <section v-if="previewDefinition" class="consent-document">
+        <header><div><h3>{{ previewDefinition.name }}</h3><span>{{ previewDefinition.code }} · 发布版本 V{{ previewDefinition.publishedVersion }}</span></div><ElTag type="success" effect="plain">已发布</ElTag></header>
+        <div v-if="!confirmedFormData" class="consent-document__body">
+          <DynamicFormPreview
+            :key="`${previewDefinition.id}:${previewDefinition.publishedVersion}:${editorRevision}`"
+            :form="previewDefinition"
+            :project-id="projectId"
+            :api-base-url="apiBaseUrl"
+            :access-token="accessToken"
+            :initial-values="editorInitialValues"
+            interactive
+            @submit="confirmFormContent"
+          />
+        </div>
+        <div v-else class="consent-document__body is-confirmed">
+          <div class="confirmed-toolbar"><strong>已确认正文</strong><ElButton link type="primary" @click="returnToForm">返回修改</ElButton></div>
+          <DynamicFormRecordTable :form="previewDefinition" :values="confirmedFormData" compact />
+        </div>
+      </section>
+
+      <section v-if="confirmedFormData" class="signature-evidence">
+        <ElCheckbox v-model="hasReadContent">签署人已阅读并确认上述内容真实、完整</ElCheckbox>
+        <SignaturePad v-if="hasReadContent" ref="signaturePad" v-model="hasSignature" title="签署人手写签名" description="签名摘要、表单数据与发布版本共同固化。" />
+      </section>
+      <template #footer><ElButton @click="signDrawerOpen = false">取消</ElButton><ElButton type="primary" :loading="isSigning" :disabled="!canCompleteSigning" @click="submitSignature">完成签署</ElButton></template>
     </EmisDrawer>
 
-    <EmisDrawer v-model="signDrawerOpen" title="签署知情同意书" width="680px">
-      <ElAlert v-if="actionError" :title="actionConflict ? '模板已被其他人员更新' : '知情同意签署失败'" :description="actionError" type="error" show-icon :closable="false" class="drawer-alert" />
-      <section v-if="selectedTemplate" class="template-summary"><div><span>模板</span><strong>{{ selectedTemplate.templateName }}</strong></div><div><span>修订版</span><strong>R{{ selectedTemplate.templateRevision }} / v{{ selectedTemplate.version }}</strong></div><div><span>模板哈希</span><code>{{ selectedTemplate.fileSha256 }}</code></div></section>
-      <ElForm label-position="top" class="drawer-form"><div class="form-grid">
-        <ElFormItem label="签署客户" required><ElSelect v-model="signForm.customerId" filterable :loading="signOptionsLoading" placeholder="选择有效客户" @change="selectCustomer"><ElOption v-for="customer in customers" :key="customer.customerId" :label="`${customer.fullName} · ${customer.customerNo}`" :value="customer.customerId" /></ElSelect></ElFormItem>
-        <ElFormItem label="关联治疗记录"><ElSelect v-model="signForm.treatmentRecordId" clearable filterable :loading="signOptionsLoading" placeholder="可选：选择后自动关联客户" @change="selectTreatment"><ElOption v-for="record in treatmentRecords" :key="record.treatmentRecordId" :label="`${record.treatmentNo} · ${record.procedureName || '治疗项目'} · 客户 #${record.customerId}`" :value="record.treatmentRecordId" /></ElSelect></ElFormItem>
-        <ElFormItem label="签署人姓名" required><ElInput v-model="signForm.signerName" maxlength="120" /></ElFormItem>
-        <ElFormItem label="签署角色" required><ElInput v-model="signForm.signerRole" maxlength="64" /></ElFormItem>
-        <ElFormItem label="已签文档" required class="form-span"><input class="native-file-input" type="file" accept="application/pdf,image/*" @change="selectSignedFile" /></ElFormItem>
-      </div></ElForm>
-      <SignaturePad ref="signaturePad" v-model="hasSignature" title="签署人手写签名" description="手写轨迹摘要与已签文档 SHA-256 将共同固化。" />
-      <template #footer><ElButton @click="signDrawerOpen = false">取消</ElButton><ElButton type="primary" :loading="isUploading" @click="submitSignature">完成签署</ElButton></template>
+    <EmisDrawer v-model="detailDrawerOpen" title="已签知情同意书" width="900px">
+      <section v-if="selectedConsent" class="signed-consent-detail">
+        <dl class="signed-consent-meta">
+          <div><dt>签署人</dt><dd>{{ selectedConsent.signerName || selectedConsent.evidence?.signerName || '未记录' }}</dd></div>
+          <div><dt>签署时间</dt><dd>{{ consentSignedAt(selectedConsent) }}</dd></div>
+          <div><dt>发布版本</dt><dd>{{ selectedConsent.dynamicFormVersion ? `V${selectedConsent.dynamicFormVersion}` : '未记录' }}</dd></div>
+          <div><dt>内容校验和</dt><dd><code :title="selectedConsent.signedContentHash || selectedConsent.evidence?.signedContentHash">{{ shortHash(selectedConsent.signedContentHash || selectedConsent.evidence?.signedContentHash) }}</code></dd></div>
+        </dl>
+        <section v-if="detailDefinition" class="consent-document">
+          <header><div><h3>{{ detailDefinition.name }}</h3><span>{{ detailDefinition.code }} · 签署时固化版本</span></div><ElTag type="success" effect="plain">已签署</ElTag></header>
+          <div class="consent-document__body"><DynamicFormRecordTable :form="detailDefinition" :values="detailValues" compact /></div>
+        </section>
+        <ElAlert v-else title="历史文件同意书" description="该记录创建于动态表单接入前，没有可展示的表单定义快照。" type="info" show-icon :closable="false" />
+      </section>
+      <template #footer><ElButton type="primary" @click="detailDrawerOpen = false">关闭</ElButton></template>
     </EmisDrawer>
   </section>
 </template>
@@ -371,16 +517,37 @@ onMounted(loadConsents);
 .consent-workspace :deep(.el-tabs__header) { margin: 0; padding: 0 14px; }
 .consent-workspace :deep(.el-tabs__content) { min-width: 0; }
 .hash-value { display: block; overflow: hidden; max-width: 180px; color: #4d6368; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.native-file-input { width: 100%; min-height: 34px; padding: 6px; border: 1px solid #c6d1d4; border-radius: 4px; color: #34464c; background: #fff; font-size: 12px; }
-.native-file-input:focus-visible { outline: 2px solid #2d8e89; outline-offset: 2px; }
-.template-summary { display: grid; grid-template-columns: 1fr .55fr 1.2fr; margin-bottom: 16px; border: 1px solid #dce3e5; }
-.template-summary div { display: grid; gap: 4px; min-width: 0; padding: 10px 12px; border-right: 1px solid #e5eaec; }
-.template-summary div:last-child { border-right: 0; }
-.template-summary span { color: #65777d; font-size: 10px; }
-.template-summary strong { overflow-wrap: anywhere; color: #263b40; font-size: 12px; }
-.template-summary code { overflow: hidden; color: #4d6368; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.sign-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 18px; padding: 0; border: 1px solid #dce3e5; border-radius: 6px; list-style: none; }
+.sign-steps li { display: flex; min-height: 46px; align-items: center; gap: 8px; padding: 9px 12px; border-right: 1px solid #e5eaec; color: #6b7b81; }
+.sign-steps li:last-child { border-right: 0; }
+.sign-steps span { display: grid; width: 22px; height: 22px; flex: 0 0 auto; place-items: center; border: 1px solid #aebdc1; border-radius: 50%; font-size: 11px; }
+.sign-steps strong { font-size: 12px; }
+.sign-steps .is-complete { color: #0b615d; background: #f1f8f7; }
+.sign-steps .is-complete span { border-color: #2d8e89; color: #fff; background: #2d8e89; }
+.sign-context-form { padding-bottom: 4px; }
+.consent-document { margin-bottom: 16px; border: 1px solid #cad6d8; border-radius: 6px; background: #fff; }
+.consent-document > header { display: flex; min-height: 52px; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid #dce4e5; background: #f7f9f9; }
+.consent-document > header div { display: grid; min-width: 0; gap: 3px; }
+.consent-document h3 { margin: 0; color: #263b40; font-size: 14px; }
+.consent-document header span { color: #687980; font-size: 10px; }
+.consent-document__body { padding: 16px; }
+.confirmed-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; padding-bottom: 9px; border-bottom: 1px solid #dce4e5; }
+.confirmed-toolbar strong { color: #176b61; font-size: 12px; }
+.signature-evidence { margin-bottom: 8px; padding: 14px 16px 0; border: 1px solid #dce4e5; border-radius: 6px; background: #f9fbfb; }
+.signature-evidence :deep(.el-checkbox) { margin-bottom: 14px; white-space: normal; }
+.signed-consent-detail { display: grid; gap: 16px; }
+.signed-consent-meta { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; border: 1px solid #dce4e5; border-radius: 6px; }
+.signed-consent-meta div { min-width: 0; padding: 10px 12px; border-right: 1px solid #e4e9ea; }
+.signed-consent-meta div:last-child { border-right: 0; }
+.signed-consent-meta dt { margin-bottom: 4px; color: #708087; font-size: 10px; }
+.signed-consent-meta dd { margin: 0; overflow: hidden; color: #263b40; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.signed-consent-meta code { font-size: 10px; }
 @media (max-width: 720px) {
-  .template-summary { grid-template-columns: minmax(0, 1fr); }
-  .template-summary div { border-right: 0; border-bottom: 1px solid #e5eaec; }
+  .sign-steps { grid-template-columns: minmax(0, 1fr); }
+  .sign-steps li { border-right: 0; border-bottom: 1px solid #e5eaec; }
+  .sign-steps li:last-child { border-bottom: 0; }
+  .consent-document__body { padding: 12px; }
+  .signed-consent-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .signed-consent-meta div { border-bottom: 1px solid #e4e9ea; }
 }
 </style>

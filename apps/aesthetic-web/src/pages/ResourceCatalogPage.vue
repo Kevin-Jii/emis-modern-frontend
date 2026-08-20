@@ -222,19 +222,13 @@ function selectResourceType(resourceType: string) {
   if (resourceType === 'STAFF') return;
   form.externalUserId = undefined;
   form.departmentId = undefined;
-  form.aestheticStoreId = undefined;
 }
 
 function selectScheduleResource(resourceId?: number) {
   const resource = resourceOptions.value.find(item => item.resourceId === resourceId);
   scheduleForm.shiftDefinitionId = undefined;
   scheduleForm.employeeScheduleId = undefined;
-  scheduleForm.aestheticStoreId = resource?.type === 'STAFF' ? resource.aestheticStoreId : undefined;
-}
-
-function selectScheduleStore() {
-  scheduleForm.shiftDefinitionId = undefined;
-  scheduleForm.employeeScheduleId = undefined;
+  scheduleForm.aestheticStoreId = resource?.aestheticStoreId;
 }
 
 function selectEmployeeSchedule(employeeScheduleId: number) {
@@ -261,7 +255,11 @@ async function submitCatalog() {
     ElMessage.warning('标准价格必须是最多两位小数的金额');
     return;
   }
-  if (form.resourceType === 'STAFF' && (!form.externalUserId || !form.departmentId || !form.aestheticStoreId)) {
+  if (activeTab.value === 'RESOURCE' && !form.aestheticStoreId) {
+    ElMessage.warning('预约资源必须归属医美门店');
+    return;
+  }
+  if (form.resourceType === 'STAFF' && (!form.externalUserId || !form.departmentId)) {
     ElMessage.warning('人员资源必须关联平台用户、部门和医美门店');
     return;
   }
@@ -283,10 +281,13 @@ async function submitPackage() {
 
 async function submitSchedule() {
   const {resourceId} = scheduleForm;
-  if (!isSelectedId(resourceId) || !scheduleForm.scheduleDate || !scheduleForm.startTime || !scheduleForm.endTime || scheduleForm.startTime >= scheduleForm.endTime || scheduleForm.capacity <= 0) {
-    throw new Error('请填写有效的资源、日期、起止时间和容量');
+  if (!isSelectedId(resourceId) || !scheduleForm.aestheticStoreId || !scheduleForm.scheduleDate || !scheduleForm.startTime || !scheduleForm.endTime || scheduleForm.startTime >= scheduleForm.endTime || scheduleForm.capacity <= 0) {
+    throw new Error('请填写有效的资源、归属门店、日期、起止时间和容量');
   }
   const resource = resourceOptions.value.find((item) => item.resourceId === resourceId);
+  if (!resource || resource.aestheticStoreId !== scheduleForm.aestheticStoreId) {
+    throw new Error('资源排班门店必须与资源归属门店一致');
+  }
   if (resource?.type === 'STAFF' && (!scheduleForm.aestheticStoreId || !scheduleForm.shiftDefinitionId || !scheduleForm.employeeScheduleId)) {
     throw new Error('人员资源必须关联门店、班次定义和员工排班');
   }
@@ -373,8 +374,8 @@ onMounted(loadActiveTab);
         <template v-if="activeTab === 'RESOURCE' && form.resourceType === 'STAFF'">
           <ElFormItem label="平台用户" required><ElSelect v-model="form.externalUserId" filterable remote reserve-keyword :remote-method="searchUsers" :loading="usersLoading" @change="selectDirectoryUser"><ElOption v-for="user in userOptions" :key="user.userId" :label="`${user.realName || user.userName} · ${user.employeeNo}`" :value="user.userId" /></ElSelect></ElFormItem>
           <ElFormItem label="平台部门" required><ElInput :model-value="selectedDirectoryUser?.departmentName || (form.departmentId ? `部门 #${form.departmentId}` : '')" disabled /></ElFormItem>
-          <ElFormItem label="医美门店" required><ElSelect v-model="form.aestheticStoreId" filterable><ElOption v-for="store in activeStores" :key="store.aestheticStoreId" :label="`${store.storeName} · ${store.storeCode}`" :value="store.aestheticStoreId" /></ElSelect></ElFormItem>
         </template>
+        <ElFormItem v-if="activeTab === 'RESOURCE'" label="医美门店" required><ElSelect v-model="form.aestheticStoreId" filterable><ElOption v-for="store in activeStores" :key="store.aestheticStoreId" :label="`${store.storeName} · ${store.storeCode}`" :value="store.aestheticStoreId" /></ElSelect></ElFormItem>
         <ElFormItem label="资源分类"><ElInput v-model="form.category" maxlength="80" /></ElFormItem><ElFormItem label="状态"><ElSelect v-model="form.status"><ElOption label="启用" value="ACTIVE" /><ElOption label="停用" value="INACTIVE" /></ElSelect></ElFormItem>
         <ElFormItem label="标准价格"><ElInput v-model="form.price" inputmode="decimal" placeholder="0.00" /></ElFormItem><ElFormItem label="计价单位"><ElInput v-model="form.unit" maxlength="20" /></ElFormItem>
         <ElFormItem label="标准时长（分钟）"><ElInputNumber v-model="form.durationMinutes" :min="1" :step="5" /></ElFormItem>
@@ -395,9 +396,9 @@ onMounted(loadActiveTab);
         <ElFormItem label="预约资源" required class="form-span"><ElSelect v-model="scheduleForm.resourceId" filterable @change="selectScheduleResource"><ElOption v-for="resource in resourceOptions" :key="resource.resourceId" :label="`${resource.name} · ${resource.type} · ${resource.resourceCode}`" :value="resource.resourceId" /></ElSelect></ElFormItem>
         <ElFormItem label="排班日期" required><ElDatePicker v-model="scheduleForm.scheduleDate" type="date" value-format="YYYY-MM-DD" /></ElFormItem><ElFormItem label="容量" required><ElInputNumber v-model="scheduleForm.capacity" :min="1" controls-position="right" /></ElFormItem>
         <ElFormItem label="开始时间" required><ElTimePicker v-model="scheduleForm.startTime" value-format="HH:mm" format="HH:mm" /></ElFormItem><ElFormItem label="结束时间" required><ElTimePicker v-model="scheduleForm.endTime" value-format="HH:mm" format="HH:mm" /></ElFormItem>
-        <ElFormItem label="门店"><ElSelect v-model="scheduleForm.aestheticStoreId" clearable filterable :disabled="selectedScheduleResource?.type === 'STAFF'" @change="selectScheduleStore"><ElOption v-for="store in activeStores" :key="store.aestheticStoreId" :label="`${store.storeName} · ${store.storeCode}`" :value="store.aestheticStoreId" /></ElSelect></ElFormItem><ElFormItem label="班次"><ElSelect v-model="scheduleForm.shiftDefinitionId" clearable filterable :disabled="selectedScheduleResource?.type === 'STAFF'"><ElOption v-for="shift in availableScheduleShifts" :key="shift.shiftDefinitionId" :label="`${shift.shiftName} · ${shift.startTime.slice(0, 5)}-${shift.endTime.slice(0, 5)}`" :value="shift.shiftDefinitionId" /></ElSelect></ElFormItem>
+        <ElFormItem label="门店" required><ElSelect v-model="scheduleForm.aestheticStoreId" filterable disabled><ElOption v-for="store in activeStores" :key="store.aestheticStoreId" :label="`${store.storeName} · ${store.storeCode}`" :value="store.aestheticStoreId" /></ElSelect></ElFormItem><ElFormItem v-if="selectedScheduleResource?.type === 'STAFF'" label="班次" required><ElSelect v-model="scheduleForm.shiftDefinitionId" filterable disabled><ElOption v-for="shift in availableScheduleShifts" :key="shift.shiftDefinitionId" :label="`${shift.shiftName} · ${shift.startTime.slice(0, 5)}-${shift.endTime.slice(0, 5)}`" :value="shift.shiftDefinitionId" /></ElSelect></ElFormItem>
         <ElFormItem v-if="selectedScheduleResource?.type === 'STAFF'" label="员工排班" required class="form-span"><ElSelect v-model="scheduleForm.employeeScheduleId" filterable no-data-text="该日期没有匹配的员工排班" @change="selectEmployeeSchedule"><ElOption v-for="schedule in availableEmployeeSchedules" :key="schedule.employeeScheduleId" :label="`${schedule.scheduleDate} · ${employeeScheduleWindow(schedule).startTime}-${employeeScheduleWindow(schedule).endTime} · ${shiftName(schedule.shiftDefinitionId)}`" :value="schedule.employeeScheduleId" /></ElSelect></ElFormItem>
-      </div><p class="form-hint">人员资源必须关联门店、班次定义和员工排班；房间与设备可只设置日期、时段和容量。</p></ElForm>
+      </div><p class="form-hint">所有资源排班都继承资源归属门店；人员资源还必须关联班次定义和员工排班。</p></ElForm>
       <template #footer><ElButton @click="drawerOpen = false">取消</ElButton><ElButton type="primary" :loading="isSubmitting" @click="submitDrawer">保存</ElButton></template>
     </EmisDrawer>
   </section>

@@ -2,6 +2,7 @@
 import {
   CopyDocument,
   Delete,
+  EditPen,
   PictureFilled,
   Rank
 } from '@element-plus/icons-vue';
@@ -137,6 +138,10 @@ function bubbleDrop(event: DragEvent, index: number, layoutId?: string, columnId
           <PictureFilled />
           <span>最多 {{ field.image?.maxCount || 1 }} 张 · 单张 {{ field.image?.maxSizeMb || 5 }}MB</span>
         </div>
+        <div v-else-if="field.type === 'signature'" class="canvas-signature-placeholder">
+          <EditPen />
+          <span>手写签名区域</span>
+        </div>
         <div v-else-if="field.type === 'table'" class="canvas-table-placeholder">
           <span v-for="column in field.table?.columns || []" :key="column.id">{{ column.label }}</span>
         </div>
@@ -180,6 +185,8 @@ function bubbleDrop(event: DragEvent, index: number, layoutId?: string, columnId
 .field-source { display: block; width: fit-content; max-width: 100%; margin-top: 6px; overflow: hidden; padding: 2px 5px; border-radius: 3px; color: #315f91; background: #e8f1fb; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .canvas-image-placeholder { display: flex; min-height: 58px; align-items: center; justify-content: center; gap: 7px; border: 1px dashed #b8c5d3; border-radius: 5px; color: #657587; background: #f8fafc; font-size: 10px; }
 .canvas-image-placeholder svg { width: 18px; color: #4f80b5; }
+.canvas-signature-placeholder { display: grid; min-height: 72px; place-content: center; justify-items: center; gap: 6px; border: 1px solid #b8c5d3; border-radius: 5px; color: #526375; background: linear-gradient(to bottom, #fff 0 71%, #d8e0e5 72%, #fff 73%); font-size: 10px; }
+.canvas-signature-placeholder svg { width: 20px; color: #315f91; }
 .canvas-table-placeholder { display: grid; min-height: 64px; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); border: 1px solid #ccd7e2; background: #fff; }
 .canvas-table-placeholder span { padding: 7px 8px; border-right: 1px solid #dbe3ea; color: #526174; background: #f5f8fa; font-size: 9px; font-weight: 650; }
 .canvas-score-placeholder { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); align-items: center; padding: 12px 6px; }

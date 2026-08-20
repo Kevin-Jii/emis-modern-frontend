@@ -18,6 +18,11 @@ const BusinessReportsPage = () => import('./pages/BusinessReportsPage.vue');
 const ImportCenterPage = () => import('./pages/ImportCenterPage.vue');
 const ResourceCatalogPage = () => import('./pages/ResourceCatalogPage.vue');
 const StoreManagementPage = () => import('./pages/StoreManagementPage.vue');
+const OrganizationManagementPage = () => import('./pages/OrganizationManagementPage.vue');
+const DepartmentManagementPage = () => import('./pages/DepartmentManagementPage.vue');
+const EmployeeManagementPage = () => import('./pages/EmployeeManagementPage.vue');
+const StewardWorkbenchPage = () => import('./pages/StewardWorkbenchPage.vue');
+const PlatformOrganizationPage = () => import('./pages/PlatformOrganizationPage.vue');
 const NotFoundPage = () => import('./pages/NotFoundPage.vue');
 
 export const aestheticRoutes: RouteRecordRaw[] = [
@@ -26,9 +31,10 @@ export const aestheticRoutes: RouteRecordRaw[] = [
   {path: '/aesthetic/dashboard', name: 'AestheticDashboard', component: DashboardPage, meta: {title: '运营首页'}},
   {path: '/aesthetic/customers', name: 'AestheticCustomers', component: CustomerWorkspacePage, meta: {title: '客户工作台'}},
   {path: '/aesthetic/customer-relations', name: 'AestheticCustomerRelations', component: CustomerRelationsPage, meta: {title: '客户归属与服务关系'}},
+  {path: '/aesthetic/steward-workbench', name: 'AestheticStewardWorkbench', component: StewardWorkbenchPage, meta: {title: '服务管家工作台'}},
   {path: '/aesthetic/receptions', name: 'AestheticVisitReceptions', component: VisitReceptionPage, meta: {title: '到店接待'}},
   {path: '/aesthetic/appointments', name: 'AestheticAppointments', component: AppointmentCalendarPage, meta: {title: '预约日历'}},
-  {path: '/aesthetic/scheduling', name: 'AestheticScheduling', component: SchedulingManagementPage, meta: {title: '员工排班'}},
+  {path: '/aesthetic/scheduling', name: 'AestheticScheduling', component: SchedulingManagementPage, meta: {title: '排班中心'}},
   {path: '/aesthetic/consultations', name: 'AestheticConsultations', component: ConsultationPlanPage, meta: {title: '咨询方案'}},
   {path: '/aesthetic/treatment-plans', name: 'AestheticTreatmentPlans', component: TreatmentPlanPage, meta: {title: '治疗方案'}},
   {path: '/aesthetic/orders', name: 'AestheticOrders', component: OrderManagementPage, meta: {title: '订单管理'}},
@@ -41,5 +47,9 @@ export const aestheticRoutes: RouteRecordRaw[] = [
   {path: '/aesthetic/imports', name: 'AestheticImports', component: ImportCenterPage, meta: {title: '导入中心'}},
   {path: '/aesthetic/catalogs', name: 'AestheticCatalogs', component: ResourceCatalogPage, meta: {title: '目录与资源'}},
   {path: '/aesthetic/stores', name: 'AestheticStores', component: StoreManagementPage, meta: {title: '门店管理'}},
+  {path: '/aesthetic/organizations', name: 'AestheticOrganizations', component: OrganizationManagementPage, meta: {title: '机构管理'}},
+  {path: '/aesthetic/departments', name: 'AestheticDepartments', component: DepartmentManagementPage, meta: {title: '部门管理'}},
+  {path: '/aesthetic/employees', name: 'AestheticEmployees', component: EmployeeManagementPage, meta: {title: '员工管理'}},
+  {path: '/aesthetic/platform-organizations', name: 'AestheticPlatformOrganizations', component: PlatformOrganizationPage, meta: {title: '平台与机构'}},
   {path: '/:pathMatch(.*)*', name: 'AestheticNotFound', component: NotFoundPage, meta: {title: '页面不存在'}}
 ];

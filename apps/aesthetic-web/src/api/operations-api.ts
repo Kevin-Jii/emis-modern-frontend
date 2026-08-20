@@ -240,19 +240,20 @@ export function createPackageRecord(context: AestheticApiContext, input: Package
 export type AestheticStore = {
   aestheticStoreId: number;
   projectId: number;
+  organizationId: number;
   storeCode: string;
   storeName: string;
-  externalStoreId: number;
-  externalOrgId?: number;
-  externalDepartmentId?: number;
-  timezone: string;
   status: 'ACTIVE' | 'INACTIVE';
   version: number;
-  createdAt: string;
-  updatedAt: string;
+  createdAt?: string;
+  updatedAt?: string;
 };
 
-export type AestheticStoreInput = Omit<AestheticStore, 'aestheticStoreId' | 'projectId' | 'version' | 'createdAt' | 'updatedAt'>;
+export type AestheticStoreInput = {
+  organizationId: number;
+  storeName: string;
+  status: AestheticStore['status'];
+};
 
 export function listStores(context: AestheticApiContext, query: PageQuery) {
   return listResource<AestheticStore>(context, '/stores', query);
@@ -263,8 +264,143 @@ export function listAllStores(context: AestheticApiContext, query: Record<string
 }
 
 export function saveStore(context: AestheticApiContext, input: AestheticStoreInput, existing?: AestheticStore) {
-  if (!existing) return requestAesthetic<AestheticStore>(context, '/stores', {method: 'POST', body: input});
+  const body: AestheticStoreInput = {organizationId: input.organizationId, storeName: input.storeName, status: input.status};
+  if (!existing) return requestAesthetic<AestheticStore>(context, '/stores', {method: 'POST', body});
   return requestAesthetic<AestheticStore>(context, `/stores/${existing.aestheticStoreId}`, {
+    method: 'PUT', headers: versionHeaders(existing.version), body
+  });
+}
+
+export type AestheticOrganization = {
+  organizationId: number;
+  projectId?: number;
+  parentOrganizationId?: number;
+  organizationCode: string;
+  organizationName: string;
+  organizationType: 'GROUP' | 'BRAND' | 'HEADQUARTERS';
+  status: 'ACTIVE' | 'INACTIVE';
+  version: number;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type AestheticOrganizationInput = Pick<AestheticOrganization, 'parentOrganizationId' | 'organizationName' | 'organizationType' | 'status'>;
+
+export function listOrganizations(context: AestheticApiContext, query: PageQuery) {
+  return listResource<AestheticOrganization>(context, '/organizations', query);
+}
+
+export function listAllOrganizations(context: AestheticApiContext, query: Record<string, unknown> = {}) {
+  return listAllResource<AestheticOrganization>(context, '/organizations', query);
+}
+
+export function saveOrganization(context: AestheticApiContext, input: AestheticOrganizationInput, existing?: AestheticOrganization) {
+  if (!existing) return requestAesthetic<AestheticOrganization>(context, '/organizations', {method: 'POST', body: input});
+  return requestAesthetic<AestheticOrganization>(context, `/organizations/${existing.organizationId}`, {
+    method: 'PUT', headers: versionHeaders(existing.version), body: input
+  });
+}
+
+export type AestheticDepartment = {
+  aestheticDepartmentId: number;
+  projectId?: number;
+  organizationId: number;
+  aestheticStoreId: number;
+  parentDepartmentId?: number;
+  departmentCode: string;
+  departmentName: string;
+  departmentType: 'CUSTOMER_SERVICE' | 'CONSULTATION' | 'MEDICAL' | 'NURSING' | 'OPERATIONS' | 'OTHER';
+  platformDepartmentId?: number;
+  status: 'ACTIVE' | 'INACTIVE';
+  version: number;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type AestheticDepartmentInput = Omit<AestheticDepartment, 'aestheticDepartmentId' | 'projectId' | 'departmentCode' | 'version' | 'createdAt' | 'updatedAt'>;
+
+export function listDepartments(context: AestheticApiContext, query: PageQuery) {
+  return listResource<AestheticDepartment>(context, '/departments', query);
+}
+
+export function listAllDepartments(context: AestheticApiContext, query: Record<string, unknown> = {}) {
+  return listAllResource<AestheticDepartment>(context, '/departments', query);
+}
+
+export function saveDepartment(context: AestheticApiContext, input: AestheticDepartmentInput, existing?: AestheticDepartment) {
+  if (!existing) return requestAesthetic<AestheticDepartment>(context, '/departments', {method: 'POST', body: input});
+  return requestAesthetic<AestheticDepartment>(context, `/departments/${existing.aestheticDepartmentId}`, {
+    method: 'PUT', headers: versionHeaders(existing.version), body: input
+  });
+}
+
+export type AestheticEmployee = {
+  aestheticEmployeeId: number;
+  projectId?: number;
+  organizationId: number;
+  aestheticStoreId: number;
+  aestheticDepartmentId: number;
+  platformUserId: number;
+  employeeNo: string;
+  employeeName: string;
+  positionType: 'STEWARD' | 'CONSULTANT' | 'DOCTOR' | 'NURSE' | 'THERAPIST' | 'ASSISTANT' | 'MANAGER' | 'OPERATIONS';
+  status: 'ACTIVE' | 'INACTIVE' | 'LEFT';
+  version: number;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type AestheticEmployeeInput = Omit<AestheticEmployee, 'aestheticEmployeeId' | 'projectId' | 'version' | 'createdAt' | 'updatedAt'>;
+
+export function listEmployees(context: AestheticApiContext, query: PageQuery) {
+  return listResource<AestheticEmployee>(context, '/employees', query);
+}
+
+export function listAllEmployees(context: AestheticApiContext, query: Record<string, unknown> = {}) {
+  return listAllResource<AestheticEmployee>(context, '/employees', query);
+}
+
+export function saveEmployee(context: AestheticApiContext, input: AestheticEmployeeInput, existing?: AestheticEmployee) {
+  if (!existing) return requestAesthetic<AestheticEmployee>(context, '/employees', {method: 'POST', body: input});
+  return requestAesthetic<AestheticEmployee>(context, `/employees/${existing.aestheticEmployeeId}`, {
+    method: 'PUT', headers: versionHeaders(existing.version), body: input
+  });
+}
+
+export type PlatformStoreMapping = {
+  platformStoreMappingId: number;
+  projectId?: number;
+  aestheticStoreId: number;
+  platformStoreId: number;
+  platformOrgId?: number;
+  platformDepartmentId?: number;
+  status: 'ACTIVE' | 'INACTIVE';
+  version: number;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type PlatformStoreMappingInput = {
+  aestheticStoreId: number;
+  platformStoreId: number;
+  platformOrgId: number;
+  platformDepartmentId: number;
+  status: PlatformStoreMapping['status'];
+};
+
+export function listPlatformStoreMappings(context: AestheticApiContext, query: PageQuery) {
+  return listResource<PlatformStoreMapping>(context, '/platform-store-mappings', query);
+}
+
+export function listAllPlatformStoreMappings(context: AestheticApiContext, query: Record<string, unknown> = {}) {
+  return listAllResource<PlatformStoreMapping>(context, '/platform-store-mappings', query);
+}
+
+export function savePlatformStoreMapping(context: AestheticApiContext, input: PlatformStoreMappingInput, existing?: PlatformStoreMapping) {
+  if (!existing) {
+    return requestAesthetic<PlatformStoreMapping>(context, '/platform-store-mappings', {method: 'POST', body: input});
+  }
+  return requestAesthetic<PlatformStoreMapping>(context, `/platform-store-mappings/${existing.platformStoreMappingId}`, {
     method: 'PUT', headers: versionHeaders(existing.version), body: input
   });
 }
@@ -295,6 +431,23 @@ export function saveCustomerOwnership(context: AestheticApiContext, input: Custo
   if (!existing) return requestAesthetic<CustomerOwnership>(context, '/customer-ownerships', {method: 'POST', body: input});
   return requestAesthetic<CustomerOwnership>(context, `/customer-ownerships/${existing.customerOwnershipId}`, {
     method: 'PUT', headers: versionHeaders(existing.version), body: input
+  });
+}
+
+export type CustomerOwnershipTransferInput = {
+  targetAestheticStoreId: number;
+  effectiveAt: string;
+  reason: string;
+};
+
+export type CustomerOwnershipTransfer = {
+  previous: CustomerOwnership;
+  current: CustomerOwnership;
+};
+
+export function transferCustomerOwnership(context: AestheticApiContext, ownership: CustomerOwnership, input: CustomerOwnershipTransferInput) {
+  return requestAesthetic<CustomerOwnershipTransfer>(context, `/customer-ownerships/${ownership.customerOwnershipId}/transfer`, {
+    method: 'POST', headers: versionHeaders(ownership.version), body: input
   });
 }
 
@@ -346,16 +499,74 @@ export function saveCustomerServiceRelation(context: AestheticApiContext, input:
   });
 }
 
+export type CustomerServiceAssignment = {
+  customerServiceAssignmentId: number;
+  projectId?: number;
+  customerId: number;
+  customerOwnershipId: number;
+  ownershipStoreId: number;
+  aestheticEmployeeId: number;
+  serviceRole: 'STEWARD' | 'CONSULTANT' | 'DOCTOR' | 'NURSE' | 'THERAPIST';
+  isPrimary: boolean;
+  effectiveAt: string;
+  effectiveUntil?: string;
+  status: 'ACTIVE' | 'ENDED';
+  version: number;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type CustomerServiceAssignmentInput = Omit<CustomerServiceAssignment, 'customerServiceAssignmentId' | 'projectId' | 'version' | 'createdAt' | 'updatedAt'>;
+
+export function listCustomerServiceAssignments(context: AestheticApiContext, query: PageQuery) {
+  return listResource<CustomerServiceAssignment>(context, '/customer-service-assignments', query);
+}
+
+export function listAllCustomerServiceAssignments(context: AestheticApiContext, query: Record<string, unknown> = {}) {
+  return listAllResource<CustomerServiceAssignment>(context, '/customer-service-assignments', query);
+}
+
+export function saveCustomerServiceAssignment(context: AestheticApiContext, input: CustomerServiceAssignmentInput, existing?: CustomerServiceAssignment) {
+  if (!existing) return requestAesthetic<CustomerServiceAssignment>(context, '/customer-service-assignments', {method: 'POST', body: input});
+  return requestAesthetic<CustomerServiceAssignment>(context, `/customer-service-assignments/${existing.customerServiceAssignmentId}`, {
+    method: 'PUT', headers: versionHeaders(existing.version), body: input
+  });
+}
+
+export type CustomerServiceAssignmentTransferInput = {
+  sourceAestheticEmployeeId: number;
+  targetAestheticEmployeeId: number;
+  effectiveAt: string;
+  reason: string;
+};
+
+export type CustomerServiceAssignmentTransferResult = {
+  sourceAestheticEmployeeId: number;
+  targetAestheticEmployeeId: number;
+  transferredCount: number;
+  effectiveAt: string;
+};
+
+export function transferCustomerServiceAssignments(context: AestheticApiContext, input: CustomerServiceAssignmentTransferInput, idempotencyKey: string) {
+  return requestAesthetic<CustomerServiceAssignmentTransferResult>(context, '/customer-service-assignments/transfers', {
+    method: 'POST', headers: {'Idempotency-Key': idempotencyKey}, body: input
+  });
+}
+
 export type VisitReception = {
   visitReceptionId: number;
   projectId: number;
   receptionNo: string;
   customerId: number;
   customerServiceRelationId: number;
+  customerOwnershipId?: number;
+  ownershipStoreId?: number;
   serviceStoreId: number;
   appointmentId?: number;
   externalReceptionistUserId: number;
   externalDepartmentId?: number;
+  receptionistEmployeeId?: number;
+  temporaryStewardEmployeeId?: number;
   arrivedAt: string;
   completedAt?: string;
   status: 'WAITING' | 'IN_SERVICE' | 'COMPLETED' | 'CANCELLED';
@@ -367,6 +578,10 @@ export type VisitReceptionInput = Omit<VisitReception, 'visitReceptionId' | 'pro
 
 export function listVisitReceptions(context: AestheticApiContext, query: PageQuery) {
   return listResource<VisitReception>(context, '/visit-receptions', query);
+}
+
+export function listAllVisitReceptions(context: AestheticApiContext, query: Record<string, unknown> = {}) {
+  return listAllResource<VisitReception>(context, '/visit-receptions', query);
 }
 
 export function saveVisitReception(context: AestheticApiContext, input: VisitReceptionInput, existing?: VisitReception) {
@@ -414,6 +629,7 @@ export type EmployeeSchedule = {
   shiftDefinitionId: number;
   externalEmployeeUserId: number;
   externalDepartmentId?: number;
+  aestheticEmployeeId?: number;
   scheduleDate: string;
   scheduledStart: string;
   scheduledEnd: string;
@@ -434,6 +650,38 @@ export function listAllEmployeeSchedules(context: AestheticApiContext, query: Re
 export function saveEmployeeSchedule(context: AestheticApiContext, input: EmployeeScheduleInput, existing?: EmployeeSchedule) {
   if (!existing) return requestAesthetic<EmployeeSchedule>(context, '/employee-schedules', {method: 'POST', body: input});
   return requestAesthetic<EmployeeSchedule>(context, `/employee-schedules/${existing.employeeScheduleId}`, {
+    method: 'PUT', headers: versionHeaders(existing.version), body: input
+  });
+}
+
+export type DepartmentSchedule = {
+  departmentScheduleId: number;
+  projectId?: number;
+  aestheticStoreId: number;
+  aestheticDepartmentId: number;
+  shiftDefinitionId: number;
+  scheduleDate: string;
+  requiredStaffCount: number;
+  notes?: string;
+  status: 'SCHEDULED' | 'CANCELLED';
+  version: number;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type DepartmentScheduleInput = Omit<DepartmentSchedule, 'departmentScheduleId' | 'projectId' | 'version' | 'createdAt' | 'updatedAt'>;
+
+export function listDepartmentSchedules(context: AestheticApiContext, query: PageQuery) {
+  return listResource<DepartmentSchedule>(context, '/department-schedules', query);
+}
+
+export function listAllDepartmentSchedules(context: AestheticApiContext, query: Record<string, unknown> = {}) {
+  return listAllResource<DepartmentSchedule>(context, '/department-schedules', query);
+}
+
+export function saveDepartmentSchedule(context: AestheticApiContext, input: DepartmentScheduleInput, existing?: DepartmentSchedule) {
+  if (!existing) return requestAesthetic<DepartmentSchedule>(context, '/department-schedules', {method: 'POST', body: input});
+  return requestAesthetic<DepartmentSchedule>(context, `/department-schedules/${existing.departmentScheduleId}`, {
     method: 'PUT', headers: versionHeaders(existing.version), body: input
   });
 }
