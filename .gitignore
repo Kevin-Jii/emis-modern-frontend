@@ -7,4 +7,5 @@ pnpm-debug.log*
 apps/vue3-web/@mf-types/
 apps/vue3-web/node_modules
 apps/vue3-web/dist
+.DS_Store
 
