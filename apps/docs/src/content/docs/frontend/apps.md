@@ -1,37 +1,26 @@
 ---
 title: 业务应用
-description: 五个 Vue 3 应用的职责、端口、发布路径和后端边界。
+description: EMIS 前端应用清单、本地与生产端口。
 ---
 
-## 应用清单
+| 应用 | 目录 | 本地端口 | 生产端口 | 说明 |
+| --- | --- | ---: | ---: | --- |
+| identity-web | （独立静态） | — | 18705 | 身份平台入口 |
+| vue3-web | `apps/vue3-web` | 8706 | 18706 | 急诊综合系统，包名 `@emis/emergency-suite` |
+| doctor-remote | `apps/doctor-remote` | 8710 | 18710 | 医生端 |
+| first-aid-web | `apps/first-aid-web` | 8711 | 18711 | 急救端 |
+| dynamic-form-web | `apps/dynamic-form-web` | 8712 | 18712 | 动态表单 |
+| aesthetic-web | `apps/aesthetic-web` | 8713 | 18713 | 医美端 |
+| docs | `apps/docs` | 4321 | 18714 | Astro Starlight 文档站 |
 
-| 应用 | Workspace | 端口 | 发布基路径 | 主要职责 |
-| --- | --- | ---: | --- | --- |
-| 急诊综合系统 | `@emis/emergency-suite` | 8706 | `/vue3/` | 应用中心、护士工作站、文书、系统设置和急诊业务模块 |
-| 医生工作站 | `@emis/doctor-app` | 8710 | `/doctor/` | 医嘱管理、医嘱撤销、费用撤销和患者级医嘱开设 |
-| 急救中心 | `@emis/first-aid-web` | 8711 | `/first-aid/` | 急诊协同、三大中心、动态表单和旧系统迁移工作台 |
-| 动态表单平台 | `@emis/dynamic-form-web` | 8712 | `/dynamic-form/` | 表单定义、设计、预览和记录管理 |
-| 医美运营 | `@emis/aesthetic-web` | 8713 | `/aesthetic/` | 客户、预约、咨询、收银、治疗、随访、日结和报表 |
+## 登录与项目上下文
 
-## 共同运行约定
+业务应用无独立登录页：从 platform 登录（本地 8921/login，生产经 18705/18921）选项目后注入 token 与 projectId（sessionStorage 键 `emis.auth`，关标签页失效）。直达业务应用且无上下文时显示「缺少项目上下文」拦截页，需从认证平台重新进入。
 
-- 所有应用使用 Vue 3、Vite 和 Vue Router。
-- 默认 API 地址为同源 `/api`，开发代理目标是 `http://127.0.0.1:8921`。
-- `access_token` 只保存在当前标签页的 `sessionStorage`。
-- 项目级业务资源使用 `/api/v1/projects/{projectId}/...`。
-- 页面可见性和按钮状态只改善交互，最终权限必须由后端校验。
-- 接口不可用时显示真实错误状态，不生成业务 mock 成功结果。
+## 接口访问
 
-## 急诊综合系统
+全部应用同源请求 `/api`：本地由开发代理转 platform，生产由 nginx 按路由归属分发到 emergency 8922 / firstaid 8923 / aesthetic 8924 / forms 8900 / platform 8921。前端不感知服务拆分，接口路径保持不变（含 `first-aid/dynamic-forms` 等旧别名）。
 
-`apps/vue3-web` 是急诊内部应用中心。`src/application-registry.ts` 定义应用与菜单信息架构；认证平台只负责让用户进入急诊项目，不维护急诊内部菜单。
+## 部署
 
-应用切换必须回到应用中心。医生工作站既能作为该应用中心的页面运行，也有 `apps/doctor-remote` 独立构建入口，但它不是 Module Federation Remote。
-
-## 急救中心
-
-急救中心承接旧 `emergency-vue` 的分阶段迁移。当前优先覆盖患者流转、候诊分诊、绿色通道、危急值、抢救、转归，以及胸痛、卒中和创伤中心工作流。旧资源只作为迁移参考，不直接复制 Vue 2 页面源码。
-
-## 医美运营
-
-医美应用的业务请求进入 `/api/v1/projects/{projectId}/aesthetic/...`。写操作沿用后端权限、`If-Match` 乐观锁和幂等凭证；后端以独立进程和独立数据库边界运行。
+推送前端仓库 master 后，GitHub Actions 经 turbo 构建五业务应用与文档站，rsync 到服务器 `/opt/emis-go/web/<app>/dist`，nginx 按上表端口提供静态服务。identity-web 不在前端仓库内，未纳入自动部署。

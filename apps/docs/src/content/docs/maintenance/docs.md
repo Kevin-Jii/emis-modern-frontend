@@ -1,55 +1,31 @@
 ---
 title: 文档维护
-description: Starlight 内容、后端同步、OpenAPI 更新和构建验证方式。
+description: EMIS Astro 文档站的同步机制与维护约定。
 ---
 
-## 内容所有权
+## 结构
 
-| 内容 | 事实来源 | 本站位置 |
-| --- | --- | --- |
-| 工程导读与前端说明 | `apps/docs/src/content/docs` | 手工维护 |
-| 前端专题文档 | `modern-monorepo/docs` | `frontend/reference` 生成快照 |
-| 后端专题文档 | `emis-Unified-go/docs/*.md` | `backend/reference` 生成快照 |
-| API 参考 | `emis-Unified-go/docs/openapi.yaml` | `api/reference` 构建生成 |
-| 图标 | `emis-Unified-go/frontend/static/favicon-192.png` | 启动前同步 |
+文档站为 Astro Starlight（`apps/docs`），本地 4321，生产 18714。内容分两类：
 
-不要直接修改带有“由脚本同步”注释的文件；下次启动会覆盖这些改动。
+- **手写页面**：`src/content/docs/` 下 index、guides、backend、frontend、api、maintenance，直接编辑。
+- **同步页面**：`backend/reference/` 与 `frontend/reference/` 由 `scripts/sync-backend-docs.mjs` 在 dev/build 前自动生成，**不要手改**，改原始文档。
 
-## 同步
+## 同步机制
 
-文档的 `dev` 和 `build` 脚本会自动执行同步。也可以手动运行：
+`pnpm --filter @emis/docs dev|build` 先执行同步脚本：
 
-```bash
-pnpm --filter @emis/docs sync:backend
-```
+- 后端仓库 `emis-Unified-go/docs/` → `backend/reference/`（含 overview、deploy-runbook、架构、权限、迁移等专题），`docs/openapi.yaml` → `specs/emis-openapi.yaml` 供 OpenAPI 参考页，`docs/assets/` → `public/backend-assets/`。
+- 前端仓库根 `docs/` → `frontend/reference/`。
+- 后端路径默认取同级目录 `../emis-Unified-go`，CI 中经 `EMIS_BACKEND_ROOT` 指向 checkout 的后端仓库；找不到时使用仓库内快照并告警。
 
-默认后端位置是前端仓库的相邻目录 `../emis-Unified-go`。通过 `EMIS_BACKEND_ROOT` 可覆盖。
+同步时自动加 Starlight frontmatter（title 取一级标题）、重写相对链接、内嵌 Mermaid 图源。
 
-同步脚本执行以下操作：
+## 更新约定
 
-1. 为原始 Markdown 补充 Starlight frontmatter，并修正文档间链接。
-2. 复制后端文档图片到 `public/backend-assets`。
-3. 更新 `specs/emis-openapi.yaml` 快照。
-4. 从后端提供的 `favicon-192.png` 更新站点图标。
+- 服务、端口、部署方式变更时，同步更新手写页面（index、guides、backend、frontend、api）与后端 `docs/` 原始文档。
+- 后端 README 只保留技术栈徽标与文档索引，详细内容写进后端 `docs/`，经同步进站。
+- 新增后端专题文档放 `emis-Unified-go/docs/*.md`，下次构建自动进站，无需改侧边栏（reference 自动生成）。
 
-## 新增页面
+## 部署
 
-手工页面放在 `apps/docs/src/content/docs`，至少包含：
-
-```yaml
----
-title: 页面标题
-description: 页面在搜索结果中的简短说明。
----
-```
-
-然后在 `astro.config.mjs` 中加入明确导航，或放入已经使用 `autogenerate` 的目录。
-
-## 验证
-
-```bash
-pnpm --filter @emis/docs typecheck
-pnpm --filter @emis/docs build
-```
-
-OpenAPI 解析错误会使构建失败，从而在接口定义损坏时尽早暴露问题。更新 API 后应同时检查生成页面、后端 `docs/openapi_test.go` 和实际处理器行为。
+推送前端仓库 master，Actions 构建文档站（含后端文档同步）并 rsync 到服务器，nginx 18714 提供服务：https://tower.usove.online:18714

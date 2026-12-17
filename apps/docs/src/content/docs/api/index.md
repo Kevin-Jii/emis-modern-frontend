@@ -1,49 +1,43 @@
 ---
 title: 接口使用说明
-description: EMIS API 的入口、认证、项目隔离和两套文档入口。
+description: EMIS API 鉴权、公共响应与服务路由说明。
 ---
 
-## 文档入口
+## 鉴权
 
-本站的“OpenAPI 接口参考”在构建时读取 `emis-Unified-go/docs/openapi.yaml`，按标签生成接口页面、Schema 和多语言请求示例。它适合搜索、阅读和代码评审。
+请求携带 platform 签发的 JWT：`Authorization: Bearer <token>`（也支持 query `access_token` 与 cookie `emis_access_token`，优先级依次降低）。业务服务 JWKS 本地验签 + introspection 取权限（60 秒缓存），权限回收最长延迟 60 秒。
 
-后端运行后还可以访问：
+## 公共响应
 
-- Swagger UI：`http://127.0.0.1:8921/swagger/`
-- OpenAPI YAML：`http://127.0.0.1:8921/docs/openapi.yaml`
+全部服务 JSON 响应统一带：
 
-Swagger UI 适合针对本地服务在线调试；两处内容使用同一份 OpenAPI 源文件。
-
-## 基础地址
-
-OpenAPI 的 server 为 `/api`。本地开发由各 Vite 应用把 `/api` 代理到平台 `http://127.0.0.1:8921`，因此业务代码保持同源相对路径。
-
-```text
-/api/v1/auth/me
-/api/v1/projects
-/api/v1/projects/{projectId}/patients
+```json
+{
+  "requestId": "与访问日志一致的请求标识",
+  "timestamp": 1797529500000
+}
 ```
 
-## 认证
+`timestamp` 为毫秒级数字时间戳。响应头同步 `X-Request-ID`。非 JSON、JSON 数组与 SSE（通知流）不注入。排查问题时提供 requestId 即可定位服务端日志。
 
-除登录、健康检查和明确公开的元数据外，请求通常使用 Bearer Token：
+## 路由归属
 
-```http
-Authorization: Bearer <access_token>
-```
+前端同源请求 `/api`，生产 nginx 按归属分发，本地经 platform 代理，路径一致：
 
-Token 由统一身份平台签发。前端只在当前标签页保存 Token，不应把 Token 传给第三方系统，也不应写入日志或持久用户资料。
+| 路径 | 服务 |
+| --- | --- |
+| `/api/v1/projects/{projectId}/dynamic-forms`、`dynamic-form-records`、`/api/v1/dynamic-forms` | forms 8900 |
+| 急诊各域段（registrations、triage、patients 等） | emergency 8922 |
+| `first-aid` 段 | firstaid 8923 |
+| 医美接口 | aesthetic 8924 |
+| 其余（auth、projects、menus、notifications 等） | platform 8921 |
 
-## 项目隔离
+旧别名 `first-aid/dynamic-forms`、`first-aid/dynamic-form-records` 仍可用，由 forms 直服。
 
-项目级资源把 `projectId` 放在路径中。后端仍会把路径参数与 Token 权限、项目成员关系、业务权限位和数据范围组合校验；调用方不能只靠更换路径读取其他项目数据。
+## 接口参考
 
-写操作可能要求：
-
-- `If-Match` 或 `version`：乐观锁，冲突时重新读取。
-- 幂等凭证：避免重试产生重复业务记录。
-- 业务权限码：由服务端根据项目、模块和权限位计算。
-
-## 错误处理
-
-前端应保留后端返回的 HTTP 状态和业务错误语义。`401` 表示需要重新认证，`403` 表示已认证但无权限，`409` 通常表示版本或状态冲突，`501 MODULE_UNAVAILABLE` 表示迁移边界尚无可验证契约；这些状态不能用本地 mock 成功结果替代。
+- OpenAPI 参考：本站 API / OpenAPI 接口参考（由后端 `docs/openapi.yaml` 同步生成）
+- Swagger UI（本地）：http://127.0.0.1:8921/swagger/
+- JWKS：`/.well-known/jwks.json`
+- Introspection：`POST /oauth2/introspect`（服务间调用，mTLS）
+- 健康检查：各服务 `GET /healthz`

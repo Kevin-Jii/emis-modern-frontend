@@ -1,61 +1,49 @@
 ---
 title: 系统架构
-description: 前端 monorepo、身份平台、业务服务与数据库之间的运行关系。
+description: EMIS 五服务拆分、认证、网关与部署架构。
 ---
 
-## 运行拓扑
+## 总体形态
+
+保持粗粒度拆分，不细拆急诊内部模块，不上 k8s / 服务网格 / gRPC，不拆仓库：
 
 ```text
-浏览器
-  |
-  +-- Vue 3 业务应用 (8706, 8710-8713)
-  |      |
-  |      +-- /api ----------------------------------+
-  |                                                 |
-  +-- Starlight 工程文档 (4321)                     |
-                                                    v
-                                           平台服务 (8921)
-                                             |    |    |
-                              反向代理 ------+    |    +------ 身份 / 权限 / 项目
-                                  |               |
-                     +------------+-------+       +-- 共享 MySQL
-                     |                    |
-                急诊服务 (8922)      急救服务 (8923)
-                     |
-                医美服务 (8924) ---------------------- 独立 MySQL 边界
+浏览器 ── nginx 网关（按路由归属分发 /api）
+           ├─ platform   8921  emis_auth       认证与平台能力
+           ├─ emergency  8922  emis_emergency  急诊
+           ├─ firstaid   8923  emis_firstaid   急救
+           ├─ aesthetic  8924  emis_aesthetic  医美
+           └─ forms      8900  emis_forms      动态表单
 ```
 
-平台是浏览器和旧客户端的统一入口。前端保持同源 `/api`，平台根据路径把业务请求转发到急诊、急救或医美进程。`cmd/server` 仅保留兼容入口，不是新的生产拆分目标。
+每个服务独立进程、独立数据库；`cmd/server` 统一进程仅作兼容入口保留，观察期满后下线。platform 内置业务反向代理同样在观察期后删除，生产流量已由 nginx 网关直达各服务。
 
-## 前端分层
+## 认证
 
-| 层级 | 目录 | 责任 |
-| --- | --- | --- |
-| 应用 | `apps/*` | 页面、路由、业务编排和宿主适配 |
-| 业务插件 | `plugins/*` | 框架无关 manifest、REST 客户端和业务 Schema |
-| 共享运行时 | `packages/plugin-*` | 插件契约、注册、生命周期和扩展调度 |
-| UI | `packages/ui-wc`、`packages/ui-vue` | Lit 事实来源与 Vue 适配 |
-| 上下文 | `packages/shared-store`、`runtime-contract` | 身份、项目和稳定业务契约 |
+一套认证服务（platform）供全部业务服务共用：
 
-依赖方向保持单向：应用可以依赖包和插件；插件不能依赖具体应用；框架无关核心不能导入 Vue、Element Plus 或浏览器宿主状态。
+- **签发**：Ed25519 JWT，claims 只含 iss/sub/aud/jti/iat/nbf/exp，权限不在 token 里；aud 按服务区分（emis-services/platform/emergency/firstaid/aesthetic/forms）。
+- **验签**：业务服务先经 JWKS 本地验签（kid 缓存、未知 kid 强制刷新），明确无效直接拒绝。
+- **权限**：靠 `POST /oauth2/introspect`，成功缓存 60 秒（权限回收最长延迟 60 秒），负缓存 5 秒，platform 故障时陈旧续用最长 5 分钟后 fail-closed。
+- **服务间**：内网 mTLS（内部 CA、每服务证书 SAN 身份、90 天有效期、到期前 14 天自动轮换检查），浏览器不走 mTLS。
+- **身份类型**：`identity.Principal` 与业务 `model.User` 解耦，转换收敛在边界。
 
-## 后端分层
+签名私钥经环境变量 `EMIS_AUTH_SIGNING_PRIVATE_KEY` 注入，仅 platform 持有；业务容器环境中置空，进程内配置隔离清除。
 
-| 层级 | 代表目录 | 责任 |
-| --- | --- | --- |
-| 进程入口 | `cmd/platform`、`cmd/emergency`、`cmd/firstaid`、`cmd/aesthetic` | 配置、依赖装配和进程生命周期 |
-| HTTP 边界 | `internal/httpapi`、`internal/aestheticapi` | 路由、认证、参数和响应契约 |
-| 业务服务 | `internal/triage`、`equipment`、`registration` 等 | 用例、状态机和权限决策 |
-| 数据层 | `internal/store`、`internal/aestheticstore` | MySQL 访问、事务和审计 |
-| 外部集成 | `internal/integration` | MPI、HIS、LIS、PACS、CA 和打印适配契约 |
-| 迁移 | `migrations`、`internal/migration` | Goose 版本、锁和兼容迁移 |
+## 网关
 
-## 身份与权限
+生产 nginx 按路由归属登记表分发：急诊段 → 8922、急救段 → 8923、医美 → 8924、动态表单（全局与项目级，含 `first-aid/dynamic-forms` 别名）→ 8900、其余 → 8921。通知 SSE 关闭缓冲并放宽超时。一致性测试保证 nginx 片段与代码归属登记表不漂移。
 
-1. 平台登录后签发 Bearer Token。
-2. 前端将 Token 保存在当前标签页 `sessionStorage`，不会写入持久用户资料。
-3. 请求携带 `projectId` 进入项目级资源。
-4. 后端执行系统/项目 RBAC、业务权限位和行级数据范围校验。
-5. 业务服务之间通过 introspection 或服务凭据传递身份，不信任浏览器声明的角色。
+## 数据
 
-详细规则见[后端权限模型](/backend/reference/permissions/)和[服务边界](/backend/reference/service-boundaries/)。
+五库独立，迁移目录按库分：platform 用根 `migrations/`，业务库用 `migrations/emergency|firstaid|aesthetic|forms`。禁止混用根迁移目录迁业务库。跨服务不直连他库，协作走 API。
+
+## 部署
+
+- **后端**：GitHub Actions 跑 vet/test 后矩阵构建五服务 + migrate 镜像推 GHCR（`latest` + `sha-<短哈希>`）；服务器 Podman Compose 拉取，更新须 `up -d --force-recreate`（仅 pull 后 up 不重建容器）。
+- **前端**：Actions 经 turbo 构建五应用与 Astro 文档站，rsync 到服务器静态目录，nginx 按端口提供：18705/18706/18710/18711/18712/18713/18714（文档站）。
+- **回滚**：保留服务器本地旧镜像与旧单进程服务，观察期满再清理。
+
+## 公共响应
+
+全部服务 JSON 响应统一注入 `requestId`（与访问日志一致）与毫秒级数字 `timestamp`，响应头同步 `X-Request-ID`；非 JSON、JSON 数组与 SSE 不注入。

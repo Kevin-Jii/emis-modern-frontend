@@ -1,41 +1,25 @@
 ---
 title: 共享包与插件
-description: 公共 UI、状态、运行时契约和业务插件的依赖边界。
+description: EMIS 前端共享包、动态表单组件库与插件契约。
 ---
 
 ## 共享包
 
-| Package | 责任 |
+| 包 | 说明 |
 | --- | --- |
-| `@emis/ui-wc` | 基于 Lit 的 Web Components，保存跨框架公共行为和样式 |
-| `@emis/ui-vue` | Web Components 的 Vue 3 适配器及通用 Vue 组件 |
-| `@emis/shared-store` | 身份、项目上下文及跨框架状态适配 |
-| `@emis/runtime-contract` | 医生工作站等业务应用的稳定路由和接口契约 |
-| `@emis/dynamic-form-vue` | 动态表单设计、预览、记录与仓储适配器 |
-| `@emis/plugin-contract` | 插件 manifest、权限、路由、组件和生命周期类型 |
-| `@emis/plugin-runtime` | 插件注册、校验、启停、卸载和扩展调度 |
-| `@emis/config` | 共享 TypeScript 配置 |
+| `@emis/shared-store` | 共享状态，含 auth store（token/projectId 持久化到 sessionStorage） |
+| `@emis/dynamic-form-vue` | 动态表单组件库（设计器与渲染），配套后端 forms 服务 8900 |
+| `@emis/ui-vue` / `@emis/ui-wc` | UI 组件（Vue 与 Web Components） |
+| `@emis/plugin-contract` / `@emis/plugin-runtime` | 插件契约与运行时 |
+| `@emis/runtime-contract` | 运行时契约 |
+| `@emis/plugin-gradeforms` | 评分表单插件 |
 
-## 插件模型
+共享包入口指向 dist，应用构建前须先构建共享包（turbo `dependsOn: ^build` 自动处理）。
 
-业务插件位于 `plugins/<domain>`，由 manifest 声明路由、权限、组件键和 Runtime 扩展。插件核心不能导入 Vue、Element Plus、Pinia、具体应用源码或浏览器全局状态。
+## 动态表单组件库
 
-`@emis/plugin-gradeforms` 是当前标准业务插件示例。它提供框架无关 REST 客户端和三个组件键，由 Vue 宿主注册实际适配器；其他框架可以复用同一 manifest 和客户端。
+动态表单是平台共享能力：后端独立服务 forms（8900，库 `emis_forms`），前端组件库 `packages/dynamic-form-vue` 供各项目调用，后续面向第三方医院私有化交付（离线授权、核心逻辑服务端化；前端 JS 无真加密，不承诺不可破解）。
 
-## 依赖方向
+## 插件
 
-```text
-apps -> packages
-apps -> plugins -> plugin-contract
-apps -> plugin-runtime -> plugin-contract
-
-plugin-contract -X-> plugin-runtime
-plugin-runtime  -X-> Vue / React / Element Plus
-domain plugin   -X-> apps
-```
-
-`-X->` 表示禁止的依赖。引入新的共享抽象前，应先确认它消除了真实重复并且已有两个以上稳定消费者。
-
-## UI 事实来源
-
-跨框架行为优先实现在 `ui-wc`，Vue 适配器只做属性绑定、事件转发和 `defineExpose` 方法映射。包含 API、路由、状态库或打印宿主编排的页面级组件留在业务应用，不下沉到公共层。
+业务扩展走 plugin-contract 定义的契约接入 plugin-runtime，插件包独立构建（如 gradeforms），不直接耦合应用内部实现。

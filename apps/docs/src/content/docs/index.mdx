@@ -1,49 +1,44 @@
 ---
 title: EMIS 工程文档
-description: EMIS 现代化前端、Go 多进程服务和接口契约的统一入口。
+description: EMIS 五服务微服务、前端应用与接口契约的统一工程文档。
 ---
 
-import {Card, CardGrid} from '@astrojs/starlight/components';
+EMIS 已完成从模块化单体到粗粒度微服务的拆分：统一身份平台 + 急诊 / 院前急救 / 医美 / 动态表单四个业务服务，一套认证，五库独立。
 
-这里是 EMIS 现代化工程的统一技术文档。文档覆盖 Vue 3 业务应用、共享组件与插件、Go 服务边界、开发启动方式，以及由后端 OpenAPI 规范自动生成的接口参考。
+## 服务一览
 
-<CardGrid>
-  <Card title="开始开发" icon="rocket">
-    从环境要求、联合启动命令和本地端口开始，完成前后端联调。
-    [查看本地启动](/guides/getting-started/)
-  </Card>
-  <Card title="理解系统" icon="puzzle">
-    了解前端应用、共享运行时、身份平台和业务服务之间的依赖关系。
-    [查看系统架构](/guides/architecture/)
-  </Card>
-  <Card title="查阅接口" icon="seti:json">
-    按业务标签浏览 174 个后端路径、请求参数、响应模型和调用示例。
-    [进入 API 文档](/api/)
-  </Card>
-  <Card title="维护文档" icon="document">
-    后端 Markdown 与 OpenAPI 会在文档启动和构建前自动同步。
-    [查看维护方式](/maintenance/docs/)
-  </Card>
-</CardGrid>
+| 服务 | 入口 | 端口 | 数据库 | 职责 |
+| --- | --- | ---: | --- | --- |
+| 平台 platform | `cmd/platform` | 8921 | `emis_auth` | 登录、用户、组织、项目、角色、权限、菜单、Token、JWKS、introspection、项目文件、业务反向代理 |
+| 急诊 emergency | `cmd/emergency` | 8922 | `emis_emergency` | 院内急诊 API |
+| 急救 firstaid | `cmd/firstaid` | 8923 | `emis_firstaid` | 院前急救 API |
+| 医美 aesthetic | `cmd/aesthetic` | 8924 | `emis_aesthetic` | 医美门诊 API |
+| 动态表单 forms | `cmd/forms` | 8900 | `emis_forms` | 平台共享动态表单能力，各项目可调用 |
 
-## 系统范围
+## 关键设计
 
-当前工程由两个相邻仓库组成：
+- **一套认证**：Ed25519 JWT + JWKS 本地验签，权限靠 introspection（60 秒缓存），服务间内网 mTLS。
+- **网关分发**：生产 nginx 按路由归属把 `/api` 分发到对应服务，前端同源访问、零改动。
+- **自动部署**：Podman Compose + GHCR 镜像，GitHub Actions 构建后端五镜像与前端应用并自动部署。
+- **公共响应**：JSON 返回统一带 `requestId` 与毫秒级 `timestamp`，便于按日志定位问题。
 
-| 代码库 | 职责 | 技术栈 |
-| --- | --- | --- |
-| `modern-monorepo` | 急诊、医生工作站、急救、动态表单、医美前端及共享包 | Vue 3、Vite、Lit、Turborepo、pnpm |
-| `emis-Unified-go` | 统一身份、业务 API、反向代理、数据库迁移和管理端 | Go、Chi、Templ、Casbin、Goose、MySQL |
+## 生产入口
 
-浏览器统一通过平台服务访问 `/api`。身份、项目和数据范围由后端裁决；前端路由和按钮展示不能替代服务端权限校验。
+| 端口 | 应用 |
+| ---: | --- |
+| 18705 | identity-web 身份平台 |
+| 18706 | vue3-web 急诊综合系统 |
+| 18710 | doctor-remote 医生端 |
+| 18711 | first-aid-web 急救端 |
+| 18712 | dynamic-form-web 动态表单 |
+| 18713 | aesthetic-web 医美端 |
+| 18714 | 本文档站（Astro Starlight） |
+| 18921 | 后端统一入口（转 platform 8921） |
 
-## 常用入口
+## 从这里开始
 
-| 入口 | 本地地址 |
-| --- | --- |
-| 工程文档 | `http://127.0.0.1:4321` |
-| 急诊综合系统 | `http://127.0.0.1:8706` |
-| Go 平台 | `http://127.0.0.1:8921` |
-| 后端 Swagger UI | `http://127.0.0.1:8921/swagger/` |
-
-> 本站的 API 参考由后端 `docs/openapi.yaml` 静态生成，不启动 Go 服务也能浏览。执行在线请求或访问 Swagger UI 时仍需先启动后端。
+- [本地启动](/guides/getting-started/)
+- [系统架构](/guides/architecture/)
+- [目录与边界](/guides/project-structure/)
+- [后端服务总览](/backend/overview/)
+- [API 使用说明](/api/)
