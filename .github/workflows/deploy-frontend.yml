@@ -15,6 +15,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Checkout backend docs source
+        uses: actions/checkout@v4
+        with:
+          repository: Kevin-Jii/emis-modern-go
+          path: emis-Unified-go
+
       - uses: pnpm/action-setup@v4
         with:
           version: 9.5.0
@@ -34,6 +40,11 @@ jobs:
           --filter=./apps/first-aid-web...
           --filter=./apps/dynamic-form-web...
           --filter=./apps/aesthetic-web...
+
+      - name: Build docs (Astro)
+        env:
+          EMIS_BACKEND_ROOT: ${{ github.workspace }}/emis-Unified-go
+        run: pnpm --filter @emis/docs build
 
       - name: Deploy dist to server
         env:
@@ -58,3 +69,4 @@ jobs:
           deploy first-aid-web first-aid-web
           deploy dynamic-form-web dynamic-form-web
           deploy aesthetic-web aesthetic-web
+          deploy docs docs-web
