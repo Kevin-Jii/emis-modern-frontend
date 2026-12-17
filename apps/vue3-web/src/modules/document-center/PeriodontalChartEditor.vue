@@ -1,30 +1,27 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
 import PeriodontalArchPlot from './PeriodontalArchPlot.vue';
 import {
-  clonePeriodontalChartPayload,
   PERIODONTAL_LOWER_TEETH,
   PERIODONTAL_UPPER_TEETH,
-  PERIODONTAL_TOOTH_WIDTHS,
-  periodontalAttachmentLevel,
-  periodontalChartSummary,
   periodontalSiteShortLabel,
-  type PeriodontalChartPayload,
-  type PeriodontalSiteCode,
-  type PeriodontalToothCode,
-  type PeriodontalToothEntry
+  type PeriodontalChartPayload
 } from './periodontal-chart';
-
-type NumberField = 'gingivalMargin' | 'probingDepth';
-type MarkerField = 'bleeding' | 'plaque';
-type ChartSide = 'facial' | 'oral';
-type ChartRow = {
-  key: string;
-  label: string;
-  kind: 'tooth' | 'mobility' | 'implant' | 'furcation' | 'marker' | 'number' | 'attachment' | 'note';
-  side?: ChartSide;
-  field?: NumberField | MarkerField;
-};
+import {
+  attachmentValue,
+  eventNumber,
+  isFurcationEligible,
+  lowerBottomRows,
+  lowerTopRows,
+  quadrants,
+  quadrantStyle,
+  sitesFor,
+  upperBottomRows,
+  upperTopRows,
+  type MarkerField,
+  type NumberField
+} from './composables/periodontal-chart-editor-shared';
+import { usePeriodontalChartEditing } from './composables/usePeriodontalChartEditing';
+import { usePeriodontalMeasurementFocus } from './composables/usePeriodontalMeasurementFocus';
 
 const props = withDefaults(defineProps<{
   modelValue: PeriodontalChartPayload;
@@ -35,169 +32,20 @@ const emit = defineEmits<{
   'update:modelValue': [value: PeriodontalChartPayload];
 }>();
 
-const chartRoot = ref<HTMLElement>();
-const entriesByTooth = computed(() => new Map(props.modelValue.teeth.map(entry => [entry.tooth, entry] as const)));
-const summary = computed(() => periodontalChartSummary(props.modelValue));
+const {
+  summary,
+  entryFor,
+  toggleToothStatus,
+  toggleImplant,
+  setMobility,
+  cycleFurcation,
+  updateSiteNumber,
+  toggleSiteMarker,
+  setRowMarkers,
+  setNote
+} = usePeriodontalChartEditing(props, emit);
 
-const upperTopRows = [
-  { key: 'tooth', label: '', kind: 'tooth' },
-  { key: 'mobility', label: '松动度', kind: 'mobility' },
-  { key: 'implant', label: '种植体', kind: 'implant' },
-  { key: 'furcation-facial', label: '根分叉', kind: 'furcation', side: 'facial' },
-  { key: 'bop-facial', label: '探诊出血', kind: 'marker', side: 'facial', field: 'bleeding' },
-  { key: 'plaque-facial', label: '菌斑', kind: 'marker', side: 'facial', field: 'plaque' },
-  { key: 'gm-facial', label: '龈缘', kind: 'number', side: 'facial', field: 'gingivalMargin' },
-  { key: 'pd-facial', label: '探诊深度', kind: 'number', side: 'facial', field: 'probingDepth' },
-  { key: 'al-facial', label: '附着水平', kind: 'attachment', side: 'facial' }
-] as const satisfies readonly ChartRow[];
-
-const upperBottomRows = [
-  { key: 'gm-oral', label: '龈缘', kind: 'number', side: 'oral', field: 'gingivalMargin' },
-  { key: 'pd-oral', label: '探诊深度', kind: 'number', side: 'oral', field: 'probingDepth' },
-  { key: 'al-oral', label: '附着水平', kind: 'attachment', side: 'oral' },
-  { key: 'plaque-oral', label: '菌斑', kind: 'marker', side: 'oral', field: 'plaque' },
-  { key: 'bop-oral', label: '探诊出血', kind: 'marker', side: 'oral', field: 'bleeding' },
-  { key: 'furcation-oral', label: '根分叉', kind: 'furcation', side: 'oral' },
-  { key: 'note', label: '备注', kind: 'note' }
-] as const satisfies readonly ChartRow[];
-
-const lowerTopRows = [
-  { key: 'note', label: '备注', kind: 'note' },
-  { key: 'furcation-oral', label: '根分叉', kind: 'furcation', side: 'oral' },
-  { key: 'bop-oral', label: '探诊出血', kind: 'marker', side: 'oral', field: 'bleeding' },
-  { key: 'plaque-oral', label: '菌斑', kind: 'marker', side: 'oral', field: 'plaque' },
-  { key: 'gm-oral', label: '龈缘', kind: 'number', side: 'oral', field: 'gingivalMargin' },
-  { key: 'pd-oral', label: '探诊深度', kind: 'number', side: 'oral', field: 'probingDepth' },
-  { key: 'al-oral', label: '附着水平', kind: 'attachment', side: 'oral' }
-] as const satisfies readonly ChartRow[];
-
-const lowerBottomRows = [
-  { key: 'gm-facial', label: '龈缘', kind: 'number', side: 'facial', field: 'gingivalMargin' },
-  { key: 'pd-facial', label: '探诊深度', kind: 'number', side: 'facial', field: 'probingDepth' },
-  { key: 'al-facial', label: '附着水平', kind: 'attachment', side: 'facial' },
-  { key: 'plaque-facial', label: '菌斑', kind: 'marker', side: 'facial', field: 'plaque' },
-  { key: 'bop-facial', label: '探诊出血', kind: 'marker', side: 'facial', field: 'bleeding' },
-  { key: 'furcation-facial', label: '根分叉', kind: 'furcation', side: 'facial' },
-  { key: 'implant', label: '种植体', kind: 'implant' },
-  { key: 'mobility', label: '松动度', kind: 'mobility' },
-  { key: 'tooth', label: '', kind: 'tooth' }
-] as const satisfies readonly ChartRow[];
-
-function entryFor(tooth: PeriodontalToothCode) {
-  return entriesByTooth.value.get(tooth)!;
-}
-
-function quadrants(teeth: readonly PeriodontalToothCode[]) {
-  return [teeth.slice(0, 8), teeth.slice(8)] as const;
-}
-
-function quadrantStyle(teeth: readonly PeriodontalToothCode[]) {
-  return { gridTemplateColumns: teeth.map(tooth => `${PERIODONTAL_TOOTH_WIDTHS[tooth]}px`).join(' ') };
-}
-
-function sitesFor(tooth: PeriodontalToothCode, side: ChartSide): readonly PeriodontalSiteCode[] {
-  const patientRight = tooth[0] === '1' || tooth[0] === '4';
-  if (side === 'facial') return patientRight ? ['DB', 'B', 'MB'] : ['MB', 'B', 'DB'];
-  return patientRight ? ['DO', 'O', 'MO'] : ['MO', 'O', 'DO'];
-}
-
-function mutatePayload(mutator: (payload: PeriodontalChartPayload) => void) {
-  const next = clonePeriodontalChartPayload(props.modelValue);
-  mutator(next);
-  emit('update:modelValue', next);
-}
-
-function mutateTooth(tooth: PeriodontalToothCode, mutator: (entry: PeriodontalToothEntry) => void) {
-  mutatePayload(payload => {
-    const entry = payload.teeth.find(item => item.tooth === tooth);
-    if (entry) mutator(entry);
-  });
-}
-
-function boundedInteger(value: unknown, minimum: number, maximum: number) {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) return 0;
-  return Math.max(minimum, Math.min(maximum, Math.round(parsed)));
-}
-
-function eventNumber(event: Event, minimum: number, maximum: number) {
-  return boundedInteger((event.target as HTMLInputElement).value, minimum, maximum);
-}
-
-function toggleToothStatus(tooth: PeriodontalToothCode) {
-  mutateTooth(tooth, entry => {
-    entry.status = entry.status === 'missing' ? 'present' : 'missing';
-    if (entry.status === 'missing') entry.implant = false;
-  });
-}
-
-function toggleImplant(tooth: PeriodontalToothCode) {
-  mutateTooth(tooth, entry => {
-    entry.implant = !entry.implant;
-    if (entry.implant) entry.status = 'present';
-  });
-}
-
-function setMobility(tooth: PeriodontalToothCode, value: unknown) {
-  mutateTooth(tooth, entry => { entry.mobility = boundedInteger(value, 0, 3); });
-}
-
-function cycleFurcation(tooth: PeriodontalToothCode, side: ChartSide) {
-  mutateTooth(tooth, entry => {
-    const key = side === 'facial' ? 'facial' : 'oral';
-    entry.furcation[key] = (entry.furcation[key] + 1) % 4;
-  });
-}
-
-function updateSiteNumber(tooth: PeriodontalToothCode, site: PeriodontalSiteCode, field: NumberField, value: number) {
-  mutateTooth(tooth, entry => {
-    entry.sites[site][field] = field === 'gingivalMargin'
-      ? boundedInteger(value, -20, 20)
-      : boundedInteger(value, 0, 20);
-  });
-}
-
-function toggleSiteMarker(tooth: PeriodontalToothCode, site: PeriodontalSiteCode, field: MarkerField) {
-  mutateTooth(tooth, entry => {
-    if (entry.status === 'present') entry.sites[site][field] = !entry.sites[site][field];
-  });
-}
-
-function setRowMarkers(
-  teeth: readonly PeriodontalToothCode[],
-  side: ChartSide,
-  field: MarkerField,
-  enabled: boolean
-) {
-  mutatePayload(payload => {
-    for (const entry of payload.teeth) {
-      if (!teeth.includes(entry.tooth) || entry.status === 'missing') continue;
-      for (const site of sitesFor(entry.tooth, side)) entry.sites[site][field] = enabled;
-    }
-  });
-}
-
-function setNote(tooth: PeriodontalToothCode, value: string) {
-  mutateTooth(tooth, entry => { entry.note = value.slice(0, 160); });
-}
-
-function isFurcationEligible(tooth: PeriodontalToothCode) {
-  const position = Number(tooth[1]);
-  const upper = tooth[0] === '1' || tooth[0] === '2';
-  return position >= 6 || (upper && position === 4);
-}
-
-function attachmentValue(entry: PeriodontalToothEntry, site: PeriodontalSiteCode) {
-  return periodontalAttachmentLevel(entry.sites[site]);
-}
-
-function focusNextMeasurement(event: KeyboardEvent) {
-  event.preventDefault();
-  const inputs = Array.from(chartRoot.value?.querySelectorAll<HTMLInputElement>('.measurement-input:not(:disabled)') || []);
-  const index = inputs.indexOf(event.currentTarget as HTMLInputElement);
-  inputs[index + 1]?.focus();
-  inputs[index + 1]?.select();
-}
+const { chartRoot, focusNextMeasurement } = usePeriodontalMeasurementFocus();
 </script>
 
 <template>

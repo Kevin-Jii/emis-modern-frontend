@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed, onMounted, reactive, ref, watch} from 'vue';
+import {computed} from 'vue';
 import {
   ArrowDown,
   ArrowUp,
@@ -21,8 +21,6 @@ import {
   ElFormItem,
   ElInput,
   ElInputNumber,
-  ElMessage,
-  ElMessageBox,
   ElOption,
   ElPagination,
   ElSelect,
@@ -34,451 +32,85 @@ import {
   ElTooltip
 } from 'element-plus';
 import {EmisDialog} from '@emis/ui-vue';
-import {PersonnelMaintainApiError, type PersonnelMaintainApiContext, type PersonnelPermissions} from './personnel-maintain-api';
+import type {PersonnelMaintainApiContext} from './personnel-maintain-api';
 import {
-  createPersonnelShift,
-  deletePersonnelShift,
-  formatPersonnelShiftDuration,
-  listPersonnelShifts,
-  personnelShiftDurationMinutes,
-  reorderPersonnelShifts,
-  setPersonnelShiftState,
-  updatePersonnelShift,
-  type PersonnelShift,
-  type PersonnelShiftCreateInput
-} from './personnel-shift-maintenance-api';
+  durationText,
+  rowPreviewStyle,
+  shiftFromRow,
+  timeRange,
+  updatedAt,
+  type PersonnelShiftMaintenancePageProps
+} from './composables/personnel-shift-shared';
+import {usePersonnelShiftForm} from './composables/personnel-shift-form';
+import {usePersonnelShiftList} from './composables/personnel-shift-list';
+import {usePersonnelShiftRowActions} from './composables/personnel-shift-row-actions';
 
-type Props = {projectId: string; apiBaseUrl: string; accessToken?: string};
-type DialogMode = 'create' | 'edit' | null;
-type ShiftForm = PersonnelShiftCreateInput & {banciId: number; version: number};
-type MoveDirection = 'top' | 'up' | 'down' | 'bottom';
-
-const props = defineProps<Props>();
+const props = defineProps<PersonnelShiftMaintenancePageProps>();
 const context = computed<PersonnelMaintainApiContext>(() => ({
   apiBaseUrl: props.apiBaseUrl,
   projectId: props.projectId,
   accessToken: props.accessToken
 }));
 
-const shifts = ref<PersonnelShift[]>([]);
-const orderRows = ref<PersonnelShift[]>([]);
-const total = ref(0);
-const activeCount = ref(0);
-const disabledCount = ref(0);
-const pageNum = ref(1);
-const pageSize = ref(20);
-const keyword = ref('');
-const statusFilter = ref<'' | '1' | '0'>('');
-const permissions = ref<PersonnelPermissions>({query: false, create: false, update: false, delete: false});
-const isLoading = ref(false);
-const isSaving = ref(false);
-const errorMessage = ref('');
-const errorStatus = ref(0);
-const formError = ref('');
-const dialogMode = ref<DialogMode>(null);
-const busyShiftIds = ref<number[]>([]);
-const shiftForm = reactive<ShiftForm>(emptyShiftForm());
+const {
+  shifts,
+  total,
+  activeCount,
+  disabledCount,
+  pageNum,
+  pageSize,
+  keyword,
+  statusFilter,
+  isLoading,
+  errorMessage,
+  canCreate,
+  canUpdate,
+  canDelete,
+  permissionDenied,
+  hasFilters,
+  orderRows,
+  loadShifts,
+  searchShifts,
+  resetFilters,
+  handlePageChange,
+  handlePageSizeChange
+} = usePersonnelShiftList(props, context);
 
-const dialogOpen = computed({
-  get: () => dialogMode.value !== null,
-  set: (value: boolean) => {
-    if (!value) closeDialog();
-  }
-});
-const dialogTitle = computed(() => dialogMode.value === 'edit' ? '编辑班次' : '新增班次');
-const canCreate = computed(() => permissions.value.create);
-const canUpdate = computed(() => permissions.value.update);
-const canDelete = computed(() => permissions.value.delete);
-const permissionDenied = computed(() => errorStatus.value === 403 || (!isLoading.value && !errorMessage.value && !permissions.value.query));
-const formEnabled = computed({
-  get: () => shiftForm.useflag === 1,
-  set: (value: boolean) => {
-    shiftForm.useflag = value ? 1 : 0;
-  }
-});
-const durationMinutes = computed(() => personnelShiftDurationMinutes(shiftForm.startBsz, shiftForm.endBsz));
-const durationLabel = computed(() => formatPersonnelShiftDuration(shiftForm.startBsz, shiftForm.endBsz) || '待选择有效时间');
-const overnight = computed(() => {
-  if (!durationMinutes.value) return false;
-  return shiftForm.endBsz < shiftForm.startBsz;
-});
-const previewStyle = computed(() => ({
-  color: shiftForm.qjColor,
-  backgroundColor: shiftForm.bjColor,
-  fontSize: `${shiftForm.typefaceSize}px`,
-  fontWeight: shiftForm.bold ? '700' : '400'
-}));
-const hasFilters = computed(() => Boolean(keyword.value.trim() || statusFilter.value));
-
-function emptyShiftForm(): ShiftForm {
-  return {
-    banciId: 0,
-    banciName: '',
-    startBsz: '08:00',
-    endBsz: '16:00',
-    qjColor: '#17303D',
-    bjColor: '#E8F5F7',
-    typefaceSize: 14,
-    bold: false,
-    useflag: 1,
-    version: 0
-  };
-}
-
-function shiftErrorText(error: unknown, fallback: string) {
-  if (error instanceof PersonnelMaintainApiError && error.status === 403) return error.message || '当前账号没有班次维护权限';
-  if (error instanceof PersonnelMaintainApiError && error.status === 409) return '班次已被其他用户修改，请刷新后重试';
-  if (error instanceof PersonnelMaintainApiError && (error.status === 404 || error.status === 501)) {
-    return '当前项目尚未提供班次维护服务，请联系系统管理员检查后端资源配置';
-  }
-  return error instanceof Error ? error.message : fallback;
-}
-
-function queryUseFlag(): 0 | 1 | undefined {
-  if (statusFilter.value === '1') return 1;
-  if (statusFilter.value === '0') return 0;
-  return undefined;
-}
-
-async function loadShifts() {
-  if (!props.projectId) {
-    shifts.value = [];
-    orderRows.value = [];
-    total.value = 0;
-    errorStatus.value = 400;
-    errorMessage.value = '未获取项目上下文，页面不会发起班次维护请求';
-    return;
-  }
-
-  isLoading.value = true;
-  errorMessage.value = '';
-  errorStatus.value = 0;
-  const requests = await Promise.allSettled([
-    listPersonnelShifts(context.value, {
-      banciName: keyword.value.trim() || undefined,
-      useflag: queryUseFlag(),
-      pageNum: pageNum.value,
-      pageSize: pageSize.value
-    }),
-    listPersonnelShifts(context.value, {useflag: 1, pageNum: 1, pageSize: 1}),
-    listPersonnelShifts(context.value, {useflag: 0, pageNum: 1, pageSize: 1}),
-    listPersonnelShifts(context.value, {pageNum: 1, pageSize: 200})
-  ]);
-
-  try {
-    const main = requests[0];
-    if (!main || main.status === 'rejected') throw main?.reason || new Error('班次列表加载失败');
-    shifts.value = main.value.rows;
-    total.value = main.value.total;
-    pageNum.value = main.value.pageNum;
-    pageSize.value = main.value.pageSize;
-    permissions.value = main.value.permissions;
-
-    const enabledResult = requests[1];
-    const disabledResult = requests[2];
-    const orderResult = requests[3];
-    activeCount.value = enabledResult?.status === 'fulfilled'
-      ? enabledResult.value.total
-      : shifts.value.filter(shift => shift.useflag === 1).length;
-    disabledCount.value = disabledResult?.status === 'fulfilled'
-      ? disabledResult.value.total
-      : shifts.value.filter(shift => shift.useflag === 0).length;
-    orderRows.value = orderResult?.status === 'fulfilled'
-      ? [...orderResult.value.rows].sort((left, right) => left.sortNum - right.sortNum)
-      : [...shifts.value].sort((left, right) => left.sortNum - right.sortNum);
-  } catch (error) {
-    shifts.value = [];
-    orderRows.value = [];
-    total.value = 0;
-    activeCount.value = 0;
-    disabledCount.value = 0;
-    permissions.value = {query: false, create: false, update: false, delete: false};
-    errorStatus.value = error instanceof PersonnelMaintainApiError ? error.status : 0;
-    errorMessage.value = shiftErrorText(error, '班次列表加载失败');
-  } finally {
-    isLoading.value = false;
-  }
-}
-
-function searchShifts() {
-  pageNum.value = 1;
-  void loadShifts();
-}
-
-function resetFilters() {
-  keyword.value = '';
-  statusFilter.value = '';
-  searchShifts();
-}
-
-function openCreateDialog() {
-  if (!canCreate.value) return;
-  Object.assign(shiftForm, emptyShiftForm());
-  formError.value = '';
-  dialogMode.value = 'create';
-}
-
-function openEditDialog(row: PersonnelShift) {
-  if (!canUpdate.value || row.useflag === 1 || isRowBusy(row.banciId)) return;
-  Object.assign(shiftForm, {
-    banciId: row.banciId,
-    banciName: row.banciName,
-    startBsz: row.startBsz,
-    endBsz: row.endBsz,
-    qjColor: row.qjColor || '#17303D',
-    bjColor: row.bjColor || '#E8F5F7',
-    typefaceSize: row.typefaceSize || 14,
-    bold: row.bold,
-    useflag: row.useflag,
-    version: row.version
-  });
-  formError.value = '';
-  dialogMode.value = 'edit';
-}
-
-function closeDialog(force = false) {
-  if (isSaving.value && !force) return;
-  dialogMode.value = null;
-  formError.value = '';
-}
-
-function normalizeColor(value: string) {
-  return value.trim().toUpperCase();
-}
-
-function normalizeFormColor(field: 'qjColor' | 'bjColor') {
-  const value = normalizeColor(shiftForm[field]);
-  if (/^#[0-9A-F]{6}$/.test(value)) shiftForm[field] = value;
-}
-
-function validateForm() {
-  shiftForm.banciName = shiftForm.banciName.trim();
-  shiftForm.qjColor = normalizeColor(shiftForm.qjColor);
-  shiftForm.bjColor = normalizeColor(shiftForm.bjColor);
-  if (!shiftForm.banciName) {
-    formError.value = '请填写班次名称';
-    return false;
-  }
-  if (shiftForm.banciName.length > 100) {
-    formError.value = '班次名称不能超过 100 个字符';
-    return false;
-  }
-  const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
-  if (!timePattern.test(shiftForm.startBsz) || !timePattern.test(shiftForm.endBsz)) {
-    formError.value = '请选择有效的开始和结束时间';
-    return false;
-  }
-  if (shiftForm.startBsz === shiftForm.endBsz) {
-    formError.value = '开始时间和结束时间不能相同';
-    return false;
-  }
-  if (!/^#[0-9A-F]{6}$/.test(shiftForm.qjColor) || !/^#[0-9A-F]{6}$/.test(shiftForm.bjColor)) {
-    formError.value = '文字颜色和背景颜色必须使用 6 位十六进制色值';
-    return false;
-  }
-  if (!Number.isInteger(shiftForm.typefaceSize) || shiftForm.typefaceSize < 8 || shiftForm.typefaceSize > 72) {
-    formError.value = '字号必须是 8 到 72 之间的整数';
-    return false;
-  }
-  if (dialogMode.value === 'edit' && (!shiftForm.banciId || !shiftForm.version)) {
-    formError.value = '班次版本已失效，请刷新后重新编辑';
-    return false;
-  }
-  return true;
-}
-
-async function saveShift() {
-  if (!dialogMode.value || isSaving.value || !validateForm()) return;
-  isSaving.value = true;
-  formError.value = '';
-  const input: PersonnelShiftCreateInput = {
-    banciName: shiftForm.banciName,
-    startBsz: shiftForm.startBsz,
-    endBsz: shiftForm.endBsz,
-    qjColor: shiftForm.qjColor,
-    bjColor: shiftForm.bjColor,
-    typefaceSize: shiftForm.typefaceSize,
-    bold: shiftForm.bold,
-    useflag: shiftForm.useflag
-  };
-  try {
-    if (dialogMode.value === 'edit') {
-      await updatePersonnelShift(context.value, {...input, banciId: shiftForm.banciId, version: shiftForm.version});
-      ElMessage.success('班次已保存');
-    } else {
-      await createPersonnelShift(context.value, input);
-      pageNum.value = 1;
-      ElMessage.success('班次已新增');
-    }
-    closeDialog(true);
-    await loadShifts();
-  } catch (error) {
-    const message = shiftErrorText(error, '班次保存失败');
-    if (error instanceof PersonnelMaintainApiError && error.status === 409) {
-      ElMessage.error(message);
-      closeDialog(true);
-      await loadShifts();
-    } else {
-      formError.value = message;
-    }
-  } finally {
-    isSaving.value = false;
-  }
-}
-
-function isRowBusy(banciId: number) {
-  return busyShiftIds.value.includes(banciId);
-}
-
-function markRowsBusy(ids: number[], busy: boolean) {
-  const next = new Set(busyShiftIds.value);
-  ids.forEach(id => busy ? next.add(id) : next.delete(id));
-  busyShiftIds.value = [...next];
-}
-
-function orderIndex(row: PersonnelShift) {
-  return orderRows.value.findIndex(candidate => candidate.banciId === row.banciId);
-}
-
-function moveTarget(row: PersonnelShift, direction: MoveDirection) {
-  const index = orderIndex(row);
-  if (index < 0) return null;
-  const targetIndex = direction === 'top'
-    ? 0
-    : direction === 'bottom'
-      ? orderRows.value.length - 1
-      : index + (direction === 'up' ? -1 : 1);
-  if (targetIndex < 0 || targetIndex >= orderRows.value.length || targetIndex === index) return null;
-  return orderRows.value[targetIndex] || null;
-}
-
-function canMove(row: PersonnelShift, direction: MoveDirection) {
-  return canUpdate.value && !isLoading.value && !busyShiftIds.value.length && Boolean(moveTarget(row, direction));
-}
-
-async function moveShift(row: PersonnelShift, direction: MoveDirection) {
-  const target = moveTarget(row, direction);
-  if (!target || !canMove(row, direction)) return;
-  markRowsBusy([row.banciId, target.banciId], true);
-  try {
-    await reorderPersonnelShifts(context.value, row, target);
-    ElMessage.success('班次顺序已更新');
-    await loadShifts();
-  } catch (error) {
-    const message = shiftErrorText(error, '班次顺序更新失败');
-    ElMessage.error(message);
-    if (error instanceof PersonnelMaintainApiError && error.status === 409) await loadShifts();
-    else errorMessage.value = message;
-  } finally {
-    markRowsBusy([row.banciId, target.banciId], false);
-  }
-}
-
-async function toggleShiftState(row: PersonnelShift, value: unknown) {
-  if (!canUpdate.value || isRowBusy(row.banciId)) return;
-  const nextUseFlag: 0 | 1 = value ? 1 : 0;
-  if (nextUseFlag === row.useflag) return;
-  markRowsBusy([row.banciId], true);
-  try {
-    await setPersonnelShiftState(context.value, {
-      banciId: row.banciId,
-      useflag: nextUseFlag,
-      version: row.version
-    });
-    ElMessage.success(nextUseFlag === 1 ? '班次已启用' : '班次已停用');
-    await loadShifts();
-  } catch (error) {
-    const message = shiftErrorText(error, '班次状态更新失败');
-    ElMessage.error(message);
-    if (error instanceof PersonnelMaintainApiError && error.status === 409) await loadShifts();
-    else errorMessage.value = message;
-  } finally {
-    markRowsBusy([row.banciId], false);
-  }
-}
-
-function isMessageBoxCancel(error: unknown) {
-  return error === 'cancel' || error === 'close';
-}
-
-async function removeShift(row: PersonnelShift) {
-  if (!canDelete.value || row.useflag === 1 || isRowBusy(row.banciId)) return;
-  try {
-    await ElMessageBox.confirm(
-      `删除“${row.banciName}”后，该班次会从既有周排班中清除，且无法恢复。确认继续吗？`,
-      '删除班次',
-      {
-        type: 'error',
-        confirmButtonText: '确认删除',
-        cancelButtonText: '取消',
-        confirmButtonClass: 'el-button--danger'
-      }
-    );
-  } catch (error) {
-    if (!isMessageBoxCancel(error)) ElMessage.error(shiftErrorText(error, '删除确认失败'));
-    return;
-  }
-
-  markRowsBusy([row.banciId], true);
-  try {
-    await deletePersonnelShift(context.value, row.banciId, row.version);
-    ElMessage.success('班次已删除');
-    if (shifts.value.length === 1 && pageNum.value > 1) pageNum.value -= 1;
-    await loadShifts();
-  } catch (error) {
-    const message = shiftErrorText(error, '班次删除失败');
-    ElMessage.error(message);
-    if (error instanceof PersonnelMaintainApiError && error.status === 409) await loadShifts();
-    else errorMessage.value = message;
-  } finally {
-    markRowsBusy([row.banciId], false);
-  }
-}
-
-function shiftFromRow(value: unknown) {
-  return value as PersonnelShift;
-}
-
-function rowPreviewStyle(row: PersonnelShift) {
-  return {
-    color: row.qjColor || '#17303D',
-    backgroundColor: row.bjColor || '#FFFFFF',
-    fontSize: `${Math.min(Math.max(row.typefaceSize || 14, 11), 18)}px`,
-    fontWeight: row.bold ? '700' : '400'
-  };
-}
-
-function timeRange(row: PersonnelShift) {
-  return row.banshizhi || `${row.startBsz}-${row.endBsz}`;
-}
-
-function durationText(row: PersonnelShift) {
-  return row.bancisd || formatPersonnelShiftDuration(row.startBsz, row.endBsz) || '未计算';
-}
-
-function updatedAt(value: string) {
-  if (!value) return '暂无记录';
-  return value.replace('T', ' ').slice(0, 16);
-}
-
-function handlePageChange(value: number) {
-  pageNum.value = value;
-  void loadShifts();
-}
-
-function handlePageSizeChange(value: number) {
-  pageSize.value = value;
-  pageNum.value = 1;
-  void loadShifts();
-}
-
-watch(() => [props.projectId, props.accessToken], () => {
-  pageNum.value = 1;
-  shifts.value = [];
-  void loadShifts();
+const {isRowBusy, canMove, moveShift, toggleShiftState, removeShift} = usePersonnelShiftRowActions({
+  context,
+  canUpdate,
+  canDelete,
+  isLoading,
+  orderRows,
+  shifts,
+  pageNum,
+  errorMessage,
+  loadShifts
 });
 
-onMounted(() => void loadShifts());
+const {
+  isSaving,
+  formError,
+  shiftForm,
+  dialogOpen,
+  dialogTitle,
+  formEnabled,
+  durationLabel,
+  overnight,
+  previewStyle,
+  openCreateDialog,
+  openEditDialog,
+  closeDialog,
+  normalizeFormColor,
+  saveShift
+} = usePersonnelShiftForm({
+  context,
+  canCreate,
+  canUpdate,
+  isRowBusy,
+  loadShifts,
+  pageNum
+});
 </script>
 
 <template>
