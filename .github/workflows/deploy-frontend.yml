@@ -27,12 +27,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: Build apps
-        run: |
-          pnpm --filter @emis/emergency-suite build
-          pnpm --filter ./apps/doctor-remote build
-          pnpm --filter ./apps/first-aid-web build
-          pnpm --filter ./apps/dynamic-form-web build
-          pnpm --filter ./apps/aesthetic-web build
+        run: >
+          pnpm exec turbo run build
+          --filter=@emis/emergency-suite...
+          --filter=./apps/doctor-remote...
+          --filter=./apps/first-aid-web...
+          --filter=./apps/dynamic-form-web...
+          --filter=./apps/aesthetic-web...
 
       - name: Deploy dist to server
         env:
