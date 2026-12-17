@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed, nextTick, onMounted, reactive, ref} from 'vue';
+import {computed, onMounted, ref} from 'vue';
 import {
   ElAlert,
   ElButton,
@@ -7,7 +7,6 @@ import {
   ElForm,
   ElFormItem,
   ElInput,
-  ElMessage,
   ElOption,
   ElPagination,
   ElSelect,
@@ -22,40 +21,17 @@ import {EmisDrawer} from '@emis/ui-vue';
 import {
   createRemoteDynamicFormRepository,
   DynamicFormPreview,
-  DynamicFormRecordTable,
-  normalizeFormDefinition,
-  type DynamicFormDefinition,
-  type DynamicFormValues
+  DynamicFormRecordTable
 } from '@emis/dynamic-form-vue';
 import '@emis/dynamic-form-vue/dist/index.css';
-import {
-  clinicalActionError,
-  createConsentTemplate,
-  listAllConsentTemplates,
-  listAllTreatmentRecords,
-  listConsents,
-  listConsentTemplates,
-  sha256Text,
-  signConsent,
-  type ConsentSignature,
-  type ConsentTemplate,
-  type TreatmentRecord
-} from '../api/clinical-api';
-import {listAllCustomers, type AestheticApiContext, type AestheticCustomer, type AestheticPermissions} from '../api/aesthetic-api';
-import {canonicalJson, resolvePublishedConsentForms, type PublishedConsentForm} from '../consent-dynamic-form';
+import type {AestheticApiContext} from '../api/aesthetic-api';
 import PageHeader from '../components/PageHeader.vue';
 import RequestState from '../components/RequestState.vue';
 import SignaturePad from '../components/SignaturePad.vue';
-import {useRequestState} from '../composables/request-state';
-import {isSelectedId} from '../form-selection';
-import {shanghaiLocalDateTime} from '../business-date';
-
-type ConsentSignDraft = {
-  customerId?: number;
-  treatmentRecordId?: number;
-  signerName: string;
-  signerRole: string;
-};
+import {consentDigest, consentSignedAt, shortHash} from './composables/consent-shared';
+import {useConsentList} from './composables/useConsentList';
+import {useConsentSigning} from './composables/useConsentSigning';
+import {useConsentDetail} from './composables/useConsentDetail';
 
 const props = defineProps<{projectId: string; apiBaseUrl: string; accessToken?: string; user?: Record<string, unknown> | null}>();
 const apiContext = computed<AestheticApiContext>(() => props);
@@ -64,333 +40,82 @@ const formRepository = computed(() => createRemoteDynamicFormRepository({
   accessToken: props.accessToken
 }));
 
-const activeTab = ref<'templates' | 'signed'>('templates');
-const templates = ref<ConsentTemplate[]>([]);
-const consents = ref<ConsentSignature[]>([]);
-const customers = ref<AestheticCustomer[]>([]);
-const treatmentRecords = ref<TreatmentRecord[]>([]);
-const publishedForms = ref<PublishedConsentForm[]>([]);
-const templateTotal = ref(0);
-const consentTotal = ref(0);
-const templatePage = ref(1);
-const consentPage = ref(1);
-const pageSize = ref(20);
-const templatePermissions = ref<AestheticPermissions | null>(null);
-const consentPermissions = ref<AestheticPermissions | null>(null);
-const keyword = ref('');
-const signDrawerOpen = ref(false);
-const detailDrawerOpen = ref(false);
-const selectedConsent = ref<ConsentSignature | null>(null);
-const selectedDynamicFormId = ref('');
-const confirmedFormData = ref<DynamicFormValues | null>(null);
-const editorInitialValues = ref<DynamicFormValues>({});
-const editorRevision = ref(0);
 const signaturePad = ref<InstanceType<typeof SignaturePad> | null>(null);
-const hasSignature = ref(false);
-const hasReadContent = ref(false);
-const actionError = ref('');
-const actionConflict = ref(false);
-const isSigning = ref(false);
-const signOptionsLoading = ref(false);
-const dynamicFormsLoading = ref(false);
-const dynamicFormsError = ref('');
-const {isLoading, isForbidden, accessError, begin, fail, finish} = useRequestState();
 
-const signForm = reactive<ConsentSignDraft>({
-  customerId: undefined,
-  treatmentRecordId: undefined,
-  signerName: '',
-  signerRole: 'CUSTOMER'
+const {
+  activeTab,
+  templates,
+  consents,
+  customers,
+  templateTotal,
+  consentTotal,
+  templatePage,
+  consentPage,
+  pageSize,
+  templatePermissions,
+  consentPermissions,
+  keyword,
+  actionError,
+  actionConflict,
+  isLoading,
+  isForbidden,
+  accessError,
+  customerName,
+  consentTemplateName,
+  clearActionError,
+  setActionError,
+  loadConsents
+} = useConsentList({apiContext});
+
+const {
+  treatmentRecords,
+  publishedForms,
+  signDrawerOpen,
+  selectedDynamicFormId,
+  confirmedFormData,
+  editorInitialValues,
+  editorRevision,
+  hasSignature,
+  hasReadContent,
+  isSigning,
+  signOptionsLoading,
+  dynamicFormsLoading,
+  dynamicFormsError,
+  signForm,
+  previewDefinition,
+  canStartSigning,
+  canCompleteSigning,
+  openSign,
+  openTemplateSign,
+  selectDynamicForm,
+  selectCustomer,
+  selectTreatment,
+  confirmFormContent,
+  returnToForm,
+  submitSignature
+} = useConsentSigning({
+  apiContext,
+  formRepository,
+  customers,
+  templatePermissions,
+  consentPermissions,
+  activeTab,
+  signaturePad,
+  loadConsents,
+  clearActionError,
+  setActionError
 });
 
-const selectedPublishedForm = computed(() => publishedForms.value.find(item => item.definition.id === selectedDynamicFormId.value) || null);
-const previewDefinition = computed<DynamicFormDefinition | null>(() => {
-  const form = selectedPublishedForm.value?.definition;
-  if (!form) return null;
-  return {
-    ...form,
-    settings: {
-      ...form.settings,
-      showReset: true,
-      resetText: '重置正文',
-      submitText: '确认正文并继续'
-    }
-  };
-});
-const canStartSigning = computed(() => Boolean(consentPermissions.value?.update));
-const canCompleteSigning = computed(() => Boolean(
-  selectedPublishedForm.value &&
-  isSelectedId(signForm.customerId) &&
-  signForm.signerName.trim() &&
-  confirmedFormData.value &&
-  hasReadContent.value &&
-  hasSignature.value
-));
-const detailDefinition = computed<DynamicFormDefinition | null>(() => {
-  const snapshot = selectedConsent.value?.definitionSnapshot;
-  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return null;
-  return normalizeFormDefinition(snapshot as DynamicFormDefinition);
-});
-const detailValues = computed<DynamicFormValues>(() => (selectedConsent.value?.formData || {}) as DynamicFormValues);
-
-function customerName(customerId: number) {
-  return customers.value.find(customer => customer.customerId === customerId)?.fullName || `客户 #${customerId}`;
-}
-
-function consentTemplateName(consentTemplateId: number) {
-  return templates.value.find(template => template.consentTemplateId === consentTemplateId)?.templateName || `模板 #${consentTemplateId}`;
-}
-
-function consentSignedAt(value: unknown) {
-  const consent = value as Partial<ConsentSignature>;
-  return shanghaiLocalDateTime(consent.signedAt || consent.evidence?.signedAt) || '未记录';
-}
-
-function consentDigest(value: unknown) {
-  const consent = value as Partial<ConsentSignature>;
-  return consent.signatureDigest || consent.evidence?.signatureDigest || '';
-}
-
-function shortHash(value?: string) {
-  return value ? `${value.slice(0, 12)}…${value.slice(-8)}` : '未记录';
-}
-
-function clearActionError() {
-  actionError.value = '';
-  actionConflict.value = false;
-}
-
-function setActionError(error: unknown, fallback: string) {
-  const result = clinicalActionError(error, fallback);
-  actionError.value = result.forbidden ? `权限不足：${result.message}` : result.message;
-  actionConflict.value = result.conflict;
-}
-
-async function loadConsents() {
-  begin();
-  clearActionError();
-  try {
-    const query = keyword.value.trim() || undefined;
-    const [templateResult, consentResult] = await Promise.all([
-      listConsentTemplates(apiContext.value, {q: query, page: templatePage.value, pageSize: pageSize.value}),
-      listConsents(apiContext.value, {q: query, page: consentPage.value, pageSize: pageSize.value})
-    ]);
-    templates.value = templateResult.items;
-    templateTotal.value = templateResult.total;
-    templatePermissions.value = templateResult.permissions;
-    consents.value = consentResult.items;
-    consentTotal.value = consentResult.total;
-    consentPermissions.value = consentResult.permissions;
-    if (!customers.value.length) {
-      try {
-        customers.value = (await listAllCustomers(apiContext.value, {status: 'ACTIVE'})).items;
-      } catch {
-        customers.value = [];
-      }
-    }
-  } catch (error) {
-    templates.value = [];
-    consents.value = [];
-    templateTotal.value = 0;
-    consentTotal.value = 0;
-    fail(error, '知情同意数据加载失败');
-  } finally {
-    finish();
-  }
-}
-
-async function loadPublishedForms() {
-  dynamicFormsLoading.value = true;
-  dynamicFormsError.value = '';
-  try {
-    publishedForms.value = resolvePublishedConsentForms(await formRepository.value.list());
-    if (!publishedForms.value.length) dynamicFormsError.value = '当前项目没有可签署的已发布动态表单';
-  } catch (error) {
-    publishedForms.value = [];
-    dynamicFormsError.value = error instanceof Error ? error.message : '已发布动态表单加载失败';
-  } finally {
-    dynamicFormsLoading.value = false;
-  }
-}
-
-async function loadSignOptions() {
-  signOptionsLoading.value = true;
-  try {
-    const [customerResult, treatmentResult] = await Promise.all([
-      listAllCustomers(apiContext.value, {status: 'ACTIVE'}),
-      listAllTreatmentRecords(apiContext.value)
-    ]);
-    customers.value = customerResult.items;
-    treatmentRecords.value = treatmentResult.items;
-  } catch (error) {
-    customers.value = [];
-    treatmentRecords.value = [];
-    setActionError(error, '签署候选数据加载失败');
-  } finally {
-    signOptionsLoading.value = false;
-  }
-}
-
-function resetSigningDraft() {
-  selectedDynamicFormId.value = '';
-  confirmedFormData.value = null;
-  editorInitialValues.value = {};
-  editorRevision.value += 1;
-  Object.assign(signForm, {customerId: undefined, treatmentRecordId: undefined, signerName: '', signerRole: 'CUSTOMER'});
-  hasSignature.value = false;
-  hasReadContent.value = false;
-  clearActionError();
-}
-
-async function openSign(template?: ConsentTemplate) {
-  resetSigningDraft();
-  signDrawerOpen.value = true;
-  await Promise.all([loadPublishedForms(), loadSignOptions()]);
-  if (template?.dynamicFormId) {
-    const published = publishedForms.value.find(item => item.definition.id === template.dynamicFormId);
-    if (published) selectedDynamicFormId.value = published.definition.id;
-  }
-  await nextTick();
-  signaturePad.value?.clear();
-}
-
-function openTemplateSign(value: unknown) {
-  void openSign(value as ConsentTemplate);
-}
-
-function selectDynamicForm() {
-  confirmedFormData.value = null;
-  editorInitialValues.value = {};
-  editorRevision.value += 1;
-  hasReadContent.value = false;
-  hasSignature.value = false;
-  signaturePad.value?.clear();
-}
-
-function selectCustomer(customerId?: number) {
-  const customer = customers.value.find(item => item.customerId === Number(customerId));
-  if (customer && !signForm.signerName.trim()) signForm.signerName = customer.fullName;
-  if (signForm.treatmentRecordId && !treatmentRecords.value.some(item => item.treatmentRecordId === signForm.treatmentRecordId && item.customerId === Number(customerId))) {
-    signForm.treatmentRecordId = undefined;
-  }
-}
-
-function selectTreatment(treatmentRecordId?: number) {
-  if (!treatmentRecordId) return;
-  const treatment = treatmentRecords.value.find(item => item.treatmentRecordId === Number(treatmentRecordId));
-  if (!treatment) return;
-  signForm.customerId = treatment.customerId;
-  selectCustomer(treatment.customerId);
-}
-
-function confirmFormContent(values: DynamicFormValues) {
-  confirmedFormData.value = JSON.parse(canonicalJson(values)) as DynamicFormValues;
-  editorInitialValues.value = confirmedFormData.value;
-  hasReadContent.value = false;
-  hasSignature.value = false;
-  signaturePad.value?.clear();
-}
-
-async function returnToForm() {
-  confirmedFormData.value = null;
-  hasReadContent.value = false;
-  hasSignature.value = false;
-  editorRevision.value += 1;
-  await nextTick();
-  signaturePad.value?.clear();
-}
-
-async function ensureConsentTemplate(published: PublishedConsentForm) {
-  const definitionSnapshot = JSON.parse(canonicalJson(published.definition)) as DynamicFormDefinition;
-  const definitionSha256 = await sha256Text(canonicalJson(definitionSnapshot));
-  const allTemplates = (await listAllConsentTemplates(apiContext.value)).items;
-  const existing = allTemplates.find(template =>
-    template.dynamicFormId === published.definition.id &&
-    template.dynamicFormVersion === published.publishedVersion.version
-  );
-  if (existing) {
-    if (existing.definitionSha256 && existing.definitionSha256 !== definitionSha256) {
-      throw new Error(`动态表单 ${published.definition.name} 的 V${published.publishedVersion.version} 内容与已固化快照不一致`);
-    }
-    return existing;
-  }
-  if (!templatePermissions.value?.create) {
-    throw new Error('当前发布版本尚未固化，且当前用户没有创建模板快照的权限');
-  }
-  try {
-    return await createConsentTemplate(apiContext.value, {
-      templateCode: published.definition.code,
-      templateName: published.definition.name,
-      templateRevision: published.publishedVersion.version,
-      dynamicFormId: published.definition.id,
-      dynamicFormVersion: published.publishedVersion.version,
-      definitionSnapshot,
-      definitionSha256
-    });
-  } catch (error) {
-    if (!clinicalActionError(error, '动态表单快照创建失败').conflict) throw error;
-    const concurrent = (await listAllConsentTemplates(apiContext.value)).items.find(template =>
-      template.dynamicFormId === published.definition.id &&
-      template.dynamicFormVersion === published.publishedVersion.version &&
-      template.definitionSha256 === definitionSha256
-    );
-    if (concurrent) return concurrent;
-    throw error;
-  }
-}
-
-function openSignedConsent(value: unknown) {
-  selectedConsent.value = value as ConsentSignature;
-  detailDrawerOpen.value = true;
-}
-
-async function submitSignature() {
-  const published = selectedPublishedForm.value;
-  const formData = confirmedFormData.value;
-  const {customerId} = signForm;
-  const signatureData = signaturePad.value?.dataUrl() || '';
-  if (!published || !formData || !isSelectedId(customerId) || !hasReadContent.value || !hasSignature.value || !signatureData) {
-    ElMessage.warning('请完成正文确认、阅读确认和手写签名');
-    return;
-  }
-  if (!signForm.signerName.trim()) {
-    ElMessage.warning('请填写签署人姓名');
-    return;
-  }
-  clearActionError();
-  isSigning.value = true;
-  try {
-    const template = await ensureConsentTemplate(published);
-    const formDataSha256 = await sha256Text(canonicalJson(formData));
-    const signedContentHash = await sha256Text(`${template.definitionSha256.toLowerCase()}:${formDataSha256.toLowerCase()}`);
-    await signConsent(apiContext.value, {
-      consentTemplateId: template.consentTemplateId,
-      customerId,
-      treatmentRecordId: isSelectedId(signForm.treatmentRecordId) ? signForm.treatmentRecordId : undefined,
-      templateVersion: template.version,
-      formData,
-      formDataSha256,
-      evidence: {
-        signerName: signForm.signerName.trim(),
-        signerRole: signForm.signerRole,
-        method: 'DRAWN_SIGNATURE',
-        signedAt: new Date().toISOString(),
-        signatureDigest: await sha256Text(signatureData),
-        signedContentHash
-      }
-    });
-    ElMessage.success('知情同意已签署并固化证据链');
-    signDrawerOpen.value = false;
-    activeTab.value = 'signed';
-    await loadConsents();
-  } catch (error) {
-    setActionError(error, '知情同意签署失败');
-  } finally {
-    isSigning.value = false;
-  }
-}
+const {
+  detailDrawerOpen,
+  selectedConsent,
+  detailDefinition,
+  detailValues,
+  openSignedConsent
+} = useConsentDetail();
 
 onMounted(loadConsents);
+
 </script>
 
 <template>

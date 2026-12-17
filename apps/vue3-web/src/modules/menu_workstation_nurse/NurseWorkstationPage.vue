@@ -1,32 +1,23 @@
 <script setup lang="ts">
-import {computed, onMounted, reactive, ref, watch} from 'vue';
+import {computed, onMounted, watch} from 'vue';
 import {useRoute, useRouter} from 'vue-router';
-import type {AuthUser} from '@emis/shared-store';
-import {
-  Pagination,
-  WorkstationPatientList,
-  type PaginationModel,
-  type WorkstationPatient
-} from '@emis/ui-vue';
+import {Pagination, WorkstationPatientList} from '@emis/ui-vue';
 import {
   ElAlert, ElButton, ElDatePicker, ElDialog, ElDropdown, ElDropdownItem, ElDropdownMenu, ElForm,
-  ElFormItem, ElIcon, ElInput, ElInputNumber, ElLoading, ElMessage, ElMessageBox, ElOption, ElSelect,
+  ElFormItem, ElIcon, ElInput, ElInputNumber, ElLoading, ElOption, ElSelect,
   ElSkeleton, ElTable, ElTableColumn
 } from 'element-plus';
 import {ArrowDown, Delete, Download, Edit, Plus, Refresh, Search, Tickets} from '@element-plus/icons-vue';
 import {defineDocumentAsyncComponent} from '../document-center/document-async-component';
 import {nursingSheetNavigation} from '../menu-manage-nursing/nursing-sheet-navigation';
+import type {NurseWorkstationApiContext} from './nurse-workstation-api';
 import {
-  createNurseRecord, deleteNurseRecord, listDepartmentStatistics, listNursePatients, listNurseRecords,
-  transitionNurseRecord, updateNurseRecord, type NurseListQuery, type NursePatient, type NursePermissionSet,
-  type NurseRecord, type NurseRecordInput, type NurseWorkstationApiContext
-} from './nurse-workstation-api';
-import {
-  nurseWorkstationPageContracts, type NurseAction, type NurseFormField, type NurseWorkstationPageContract
+  nurseWorkstationPageContracts, type NurseWorkstationPageContract
 } from './nurse-workstation-contract';
-
-type Props = {projectId: string; apiBaseUrl: string; accessToken?: string; user?: AuthUser | null};
-type DisplayRow = Record<string, unknown> & {recordId?: number; version?: number; state?: string; fields?: Record<string, unknown>};
+import {patientBed, readValue, rowKey, stateClass, type Props} from './composables/nurse-workstation-shared';
+import {useNurseWorkstationList} from './composables/nurse-workstation-use-list';
+import {useNurseWorkstationForm} from './composables/nurse-workstation-use-form';
+import {useNurseWorkstationActions} from './composables/nurse-workstation-use-actions';
 
 const props = defineProps<Props>();
 const route = useRoute();
@@ -43,368 +34,22 @@ const currentPage = computed<NurseWorkstationPageContract>(() => nurseWorkstatio
 )) || nurseWorkstationPageContracts[0]);
 const isDocumentPrintingPage = computed(() => currentPage.value.key === 'document-printing');
 
-const localDateText = (date: Date) => {
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${date.getFullYear()}-${month}-${day}`;
-};
-const today = () => localDateText(new Date());
-const weekAgo = () => {
-  const date = new Date();
-  date.setDate(date.getDate() - 6);
-  return localDateText(date);
-};
-const nowText = () => {
-  const date = new Date();
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 19).replace('T', ' ');
-};
+const {
+  filters, patients, rows, total, permissions, selectedEmgSeq, patientSearch,
+  loadingPatients, loadingRows, initialLoading, errorMessage,
+  selectedPatient, showPatientPanel, canCreate, hasRowOperations, pageConfig,
+  loadRows, loadPage, selectPatient,
+  submitFilters, resetFilters, handlePageChange, handlePageSizeChange, exportCsv
+} = useNurseWorkstationList({props, context, currentPage, isDocumentPrintingPage});
 
-const filters = reactive({condition: '', dateRange: [weekAgo(), today()] as [string, string], state: '', pageNum: 1, pageSize: 20});
-const patients = ref<NursePatient[]>([]);
-const rows = ref<DisplayRow[]>([]);
-const total = ref(0);
-const permissions = ref<NursePermissionSet>({query: false, create: false, update: false, delete: false, export: false});
-const selectedEmgSeq = ref<number>();
-const patientSearch = ref('');
-const loadingPatients = ref(false);
-const loadingRows = ref(false);
-const initialLoading = ref(true);
-const errorMessage = ref('');
-const formVisible = ref(false);
-const formSaving = ref(false);
-const formMode = ref<'create' | 'edit'>('create');
-const editingRecord = ref<NurseRecord>();
-const formData = reactive<Record<string, unknown>>({});
+const {
+  formVisible, formSaving, formMode, editingRecord,
+  openCreate, openEdit, saveForm, textField, numberField, setField
+} = useNurseWorkstationForm({context, currentPage, selectedPatient, loadRows});
 
-const selectedPatient = computed(() => patients.value.find(patient => Number(patient.emgSeq) === selectedEmgSeq.value));
-const showPatientPanel = computed(() => Boolean(currentPage.value.patientScoped));
-const canCreate = computed(() => Boolean(
-  currentPage.value.formFields?.length && permissions.value.create
-  && (!currentPage.value.patientScoped || selectedPatient.value)
-));
-const hasRowOperations = computed(() => Boolean(
-  (permissions.value.update && (currentPage.value.actions?.length || currentPage.value.formFields?.length))
-  || (permissions.value.delete && currentPage.value.formFields?.length)
-));
-const workstationAreas = ['291', '290', '292'] as const;
-const pageConfig = computed<PaginationModel>({
-  get: () => ({total: total.value, currentPage: filters.pageNum, pageSize: filters.pageSize}),
-  set: value => {
-    filters.pageNum = value.currentPage ?? value.pageNum ?? 1;
-    filters.pageSize = value.pageSize;
-  }
+const {openNursingSheet, runAction, removeRecord, actionDisabled} = useNurseWorkstationActions({
+  context, currentPage, permissions, selectedPatient, loadRows, route, router
 });
-
-function listQuery(): NurseListQuery {
-  return {
-    condition: filters.condition.trim(), emgSeq: selectedEmgSeq.value,
-    startDate: filters.dateRange[0], endDate: filters.dateRange[1], state: filters.state,
-    pageNum: filters.pageNum, pageSize: filters.pageSize
-  };
-}
-
-async function loadPatients() {
-  if (!showPatientPanel.value || !props.projectId) {
-    patients.value = [];
-    return;
-  }
-  loadingPatients.value = true;
-  try {
-    const pageSize = 100;
-    const result = await listNursePatients(context.value, currentPage.value.permissionModule, {
-      pageNum: 1, pageSize, startDate: '', endDate: ''
-    });
-    const patientRows = [...result.rows];
-    let pageNum = 2;
-    while (patientRows.length < result.total && pageNum <= 100) {
-      const next = await listNursePatients(context.value, currentPage.value.permissionModule, {
-        pageNum, pageSize, startDate: '', endDate: ''
-      });
-      patientRows.push(...next.rows);
-      if (!next.rows.length) break;
-      pageNum += 1;
-    }
-    patients.value = patientRows;
-    const stillExists = selectedEmgSeq.value !== undefined
-      && patients.value.some(patient => Number(patient.emgSeq) === selectedEmgSeq.value);
-    if (!stillExists) {
-      const firstPatient = workstationAreas
-        .map(area => patients.value.find(patient => patientArea(patient) === area))
-        .find(Boolean);
-      selectedEmgSeq.value = firstPatient?.emgSeq ? Number(firstPatient.emgSeq) : undefined;
-    }
-  } catch (error) {
-    patients.value = [];
-    errorMessage.value = error instanceof Error ? error.message : '在床患者查询失败';
-  } finally {
-    loadingPatients.value = false;
-  }
-}
-
-async function loadRows() {
-  if (!props.projectId) {
-    errorMessage.value = '缺少项目上下文';
-    initialLoading.value = false;
-    return;
-  }
-  loadingRows.value = true;
-  errorMessage.value = '';
-  try {
-    const result = currentPage.value.resource === 'department-statistics'
-      ? await listDepartmentStatistics(context.value, currentPage.value.permissionModule, listQuery())
-      : await listNurseRecords(context.value, currentPage.value.permissionModule, currentPage.value.resource, listQuery());
-    rows.value = result.rows.map(row => flattenRow(row));
-    total.value = result.total;
-    permissions.value = result.permissions;
-  } catch (error) {
-    rows.value = [];
-    total.value = 0;
-    errorMessage.value = error instanceof Error ? error.message : `${currentPage.value.title}查询失败`;
-  } finally {
-    loadingRows.value = false;
-    initialLoading.value = false;
-  }
-}
-
-async function loadPage() {
-  if (isDocumentPrintingPage.value) {
-    initialLoading.value = false;
-    return;
-  }
-  initialLoading.value = true;
-  await loadPatients();
-  await loadRows();
-}
-
-function flattenRow(row: NurseRecord | Record<string, unknown>): DisplayRow {
-  if ('fields' in row && row.fields && typeof row.fields === 'object') {
-    const record = row as NurseRecord;
-    return {...record, ...record.fields, patientName: record.patientName || String(record.fields.cstNam || '')};
-  }
-  return {...row};
-}
-
-function selectPatient(patient?: WorkstationPatient) {
-  selectedEmgSeq.value = patient?.emgSeq ? Number(patient.emgSeq) : undefined;
-  filters.pageNum = 1;
-  void loadRows();
-}
-
-/** 从当前选中的在床患者进入护理单，并强制携带患者就诊序号。 */
-function openNursingSheet(path: string) {
-  const patient = selectedPatient.value;
-  const emgSeq = patient?.emgSeq ? String(patient.emgSeq).trim() : '';
-  if (!patient || !emgSeq) {
-    ElMessage.warning('请先选择患者');
-    return;
-  }
-  void router.push({
-    path,
-    query: {
-      ...route.query,
-      emgSeq,
-      patientName: patient.cstNam || undefined,
-      vstCad: patient.vstCad || undefined
-    }
-  });
-}
-
-function submitFilters() {
-  filters.pageNum = 1;
-  void loadRows();
-}
-
-function resetFilters() {
-  Object.assign(filters, {condition: '', dateRange: [weekAgo(), today()], state: '', pageNum: 1, pageSize: 20});
-  void loadRows();
-}
-
-function handlePageChange(page: number) {
-  filters.pageNum = page;
-  void loadRows();
-}
-
-function handlePageSizeChange(size: number) {
-  filters.pageSize = size;
-  filters.pageNum = 1;
-  void loadRows();
-}
-
-function openCreate() {
-  formMode.value = 'create';
-  editingRecord.value = undefined;
-  resetFormData();
-  formVisible.value = true;
-}
-
-function openEdit(row: DisplayRow) {
-  formMode.value = 'edit';
-  editingRecord.value = row as unknown as NurseRecord;
-  resetFormData();
-  Object.assign(formData, row.fields || {}, {occurredAt: row.occurredAt || nowText()});
-  formVisible.value = true;
-}
-
-function resetFormData() {
-  Object.keys(formData).forEach(key => delete formData[key]);
-  formData.occurredAt = nowText();
-  currentPage.value.formFields?.forEach(field => {
-    if (field.kind === 'number') formData[field.key] = field.key === 'sl' ? 1 : 0;
-    else if (formData[field.key] === undefined) formData[field.key] = '';
-  });
-}
-
-function recordInput(): NurseRecordInput {
-  const patient = selectedPatient.value;
-  const existing = editingRecord.value;
-  const fields = Object.fromEntries((currentPage.value.formFields || []).map(field => [field.key, formData[field.key]]));
-  if (currentPage.value.resource === 'shifts' && patient) {
-    Object.assign(fields, {
-      jzkh: patient.vstCad || '', cstNam: patient.cstNam || '', sexNam: patient.cstSexCodName || '',
-      age: `${patient.cstAge || ''}${patient.cstAgeCodeNam || ''}`, bedNum: patientBed(patient), emgDat: patient.emgDat || ''
-    });
-  }
-  return {
-    emgSeq: existing?.emgSeq || (patient?.emgSeq ? Number(patient.emgSeq) : undefined),
-    patientId: existing?.patientId || (patient?.patientId ? Number(patient.patientId) : undefined),
-    vstCad: existing?.vstCad || patient?.vstCad || '', patientName: existing?.patientName || patient?.cstNam || '',
-    businessNo: existing?.businessNo || '', occurredAt: String(formData.occurredAt || nowText()), fields,
-    version: existing?.version
-  };
-}
-
-function validateForm() {
-  const missing = (currentPage.value.formFields || []).find(field => field.required && emptyValue(formData[field.key]));
-  if (missing) {
-    ElMessage.warning(`请填写${missing.label}`);
-    return false;
-  }
-  if (currentPage.value.patientScoped && !editingRecord.value && !selectedPatient.value) {
-    ElMessage.warning('请先选择患者');
-    return false;
-  }
-  return true;
-}
-
-async function saveForm() {
-  if (!validateForm()) return;
-  formSaving.value = true;
-  try {
-    if (formMode.value === 'edit' && editingRecord.value) {
-      await updateNurseRecord(context.value, currentPage.value.permissionModule, currentPage.value.resource, editingRecord.value.recordId, recordInput());
-      ElMessage.success('保存成功');
-    } else {
-      await createNurseRecord(context.value, currentPage.value.permissionModule, currentPage.value.resource, recordInput());
-      ElMessage.success('新增成功');
-    }
-    formVisible.value = false;
-    await loadRows();
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '保存失败');
-  } finally {
-    formSaving.value = false;
-  }
-}
-
-async function runAction(row: DisplayRow, action: NurseAction) {
-  if (!row.recordId || !row.version) return;
-  try {
-    await ElMessageBox.confirm(`确认对当前记录执行“${action.label}”吗？`, '操作确认', {
-      type: action.danger ? 'warning' : 'info', confirmButtonText: '确认', cancelButtonText: '取消'
-    });
-    await transitionNurseRecord(
-      context.value, currentPage.value.permissionModule, currentPage.value.resource,
-      row.recordId, action.key, row.version
-    );
-    ElMessage.success(`${action.label}成功`);
-    await loadRows();
-  } catch (error) {
-    if (error === 'cancel' || error === 'close') return;
-    ElMessage.error(error instanceof Error ? error.message : `${action.label}失败`);
-  }
-}
-
-async function removeRecord(row: DisplayRow) {
-  if (!row.recordId || !row.version) return;
-  try {
-    await ElMessageBox.confirm('删除后不可恢复，确认继续吗？', '删除记录', {type: 'warning'});
-    await deleteNurseRecord(context.value, currentPage.value.permissionModule, currentPage.value.resource, row.recordId, row.version);
-    ElMessage.success('删除成功');
-    await loadRows();
-  } catch (error) {
-    if (error === 'cancel' || error === 'close') return;
-    ElMessage.error(error instanceof Error ? error.message : '删除失败');
-  }
-}
-
-function actionDisabled(row: DisplayRow, action: NurseAction) {
-  const state = String(row.state || 'ACTIVE');
-  const allowed: Record<NurseAction['key'], string[]> = {
-    execute: ['PENDING', 'ACTIVE', 'SPLIT'], split: ['PENDING', 'ACTIVE'],
-    cancel: ['PENDING', 'ACTIVE', 'SPLIT', 'CHARGED'], verify: ['PENDING', 'ACTIVE', 'CHARGED'],
-    complete: ['PENDING', 'ACTIVE']
-  };
-  return !permissions.value.update || !allowed[action.key].includes(state);
-}
-
-function readValue(row: DisplayRow, key: string) {
-  const value = row[key];
-  if (key === 'state') return stateLabel(String(value || 'ACTIVE'));
-  if (key === 'type') return String(value) === '1' ? '药品' : String(value) === '2' ? '诊疗' : valueText(value);
-  return valueText(value);
-}
-
-function valueText(value: unknown) {
-  if (value === null || value === undefined) return '';
-  if (typeof value === 'boolean') return value ? '是' : '否';
-  if (typeof value === 'object') return JSON.stringify(value);
-  return String(value);
-}
-
-function stateLabel(state: string) {
-  return {
-    ACTIVE: '进行中', PENDING: '待处理', EXECUTED: '已执行', SPLIT: '已拆分', STOPPED: '已停止', CHARGED: '已收费',
-    VERIFIED: '已核对', COMPLETED: '已完成', CANCELLED: '已撤销'
-  }[state] || state;
-}
-
-function stateClass(state: unknown) { return `state-${String(state || 'ACTIVE').toLowerCase()}`; }
-function patientBed(patient: NursePatient) { return String(patient.bedNum || patient.bedNumber || patient.lqBedNam || patient.emgBed || patient.lgBedNam || patient.fssBedNam || patient.frlgBedNam || patient.cyBed || '未分床'); }
-function patientArea(patient: NursePatient) {
-  const explicit = String(patient.bedPlace || patient.type || '');
-  if (explicit === '290' || explicit === '291' || explicit === '292') return explicit;
-  const bed = String(patient.bedNum || patient.bedNumber || '');
-  const prefix = bed.match(/(?:^|[-_])(290|291|292)(?:[-_]|$)/)?.[1];
-  if (prefix === '290' || prefix === '291' || prefix === '292') return prefix;
-  if (patient.lqBedNam) return '291';
-  if (patient.emgBed) return '291';
-  if (patient.fssBedNam || patient.frlgBedNam) return '292';
-  if (patient.lgBedNam) return '290';
-  return '290';
-}
-function rowKey(row: DisplayRow) { return String(row.recordId || row.fkcode || JSON.stringify(row)); }
-function emptyValue(value: unknown) { return value === undefined || value === null || String(value).trim() === ''; }
-function textField(key: string) { return valueText(formData[key]); }
-function numberField(key: string) { const value = Number(formData[key]); return Number.isFinite(value) ? value : 0; }
-function setField(key: string, value: unknown) { formData[key] = value ?? ''; }
-
-function exportCsv() {
-  if (!rows.value.length) {
-    ElMessage.warning('当前没有可导出的数据');
-    return;
-  }
-  const columns = currentPage.value.columns;
-  const csvCell = (value: string) => `"${value.replace(/"/g, '""')}"`;
-  const csv = [columns.map(column => column.label), ...rows.value.map(row => columns.map(column => readValue(row, column.key)))]
-    .map(values => values.map(value => csvCell(String(value))).join(',')).join('\r\n');
-  const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], {type: 'text/csv;charset=utf-8'}));
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = `${currentPage.value.title}-${today()}.csv`;
-  anchor.click();
-  URL.revokeObjectURL(url);
-}
 
 watch(() => [props.projectId, props.accessToken, currentPage.value.key], () => {
   selectedEmgSeq.value = undefined;

@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import {computed, onBeforeUnmount, onMounted, reactive, ref, watch} from 'vue';
-import type {AuthUser} from '@emis/shared-store';
-import {Pagination, type PaginationModel} from '@emis/ui-vue';
+import {onBeforeUnmount, onMounted, watch} from 'vue';
+import {Pagination} from '@emis/ui-vue';
 import {
   ElAlert,
   ElButton,
@@ -9,7 +8,6 @@ import {
   ElDialog,
   ElEmpty,
   ElInput,
-  ElMessage,
   ElOption,
   ElSelect,
   ElSkeleton,
@@ -23,370 +21,41 @@ import {
   Search,
   View
 } from '@element-plus/icons-vue';
-import * as QRCode from 'qrcode';
 import {
-  createInfusionLabelPrintJob,
-  InfusionLabelApiError,
-  listInfusionLabels,
-  updateInfusionLabelSort,
-  type InfusionLabel,
-  type InfusionLabelApiContext,
-  type InfusionLabelPermissionSet,
-  type InfusionLabelPrintResult
-} from './infusion-label-api';
-import {
-  listNursePatients,
-  type NursePatient
-} from './nurse-workstation-api';
+  labelAge,
+  patientBed,
+  patientMeta,
+  printStatusText,
+  type Props
+} from './composables/infusion-labels-shared';
+import {useInfusionLabelsState} from './composables/infusion-labels-use-state';
+import {useInfusionLabelsLoading} from './composables/infusion-labels-use-loading';
+import {useInfusionLabelsSelection} from './composables/infusion-labels-use-selection';
+import {useInfusionLabelsPrint} from './composables/infusion-labels-use-print';
 
-type Props = {
-  projectId: string;
-  apiBaseUrl: string;
-  accessToken?: string;
-  user?: AuthUser | null;
-};
-
-const INFUSION_LABEL_MODULE = 'NURSE_INFUSION_LABEL';
-const DEFAULT_PAGE_SIZE = 15;
 const props = defineProps<Props>();
 
-const context = computed<InfusionLabelApiContext>(() => ({
-  apiBaseUrl: props.apiBaseUrl,
-  projectId: props.projectId,
-  accessToken: props.accessToken
-}));
-const filters = reactive({
-  bedArea: '',
-  patientSearch: '',
-  executionDate: localDateText(new Date()),
-  printStatus: 'UNPRINTED' as 'UNPRINTED' | 'PRINTED',
-  pageNum: 1,
-  pageSize: DEFAULT_PAGE_SIZE
-});
-const patients = ref<NursePatient[]>([]);
-const labels = ref<InfusionLabel[]>([]);
-const total = ref(0);
-const selectedEncounterSequence = ref<number>();
-const selectedPrescriptionNumbers = ref<string[]>([]);
-const permissions = ref<InfusionLabelPermissionSet>({
-  query: false,
-  create: false,
-  update: false,
-  delete: false,
-  export: false
-});
-const qrCodeUrls = ref<Record<string, string>>({});
-const isInitialLoading = ref(true);
-const isPatientLoading = ref(false);
-const isLabelLoading = ref(false);
-const isSorting = ref(false);
-const printModeInProgress = ref<'PREVIEW' | 'PRINT'>();
-const listError = ref('');
-const patientError = ref('');
-const listErrorCode = ref('');
-const draggingPrescriptionNumber = ref('');
-const previewVisible = ref(false);
-const previewUrl = ref('');
-const previewFileName = ref('输液贴预览.pdf');
+const state = useInfusionLabelsState({props});
+const {
+  filters, labels, total, selectedEncounterSequence, selectedPrescriptionNumbers,
+  permissions, qrCodeUrls, isInitialLoading, isPatientLoading, isLabelLoading,
+  isSorting, printModeInProgress, listError, patientError,
+  draggingPrescriptionNumber, previewVisible, previewUrl, previewFileName,
+  visiblePatients, selectedPatient, allPageLabelsSelected, isPrintSubmitting,
+  isPermissionDenied, isExternalUnavailable, pageConfig
+} = state;
 
-const visiblePatients = computed(() => {
-  const keyword = filters.patientSearch.trim().toLowerCase();
-  return patients.value.filter(patient => {
-    const inArea = !filters.bedArea || patientBedArea(patient) === filters.bedArea;
-    if (!inArea) {
-      return false;
-    }
-    if (!keyword) {
-      return true;
-    }
-    return [patient.cstNam, patient.vstCad, patientBed(patient)]
-      .some(value => String(value || '').toLowerCase().includes(keyword));
-  });
-});
-const selectedPatient = computed(() => patients.value.find(patient => Number(patient.emgSeq) === selectedEncounterSequence.value));
-const allPageLabelsSelected = computed(() => (
-  labels.value.length > 0 && labels.value.every(label => selectedPrescriptionNumbers.value.includes(label.prescriptionNumber))
-));
-const isPrintSubmitting = computed(() => Boolean(printModeInProgress.value));
-const isPermissionDenied = computed(() => listErrorCode.value === 'PERMISSION_DENIED');
-const isExternalUnavailable = computed(() => [
-  'EXTERNAL_SYSTEM_UNAVAILABLE',
-  'EXTERNAL_SYSTEM_TIMEOUT',
-  'EXTERNAL_SYSTEM_ERROR'
-].includes(listErrorCode.value));
-const pageConfig = computed<PaginationModel>({
-  get: () => ({total: total.value, currentPage: filters.pageNum, pageSize: filters.pageSize}),
-  set: value => {
-    filters.pageNum = value.currentPage ?? value.pageNum ?? 1;
-    filters.pageSize = value.pageSize;
-  }
-});
+const loading = useInfusionLabelsLoading({props, state});
+const {
+  loadPatients, loadLabels, selectPatient, submitFilters, resetFilters,
+  changePage, changePageSize
+} = loading;
 
-/** 将本地日期转换为后端约定的 YYYY-MM-DD，避免 UTC 导致日期偏移。 */
-function localDateText(date: Date) {
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${date.getFullYear()}-${month}-${day}`;
-}
+const {toggleLabel, toggleAllPageLabels, startLabelDrag, dropLabel} =
+  useInfusionLabelsSelection({state, loading});
 
-/** 查询当前权限范围内的在床患者，供输液贴按急诊序号筛选。 */
-async function loadPatients() {
-  if (!props.projectId) {
-    patients.value = [];
-    patientError.value = '缺少项目上下文';
-    return;
-  }
-  isPatientLoading.value = true;
-  patientError.value = '';
-  try {
-    const result = await listNursePatients(context.value, INFUSION_LABEL_MODULE, {
-      pageNum: 1,
-      pageSize: 100,
-      startDate: '',
-      endDate: ''
-    });
-    patients.value = result.rows || [];
-    if (selectedEncounterSequence.value && !patients.value.some(patient => Number(patient.emgSeq) === selectedEncounterSequence.value)) {
-      selectedEncounterSequence.value = undefined;
-    }
-  } catch (error) {
-    patients.value = [];
-    patientError.value = error instanceof Error ? error.message : '在床患者查询失败';
-  } finally {
-    isPatientLoading.value = false;
-  }
-}
-
-/** 按患者、执行日期和打印状态查询输液贴，并重建当前页二维码。 */
-async function loadLabels() {
-  if (!props.projectId) {
-    labels.value = [];
-    total.value = 0;
-    listError.value = '缺少项目上下文';
-    listErrorCode.value = 'PROJECT_CONTEXT_MISSING';
-    isInitialLoading.value = false;
-    return;
-  }
-  isLabelLoading.value = true;
-  listError.value = '';
-  listErrorCode.value = '';
-  selectedPrescriptionNumbers.value = [];
-  try {
-    const result = await listInfusionLabels(context.value, {
-      emgSeq: selectedEncounterSequence.value,
-      executionDate: filters.executionDate,
-      printStatus: filters.printStatus,
-      pageNum: filters.pageNum,
-      pageSize: filters.pageSize
-    });
-    labels.value = result.rows || [];
-    total.value = result.total || 0;
-    permissions.value = result.permissions || permissions.value;
-    await buildQrCodes(labels.value);
-  } catch (error) {
-    labels.value = [];
-    total.value = 0;
-    qrCodeUrls.value = {};
-    listError.value = error instanceof Error ? error.message : '输液贴查询失败';
-    listErrorCode.value = error instanceof InfusionLabelApiError ? error.code : 'INFUSION_LABEL_ERROR';
-  } finally {
-    isLabelLoading.value = false;
-    isInitialLoading.value = false;
-  }
-}
-
-/** 并行生成当前页处方二维码，二维码只包含 cfh 兼容标识与处方号。 */
-async function buildQrCodes(rows: InfusionLabel[]) {
-  const entries = await Promise.all(rows.map(async label => {
-    try {
-      const url = await QRCode.toDataURL(`cfh:${label.prescriptionNumber}`, {
-        width: 88,
-        margin: 0,
-        errorCorrectionLevel: 'M',
-        color: {dark: '#172033', light: '#FFFFFF'}
-      });
-      return [label.prescriptionNumber, url] as const;
-    } catch {
-      return [label.prescriptionNumber, ''] as const;
-    }
-  }));
-  qrCodeUrls.value = Object.fromEntries(entries);
-}
-
-/** 选择患者并回到第一页，随后只查询该次急诊就诊的输液贴。 */
-function selectPatient(patient?: NursePatient) {
-  selectedEncounterSequence.value = patient?.emgSeq ? Number(patient.emgSeq) : undefined;
-  filters.pageNum = 1;
-  void loadLabels();
-}
-
-/** 提交顶部筛选条件，保留当前患者并回到第一页。 */
-function submitFilters() {
-  filters.pageNum = 1;
-  void loadLabels();
-}
-
-/** 恢复当天未打印条件并清除患者筛选。 */
-function resetFilters() {
-  Object.assign(filters, {
-    bedArea: '',
-    patientSearch: '',
-    executionDate: localDateText(new Date()),
-    printStatus: 'UNPRINTED',
-    pageNum: 1,
-    pageSize: DEFAULT_PAGE_SIZE
-  });
-  selectedEncounterSequence.value = undefined;
-  void loadLabels();
-}
-
-/** 切换单张输液贴选择状态，选择结果仅作用于当前页打印。 */
-function toggleLabel(label: InfusionLabel) {
-  const selected = new Set(selectedPrescriptionNumbers.value);
-  if (selected.has(label.prescriptionNumber)) {
-    selected.delete(label.prescriptionNumber);
-  } else {
-    selected.add(label.prescriptionNumber);
-  }
-  selectedPrescriptionNumbers.value = [...selected];
-}
-
-/** 在当前页全选和全不选之间切换，不跨页隐式打印。 */
-function toggleAllPageLabels() {
-  selectedPrescriptionNumbers.value = allPageLabelsSelected.value
-    ? []
-    : labels.value.map(label => label.prescriptionNumber);
-}
-
-/** 记录正在拖拽的处方号，实际排序只在放置后提交。 */
-function startLabelDrag(label: InfusionLabel) {
-  if (!permissions.value.update || isSorting.value) {
-    return;
-  }
-  draggingPrescriptionNumber.value = label.prescriptionNumber;
-}
-
-/** 将拖拽标签移动到目标排序值；后端会再次验证目标处方的数据范围。 */
-async function dropLabel(target: InfusionLabel) {
-  const source = draggingPrescriptionNumber.value;
-  draggingPrescriptionNumber.value = '';
-  if (!source || source === target.prescriptionNumber || !permissions.value.update || isSorting.value) {
-    return;
-  }
-  isSorting.value = true;
-  try {
-    await updateInfusionLabelSort(context.value, source, target.sortOrder);
-    ElMessage.success('排序已保存');
-    await loadLabels();
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '排序保存失败');
-  } finally {
-    isSorting.value = false;
-  }
-}
-
-/** 创建预览或打印任务，防止同一批处方在请求处理中重复提交。 */
-async function submitPrint(mode: 'PREVIEW' | 'PRINT') {
-  if (isPrintSubmitting.value || selectedPrescriptionNumbers.value.length === 0) {
-    return;
-  }
-  printModeInProgress.value = mode;
-  try {
-    const result = await createInfusionLabelPrintJob(context.value, selectedPrescriptionNumbers.value, mode);
-    if (mode === 'PREVIEW') {
-      openPreview(result);
-    } else {
-      ElMessage.success(`打印任务已提交，共 ${result.labelCount} 张`);
-      await loadLabels();
-    }
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : mode === 'PREVIEW' ? '预览生成失败' : '打印任务提交失败');
-  } finally {
-    printModeInProgress.value = undefined;
-  }
-}
-
-/** 将后端 base64 预览转为临时 Blob URL，并释放上一份预览资源。 */
-function openPreview(result: InfusionLabelPrintResult) {
-  if (!result.previewContent || !result.contentType) {
-    ElMessage.error('打印服务未返回可预览文件');
-    return;
-  }
-  releasePreviewUrl();
-  const binary = window.atob(result.previewContent);
-  const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
-  previewUrl.value = URL.createObjectURL(new Blob([bytes], {type: result.contentType}));
-  previewFileName.value = result.fileName || '输液贴预览.pdf';
-  previewVisible.value = true;
-}
-
-/** 下载当前已生成的预览文件，不重新请求 PrintService。 */
-function downloadPreview() {
-  if (!previewUrl.value) {
-    return;
-  }
-  const anchor = document.createElement('a');
-  anchor.href = previewUrl.value;
-  anchor.download = previewFileName.value;
-  anchor.click();
-}
-
-/** 释放浏览器生成的预览 URL，避免连续预览占用内存。 */
-function releasePreviewUrl() {
-  if (previewUrl.value) {
-    URL.revokeObjectURL(previewUrl.value);
-    previewUrl.value = '';
-  }
-}
-
-/** 切换页码后重新查询，选中状态不会跨页保留。 */
-function changePage(page: number) {
-  filters.pageNum = page;
-  void loadLabels();
-}
-
-/** 切换每页数量后回到第一页，避免请求不存在的页码。 */
-function changePageSize(pageSize: number) {
-  filters.pageSize = pageSize;
-  filters.pageNum = 1;
-  void loadLabels();
-}
-
-/** 读取患者当前床位，兼容留观、留抢、复苏和通用床位字段。 */
-function patientBed(patient: NursePatient) {
-  return String(patient.lqBedNam || patient.lgBedNam || patient.fssBedNam || patient.bedNum || '未分床');
-}
-
-/** 根据已占用床位字段归类患者区域，用于复刻旧页面床位筛选。 */
-function patientBedArea(patient: NursePatient) {
-  if (patient.lqBedNam) {
-    return '290';
-  }
-  if (patient.lgBedNam) {
-    return '291';
-  }
-  if (patient.fssBedNam) {
-    return '292';
-  }
-  return '';
-}
-
-/** 组合患者列表的就诊卡、性别和年龄摘要。 */
-function patientMeta(patient: NursePatient) {
-  const age = `${patient.cstAge || ''}${patient.cstAgeCodeNam || ''}`;
-  return [patient.vstCad, patient.cstSexCodName, age].filter(Boolean).join(' / ');
-}
-
-/** 优先显示年龄，HIS 未返回年龄时回退到出生日期。 */
-function labelAge(label: InfusionLabel) {
-  const age = `${label.ageValue || ''}${label.ageUnit || ''}`;
-  return age || label.birthDate || '/';
-}
-
-/** 将打印状态编码转换为护士可读文案。 */
-function printStatusText(status: string) {
-  return status === 'PRINTED' ? '已打印' : '未打印';
-}
+const {submitPrint, downloadPreview, releasePreviewUrl} =
+  useInfusionLabelsPrint({state, loading});
 
 watch(() => [props.projectId, props.accessToken], () => {
   filters.pageNum = 1;
