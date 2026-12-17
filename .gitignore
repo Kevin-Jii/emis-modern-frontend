@@ -9,3 +9,4 @@ apps/vue3-web/node_modules
 apps/vue3-web/dist
 .DS_Store
 
+.impeccable/
