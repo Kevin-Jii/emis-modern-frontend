@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed, nextTick, onMounted, reactive, ref, watch} from 'vue';
+import {computed, nextTick, onMounted, watch} from 'vue';
 import {useRoute, useRouter} from 'vue-router';
 import {EmisDialog, EmisDrawer} from '@emis/ui-vue';
 import {
@@ -14,7 +14,6 @@ import {
   ElFormItem,
   ElInput,
   ElInputNumber,
-  ElMessage,
   ElOption,
   ElPagination,
   ElSelect,
@@ -24,9 +23,7 @@ import {
   ElTableColumn,
   ElTag,
   ElTimeline,
-  ElTimelineItem,
-  type FormInstance,
-  type FormRules
+  ElTimelineItem
 } from 'element-plus';
 import {
   ArrowRight,
@@ -40,31 +37,24 @@ import {
   WarningFilled
 } from '@element-plus/icons-vue';
 import {
-  appendEmergencyEvent,
-  createEmergencyRecord,
-  EmergencyCoordinationApiError,
-  getEmergencyRecord,
-  getEmergencySummary,
-  listEmergencyEvents,
-  listEmergencyRecords,
-  searchEmergencyPatients,
-  searchEmergencyProjectUsers,
-  transitionEmergencyRecord,
-  updateEmergencyRecord,
-  type EmergencyEvent,
-  type EmergencyPatient,
-  type EmergencyPermissions,
-  type EmergencyProjectUser,
-  type EmergencyRecord,
-  type EmergencySummaryItem
-} from '../api/emergency-coordination-api';
-import {
   emergencyModules,
   emergencyModulesByResource,
   emergencyStatusLabel,
   emergencyStatusType,
   type EmergencyResource
 } from '../emergency/emergency-coordination';
+import {
+  detailLabel,
+  displayDetailValue,
+  formatDateTime,
+  isOverdue,
+  priorityType,
+  tableRowIsOverdue
+} from './composables/emergency-coordination-shared';
+import {useEmergencyRecordDetail} from './composables/useEmergencyRecordDetail';
+import {useEmergencyRecordForm} from './composables/useEmergencyRecordForm';
+import {useEmergencyRecordList} from './composables/useEmergencyRecordList';
+import {useEmergencyRecordTransition} from './composables/useEmergencyRecordTransition';
 
 const props = defineProps<{
   projectId: string;
@@ -82,444 +72,88 @@ const apiContext = computed(() => ({
   accessToken: props.accessToken
 }));
 
-const loading = ref(false);
-const summaryLoading = ref(false);
-const errorMessage = ref('');
-const permissionDenied = ref(false);
-const rows = ref<EmergencyRecord[]>([]);
-const total = ref(0);
-const pageNum = ref(1);
-const pageSize = ref(20);
-const permissions = ref<EmergencyPermissions>({canQuery: true, canCreate: false, canUpdate: false});
-const summary = ref<EmergencySummaryItem[]>([]);
+const {
+  loading,
+  summaryLoading,
+  errorMessage,
+  permissionDenied,
+  rows,
+  total,
+  pageNum,
+  pageSize,
+  permissions,
+  filters,
+  summaryByKind,
+  loadList,
+  refreshWorkspace,
+  submitFilters,
+  resetFilters,
+  changePage,
+  changePageSize
+} = useEmergencyRecordList({apiContext, resource});
 
-const filters = reactive({keyword: '', status: '', priority: undefined as number | undefined});
-const selectedRecord = ref<EmergencyRecord | null>(null);
-const events = ref<EmergencyEvent[]>([]);
-const detailOpen = ref(false);
-const detailLoading = ref(false);
-const detailError = ref('');
-const eventComposerOpen = ref(false);
-const eventSaving = ref(false);
-const eventForm = reactive({eventType: '', node: '', note: ''});
+const {
+  selectedRecord,
+  events,
+  detailOpen,
+  detailLoading,
+  detailError,
+  eventComposerOpen,
+  eventSaving,
+  eventForm,
+  availableTransitions,
+  loadDetail,
+  openDetail,
+  openTableRowDetail,
+  eventLabel,
+  toggleEventComposer,
+  appendEvent
+} = useEmergencyRecordDetail({apiContext, resource, moduleDefinition, refreshWorkspace});
 
-type RecordFormModel = {
-  emgSeq?: number;
-  title: string;
-  priority: number;
-  currentNode: string;
-  location: string;
-  assignedUserId?: number;
-  dueAt: string;
-  details: Record<string, string | number>;
-};
-
-const formOpen = ref(false);
-const formSaving = ref(false);
-const formMode = ref<'create' | 'edit'>('create');
-const formRef = ref<FormInstance>();
-const recordForm = reactive<RecordFormModel>(emptyRecordForm());
-const patientOptions = ref<EmergencyPatient[]>([]);
-const patientLoading = ref(false);
-const selectedPatient = ref<EmergencyPatient | null>(null);
-const userOptions = ref<EmergencyProjectUser[]>([]);
-const userLoading = ref(false);
-const transitionOpen = ref(false);
-const transitionSaving = ref(false);
-const transitionForm = reactive({targetStatus: '', currentNode: '', note: ''});
-
-const formRules: FormRules<RecordFormModel> = {
-  emgSeq: [{required: true, message: '请选择急诊患者', trigger: 'change'}],
-  title: [{required: true, message: '请输入协同事项', trigger: 'blur'}, {max: 200, message: '不能超过 200 个字符', trigger: 'blur'}],
-  priority: [{required: true, message: '请选择优先级', trigger: 'change'}]
-};
-
-const summaryByKind = computed(() => {
-  const result = new Map<string, {count: number; overdue: number}>();
-  summary.value.forEach(item => {
-    const current = result.get(item.kind) || {count: 0, overdue: 0};
-    current.count += Number(item.count || 0);
-    current.overdue += Number(item.overdue || 0);
-    result.set(item.kind, current);
-  });
-  return result;
+const {
+  formOpen,
+  formSaving,
+  formMode,
+  formRef,
+  recordForm,
+  formRules,
+  patientOptions,
+  patientLoading,
+  selectedPatient,
+  userOptions,
+  userLoading,
+  detailNumberValue,
+  updateDetailNumber,
+  searchPatients,
+  selectPatient,
+  searchUsers,
+  openCreate,
+  openEdit,
+  saveRecord
+} = useEmergencyRecordForm({
+  apiContext,
+  resource,
+  moduleDefinition,
+  permissions,
+  selectedRecord,
+  detailOpen,
+  refreshWorkspace,
+  loadDetail
 });
 
-const availableTransitions = computed(() => {
-  if (!selectedRecord.value) return [];
-  return moduleDefinition.value.transitions[selectedRecord.value.status] || [];
+const {
+  transitionOpen,
+  transitionSaving,
+  transitionForm,
+  openTransition,
+  submitTransition
+} = useEmergencyRecordTransition({
+  apiContext,
+  resource,
+  selectedRecord,
+  loadDetail,
+  refreshWorkspace
 });
-
-function emptyRecordForm(): RecordFormModel {
-  return {
-    emgSeq: undefined,
-    title: '',
-    priority: 3,
-    currentNode: '',
-    location: '',
-    assignedUserId: undefined,
-    dueAt: '',
-    details: {}
-  };
-}
-
-function resetRecordForm() {
-  Object.assign(recordForm, emptyRecordForm());
-  selectedPatient.value = null;
-  patientOptions.value = [];
-  moduleDefinition.value.details.forEach(field => {
-    recordForm.details[field.key] = '';
-  });
-  formRef.value?.clearValidate();
-}
-
-function formatDateTime(value?: string) {
-  if (!value) return '未设置';
-  const date = new Date(value.replace(' ', 'T'));
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat('zh-CN', {
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false
-  }).format(date);
-}
-
-function toPickerValue(value?: string) {
-  return value ? value.replace(' ', 'T').slice(0, 19) : '';
-}
-
-function isOverdue(record: EmergencyRecord) {
-  if (!record.dueAt || record.closedAt) return false;
-  const dueAt = new Date(record.dueAt.replace(' ', 'T'));
-  return !Number.isNaN(dueAt.getTime()) && dueAt.getTime() < Date.now();
-}
-
-function tableRowIsOverdue(row: unknown) {
-  return isOverdue(row as EmergencyRecord);
-}
-
-function openTableRowDetail(row: unknown) {
-  openDetail(row as EmergencyRecord);
-}
-
-function detailNumberValue(key: string) {
-  const value = recordForm.details[key];
-  return typeof value === 'number' ? value : undefined;
-}
-
-function updateDetailNumber(key: string, value: number | undefined) {
-  recordForm.details[key] = value ?? '';
-}
-
-function priorityType(priority: number): 'danger' | 'warning' | 'primary' | 'info' {
-  if (priority === 1) return 'danger';
-  if (priority === 2) return 'warning';
-  if (priority === 3) return 'primary';
-  return 'info';
-}
-
-function detailLabel(key: string) {
-  return emergencyModules.flatMap(item => item.details).find(field => field.key === key)?.label || key;
-}
-
-function displayDetailValue(value: unknown) {
-  if (value === undefined || value === null || value === '') return '未设置';
-  return typeof value === 'object' ? JSON.stringify(value) : String(value);
-}
-
-function eventLabel(eventType: string) {
-  if (eventType === 'STATUS_CHANGED') return '状态流转';
-  return moduleDefinition.value.eventTypes.find(item => item.value === eventType)?.label || eventType;
-}
-
-function apiErrorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
-}
-
-async function loadList() {
-  loading.value = true;
-  errorMessage.value = '';
-  permissionDenied.value = false;
-  try {
-    const data = await listEmergencyRecords(apiContext.value, resource.value, {
-      keyword: filters.keyword.trim() || undefined,
-      status: filters.status || undefined,
-      priority: filters.priority,
-      pageNum: pageNum.value,
-      pageSize: pageSize.value
-    });
-    rows.value = data.rows;
-    total.value = data.total;
-    pageNum.value = data.pageNum;
-    pageSize.value = data.pageSize;
-    permissions.value = data.permissions;
-  } catch (error) {
-    rows.value = [];
-    total.value = 0;
-    if (error instanceof EmergencyCoordinationApiError && error.status === 403) {
-      permissionDenied.value = true;
-    } else {
-      errorMessage.value = apiErrorMessage(error, '急诊协同记录加载失败');
-    }
-  } finally {
-    loading.value = false;
-  }
-}
-
-async function loadSummary() {
-  summaryLoading.value = true;
-  try {
-    summary.value = await getEmergencySummary(apiContext.value);
-  } catch {
-    summary.value = [];
-  } finally {
-    summaryLoading.value = false;
-  }
-}
-
-async function refreshWorkspace() {
-  await Promise.all([loadList(), loadSummary()]);
-}
-
-function submitFilters() {
-  pageNum.value = 1;
-  void loadList();
-}
-
-function resetFilters() {
-  filters.keyword = '';
-  filters.status = '';
-  filters.priority = undefined;
-  pageNum.value = 1;
-  void loadList();
-}
-
-function changePage(nextPage: number) {
-  pageNum.value = nextPage;
-  void loadList();
-}
-
-function changePageSize(nextSize: number) {
-  pageSize.value = nextSize;
-  pageNum.value = 1;
-  void loadList();
-}
-
-async function loadDetail(recordId: number) {
-  detailLoading.value = true;
-  detailError.value = '';
-  try {
-    const [record, timeline] = await Promise.all([
-      getEmergencyRecord(apiContext.value, resource.value, recordId),
-      listEmergencyEvents(apiContext.value, resource.value, recordId)
-    ]);
-    selectedRecord.value = record;
-    events.value = Array.isArray(timeline) ? timeline : [];
-  } catch (error) {
-    detailError.value = apiErrorMessage(error, '记录详情加载失败');
-  } finally {
-    detailLoading.value = false;
-  }
-}
-
-function openDetail(record: EmergencyRecord) {
-  selectedRecord.value = record;
-  events.value = [];
-  detailOpen.value = true;
-  eventComposerOpen.value = false;
-  void loadDetail(record.recordId);
-}
-
-async function searchPatients(query: string) {
-  if (formMode.value === 'edit' || query.trim().length < 1) {
-    patientOptions.value = [];
-    return;
-  }
-  patientLoading.value = true;
-  try {
-    patientOptions.value = await searchEmergencyPatients(apiContext.value, query.trim());
-  } catch (error) {
-    patientOptions.value = [];
-    ElMessage.error(apiErrorMessage(error, '患者查询失败'));
-  } finally {
-    patientLoading.value = false;
-  }
-}
-
-function selectPatient(emgSeq?: number) {
-  selectedPatient.value = patientOptions.value.find(patient => patient.emgSeq === emgSeq) || null;
-}
-
-async function searchUsers(query = '') {
-  userLoading.value = true;
-  try {
-    userOptions.value = await searchEmergencyProjectUsers(apiContext.value, query);
-  } catch {
-    userOptions.value = [];
-  } finally {
-    userLoading.value = false;
-  }
-}
-
-function openCreate() {
-  if (!permissions.value.canCreate) return;
-  formMode.value = 'create';
-  resetRecordForm();
-  formOpen.value = true;
-  void searchUsers();
-}
-
-function openEdit() {
-  const record = selectedRecord.value;
-  if (!record || !permissions.value.canUpdate) return;
-  formMode.value = 'edit';
-  resetRecordForm();
-  Object.assign(recordForm, {
-    emgSeq: record.emgSeq,
-    title: record.title,
-    priority: record.priority,
-    currentNode: record.currentNode || '',
-    location: record.location || '',
-    assignedUserId: record.assignedUserId || undefined,
-    dueAt: toPickerValue(record.dueAt),
-    details: Object.fromEntries(moduleDefinition.value.details.map(field => [field.key, String(record.details?.[field.key] ?? '')]))
-  });
-  selectedPatient.value = {emgSeq: record.emgSeq, cstNam: record.patientName, vstCad: record.visitCard};
-  patientOptions.value = [selectedPatient.value];
-  formOpen.value = true;
-  void searchUsers().then(() => {
-    if (record.assignedUserId && !userOptions.value.some(user => user.userId === record.assignedUserId)) {
-      userOptions.value.push({
-        userId: record.assignedUserId,
-        employeeNo: '',
-        userName: '',
-        realName: record.assignedName || `人员 ${record.assignedUserId}`,
-        departmentId: 0,
-        departmentName: ''
-      });
-    }
-  });
-}
-
-function normalizedDetails() {
-  return Object.fromEntries(
-    Object.entries(recordForm.details)
-      .map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value])
-      .filter(([, value]) => value !== '' && value !== undefined && value !== null)
-  );
-}
-
-async function saveRecord() {
-  if (!formRef.value || !(await formRef.value.validate().catch(() => false))) return;
-  const current = selectedRecord.value;
-  formSaving.value = true;
-  try {
-    const common = {
-      title: recordForm.title.trim(),
-      priority: recordForm.priority,
-      currentNode: recordForm.currentNode.trim(),
-      location: recordForm.location.trim(),
-      assignedUserId: recordForm.assignedUserId || 0,
-      dueAt: recordForm.dueAt || '',
-      details: normalizedDetails()
-    };
-    let saved: EmergencyRecord;
-    if (formMode.value === 'edit' && current) {
-      saved = await updateEmergencyRecord(apiContext.value, resource.value, current.recordId, {
-        ...common,
-        version: current.version
-      });
-    } else {
-      saved = await createEmergencyRecord(apiContext.value, resource.value, {
-        ...common,
-        emgSeq: Number(recordForm.emgSeq)
-      });
-    }
-    formOpen.value = false;
-    ElMessage.success(formMode.value === 'edit' ? '协同记录已更新' : '协同记录已创建');
-    await refreshWorkspace();
-    if (detailOpen.value) await loadDetail(saved.recordId);
-  } catch (error) {
-    if (error instanceof EmergencyCoordinationApiError && error.status === 409) {
-      ElMessage.warning('记录已被其他人员更新，已重新加载最新数据');
-      if (current) await loadDetail(current.recordId);
-    } else {
-      ElMessage.error(apiErrorMessage(error, '保存失败'));
-    }
-  } finally {
-    formSaving.value = false;
-  }
-}
-
-function toggleEventComposer() {
-  eventComposerOpen.value = !eventComposerOpen.value;
-  if (eventComposerOpen.value) {
-    eventForm.eventType = moduleDefinition.value.eventTypes[0]?.value || 'NOTE';
-    eventForm.node = selectedRecord.value?.currentNode || '';
-    eventForm.note = '';
-  }
-}
-
-async function appendEvent() {
-  const record = selectedRecord.value;
-  if (!record || !eventForm.eventType) return;
-  eventSaving.value = true;
-  try {
-    await appendEmergencyEvent(apiContext.value, resource.value, record.recordId, {
-      eventType: eventForm.eventType,
-      node: eventForm.node.trim(),
-      note: eventForm.note.trim(),
-      details: {},
-      version: record.version
-    });
-    eventComposerOpen.value = false;
-    ElMessage.success('事件已追加到时间轴');
-    await Promise.all([loadDetail(record.recordId), refreshWorkspace()]);
-  } catch (error) {
-    if (error instanceof EmergencyCoordinationApiError && error.status === 409) {
-      ElMessage.warning('记录版本已变化，已刷新最新时间轴');
-      await loadDetail(record.recordId);
-    } else {
-      ElMessage.error(apiErrorMessage(error, '追加事件失败'));
-    }
-  } finally {
-    eventSaving.value = false;
-  }
-}
-
-function openTransition(targetStatus: string) {
-  if (!selectedRecord.value) return;
-  transitionForm.targetStatus = targetStatus;
-  transitionForm.currentNode = selectedRecord.value.currentNode || '';
-  transitionForm.note = '';
-  transitionOpen.value = true;
-}
-
-async function submitTransition() {
-  const record = selectedRecord.value;
-  if (!record || !transitionForm.targetStatus) return;
-  transitionSaving.value = true;
-  try {
-    await transitionEmergencyRecord(apiContext.value, resource.value, record.recordId, {
-      targetStatus: transitionForm.targetStatus,
-      currentNode: transitionForm.currentNode.trim(),
-      note: transitionForm.note.trim(),
-      details: {},
-      version: record.version
-    });
-    transitionOpen.value = false;
-    ElMessage.success(`状态已更新为“${emergencyStatusLabel(transitionForm.targetStatus)}”`);
-    await Promise.all([loadDetail(record.recordId), refreshWorkspace()]);
-  } catch (error) {
-    if (error instanceof EmergencyCoordinationApiError && error.status === 409) {
-      ElMessage.warning('记录已被其他人员更新，已刷新最新状态');
-      transitionOpen.value = false;
-      await loadDetail(record.recordId);
-    } else {
-      ElMessage.error(apiErrorMessage(error, '状态流转失败'));
-    }
-  } finally {
-    transitionSaving.value = false;
-  }
-}
 
 watch(resource, async () => {
   pageNum.value = 1;
