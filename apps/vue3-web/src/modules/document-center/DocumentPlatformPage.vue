@@ -1,151 +1,45 @@
 <script setup lang="ts">
+import {type Props, type ViewKey, type TemplateDesignerRegion, type TemplateLoadOptions, type TemplateSaveOptions, type TemplateDesignerRouteSnapshot, type TemplateInfoRequestSnapshot, UNSAVED_DOCUMENT_MESSAGE, UNSAVED_TEMPLATE_MESSAGE, DEFAULT_TEMPLATE_BODY_HTML, DEFAULT_TEMPLATE_PRINT_CSS, DEFAULT_TEMPLATE_PROTECTED_FIELDS, permissionOptions, templateRegionOptions, commonTemplateTypes, errorText, statusLabel, statusClass, paperLabel, formatDate, escapeHtml} from './composables/document-platform-shared';
+import {useTemplatePermissions} from './composables/useTemplatePermissions';
+import {useEditorInsertions} from './composables/useEditorInsertions';
+import {useKnowledgeImport} from './composables/useKnowledgeImport';
+import {useScoreImport} from './composables/useScoreImport';
+import {usePatientImport} from './composables/usePatientImport';
 import {computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, useId, watch} from 'vue';
 import {onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter} from 'vue-router';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import {Editor, EditorContent} from '@tiptap/vue-3';
-import {NodeSelection} from '@tiptap/pm/state';
-import {listGradeRecords, type GradeformsMode, type GradeRecord} from '@emis/plugin-gradeforms/client';
-import type {AuthUser} from '@emis/shared-store';
 import {EmisDrawer} from '@emis/ui-vue';
-import {ElAlert, ElButton, ElCheckbox, ElCheckboxGroup, ElEmpty, ElInput, ElInputNumber, ElMessage, ElMessageBox, ElOption, ElSelect, ElSkeleton, ElSwitch} from 'element-plus';
+import {ElAlert, ElButton, ElCheckbox, ElCheckboxGroup, ElEmpty, ElInput, ElMessage, ElMessageBox, ElOption, ElSelect, ElSkeleton} from 'element-plus';
 import {Back, Calendar, Check, Clock, Delete, Document, EditPen, Files, Grid, Lock, Plus, Printer, Refresh, Search, View} from '@element-plus/icons-vue';
-import {
-  DocumentCenterApiError, getDocument, getKnowledgeBaseNodes, getRenderJob, getRenderJobFile, getTemplate, listDocuments,
-  listKnowledgeBaseLibraries, listPatientExamResults, listPatientVitalSigns, listProjectDepartments, listProjectRoles, listRenderJobs,
-  listTemplates, publishTemplate,
-  renderDocument, saveDocument, saveTemplate, updateTemplatePermissions,
-  type DocumentCenterContext, type DocumentCenterDepartment, type DocumentCenterRole, type DocumentTemplatePermission, type DocumentRecord,
-  type DocumentStatus, type DocumentTemplate, type KnowledgeBaseLibrary, type KnowledgeBaseNode, type PaperSize,
-  type PatientExamResult, type PatientVitalSign, type RenderJob, type TemplateStatus
-} from './document-center-api';
+import {DocumentCenterApiError, getDocument, getRenderJob, getRenderJobFile, getTemplate, listDocuments, listProjectDepartments, listRenderJobs, listTemplates, publishTemplate, renderDocument, saveDocument, saveTemplate, type DocumentCenterContext, type DocumentCenterDepartment, type DocumentRecord, type DocumentStatus, type DocumentTemplate, type RenderJob} from './document-center-api';
 import DocumentEditorToolbar from './DocumentEditorToolbar.vue';
-import type {DocumentBarcodeInsertPayload} from './DocumentBarcodeDialog.vue';
 import DocumentKnowledgeImportDialog, {
   type DocumentKnowledgeItem,
   type DocumentKnowledgeKind,
   type DocumentKnowledgeSearchPayload
 } from './DocumentKnowledgeImportDialog.vue';
-import type {DocumentQrCodeInsertPayload} from './DocumentQrCodeDialog.vue';
 import DocumentReadonlyView from './DocumentReadonlyView.vue';
 import DocumentScoreImportDialog, {
   type DocumentNrsFaceInsertPayload,
   type DocumentScoreImportRecord
 } from './DocumentScoreImportDialog.vue';
-import type {DocumentSignatureInsertPayload} from './DocumentSignatureDialog.vue';
 import MenstrualHistoryDialog, {type MenstrualHistoryInsertPayload} from './MenstrualHistoryDialog.vue';
 import PeriodontalChartDrawer from './PeriodontalChartDrawer.vue';
-import {
-  createDocumentFormattingExtensions,
-  documentPositionIsClinicalEditable,
-  documentSelectionIsClinicalEditable,
-  type DocumentImageAttributes
-} from './document-editor-extensions';
-import {createDocumentTextBoxContent, DOCUMENT_TEXT_BOX_HINT} from './document-text-box';
-import {
-  composeDocumentTemplateBodyHtml,
-  createProtectedImportHtml,
-  isComposedDocumentTemplateHtml,
-  isLegacyWholePageDocumentHtml,
-  protectLegacyImportedContentHtml,
-  upgradeComposedDocumentTemplateHtml,
-  upgradeLegacyWholePageDocumentHtml,
-  type DocumentProtectedSourceKind
-} from './document-protected-content';
-import {normalizeDocumentEditorHtml, renderPageTokens, sanitizeDocumentHtml} from './document-rendering';
-import {renderMenstrualHistoryHtml} from './menstrual-history';
-import {
-  periodontalChartScaleForContentWidth,
-  type PeriodontalChartMode
-} from './periodontal-chart';
+import {createDocumentFormattingExtensions, documentSelectionIsClinicalEditable} from './document-editor-extensions';
+import {composeDocumentTemplateBodyHtml, isComposedDocumentTemplateHtml, isLegacyWholePageDocumentHtml, protectLegacyImportedContentHtml, upgradeComposedDocumentTemplateHtml, upgradeLegacyWholePageDocumentHtml} from './document-protected-content';
+import {normalizeDocumentEditorHtml, renderPageTokens} from './document-rendering';
+import {periodontalChartScaleForContentWidth} from './periodontal-chart';
 import DocumentTemplateMaintenanceLayout from './DocumentTemplateMaintenanceLayout.vue';
 import DocumentTemplateCreateDialog, {
   type DocumentTemplateCreateMetadata,
   type DocumentTemplateInfoMetadata,
   type DocumentTemplateInfoMode
 } from './DocumentTemplateCreateDialog.vue';
-import type {
-  DocumentTemplateMaintenanceFilter,
-  DocumentTemplateMaintenanceMode,
-  DocumentTemplateMaintenanceQuery,
-  DocumentTemplateMaintenanceRow,
-  DocumentTemplateMaintenanceStatusChange
-} from './document-template-maintenance';
-import {allDefinitionFields, assessmentDefinitionMap, recordFields} from '../gradeforms/assessment-data';
-import type {AssessmentDefinition, AssessmentField, AssessmentValue, AssessmentValues} from '../gradeforms/assessment-types';
-import {
-  getPreTriageDictionaries,
-  getPreTriagePatientByEmgSeq,
-  lookupPreTriagePatient,
-  preTriageOptionLabel,
-  preTriageOptionValue,
-  type PreTriageDictionaryOption
-} from '../pre-triage/pre-triage-api';
-import {getNrsPainLevel, NRS_TYPE_OPTIONS} from '../pre-triage/pre-triage-nrs';
-import {
-  createTemplateDesignerCss, DOCUMENT_FOOTER_HEIGHT_MM, DOCUMENT_HEADER_HEIGHT_MM, measureTemplatePagination,
-  resolveTemplatePaperLayout, synchronizeTemplatePageCss
-} from './template-paper-layout';
+import type {DocumentTemplateMaintenanceFilter, DocumentTemplateMaintenanceMode, DocumentTemplateMaintenanceQuery, DocumentTemplateMaintenanceRow, DocumentTemplateMaintenanceStatusChange} from './document-template-maintenance';
+import {createTemplateDesignerCss, DOCUMENT_FOOTER_HEIGHT_MM, DOCUMENT_HEADER_HEIGHT_MM, measureTemplatePagination, resolveTemplatePaperLayout, synchronizeTemplatePageCss} from './template-paper-layout';
 
-type Props = {projectId: string; apiBaseUrl: string; accessToken?: string; user?: AuthUser | null; embedded?: boolean; templateDesignerOnly?: boolean};
-type ViewKey = 'workspace' | 'editor' | 'templates' | 'template-designer' | 'rendering';
-type TemplateDesignerRegion = 'body' | 'header' | 'footer';
-type EditorInsertTarget = 'document' | 'template';
-type PermissionAction = 'create' | 'delete' | 'update' | 'query' | 'import' | 'export';
-type PatientImportKind = 'vitals' | 'exam' | 'imaging';
-type PatientImportItem = {id: string; title: string; meta: string; summary: string; html: string};
-type DocumentTableOptions = {rows: number; cols: number; withHeaderRow: boolean};
-type TemplateLoadOptions = {refreshCatalog?: boolean};
-type TemplateSaveOptions = {updateRoute?: boolean; showSuccess?: boolean};
-type TemplateDesignerRouteSnapshot = {
-  path: string;
-  fullPath: string;
-  templateId: number;
-  templateCode: string;
-  projectId: string;
-  apiBaseUrl: string;
-  accessToken?: string;
-};
-type TemplateInfoRequestSnapshot = {
-  sequence: number;
-  fullPath: string;
-  projectId: string;
-  apiBaseUrl: string;
-  accessToken?: string;
-};
-const UNSAVED_DOCUMENT_MESSAGE = '文书还未保存，确定要刷新页面吗？';
-const UNSAVED_TEMPLATE_MESSAGE = '模板还未保存，确定要关闭吗？';
-const DEFAULT_TEMPLATE_BODY_HTML = '<article><h1 data-template-fixed-field="document-title">{{document.title}}</h1><p data-template-fixed-field="patient-summary"><strong>患者：</strong>{{patient.name}}　<strong>就诊号：</strong>{{patient.visitNo}}　<strong>记录日期：</strong>{{document.date}}</p><hr><h2 data-template-fixed-field="chief-complaint">主诉</h2><div>{{document.content}}</div><hr><p data-template-fixed-field="author-summary"><strong>记录医师：</strong>{{doctor.name}}　<strong>记录时间：</strong>{{document.date}}</p></article>';
-const DEFAULT_TEMPLATE_PRINT_CSS = 'body { font-family: serif; font-size: 14px; line-height: 1.7; }\nh1 { text-align: center; font-size: 22px; }';
-const DEFAULT_TEMPLATE_PROTECTED_FIELDS = [
-  {id: 'document-title', label: '文书标题', kind: 'template', source: 'bodyHtml', locked: true, allowRemarks: false},
-  {id: 'patient-summary', label: '患者信息', kind: 'template', source: 'bodyHtml', locked: true, allowRemarks: false},
-  {id: 'chief-complaint', label: '主诉', kind: 'template', source: 'bodyHtml', locked: true, allowRemarks: false},
-  {id: 'author-summary', label: '记录医师与时间', kind: 'template', source: 'bodyHtml', locked: true, allowRemarks: false}
-] satisfies DocumentTemplate['protectedFields'];
-const SURGERY_KNOWLEDGE_PATTERN = /(?:手术|术式|手术编码|cm3|icd[-_ ]?9[-_ ]?pcs|operation|surgery|procedure)/i;
-const DISEASE_KNOWLEDGE_PATTERN = /(?:疾病|诊断|病种|icd[-_ ]?10|disease|diagnos)/i;
-const KNOWLEDGE_SEARCH_OPTION_LIMIT = 80;
-const KNOWLEDGE_CATEGORY_RESULT_LIMIT = 160;
-const GRADEFORM_MODES: GradeformsMode[] = ['braden', 'rating', 'sys-assess'];
-const permissionOptions: Array<{key: PermissionAction; label: string; bit: number}> = [
-  {key: 'create', label: '增', bit: 1},
-  {key: 'delete', label: '删', bit: 3},
-  {key: 'update', label: '改', bit: 2},
-  {key: 'query', label: '查', bit: 0},
-  {key: 'import', label: '导入', bit: 5},
-  {key: 'export', label: '导出', bit: 4}
-];
-const templateRegionOptions: Array<{value: TemplateDesignerRegion; label: string}> = [
-  {value: 'body', label: '正文'},
-  {value: 'header', label: '页眉'},
-  {value: 'footer', label: '页脚'}
-];
-const commonTemplateTypes = [
-  '门急诊病历', '急诊留观记录', '会诊记录', '病案首页', '入院记录', '出院记录', '住院医嘱', '手术记录',
-  '检查记录', '检验记录', '病理报告', '病程记录', '首次病程', '日常病程', '体温单', '护理记录',
-  '评估量表', '知情同意书', '出院小结', '死亡记录', '行业规范标准', '其他'
-] as const;
 const props = defineProps<Props>();
 const route = useRoute();
 const router = useRouter();
@@ -196,16 +90,6 @@ const templatePublishing = ref(false);
 const isRendering = ref(false);
 const templateSwitching = ref(false);
 const serviceError = ref('');
-const permissionDrawerVisible = ref(false);
-const permissionSaving = ref(false);
-const permissionError = ref('');
-const roleLoading = ref(false);
-const roleError = ref('');
-const roles = ref<DocumentCenterRole[]>([]);
-const templatePermissions = ref<DocumentTemplatePermission[]>([]);
-const permissionRoleId = ref<number>();
-const permissionActions = ref<PermissionAction[]>([]);
-const permissionBaseMask = ref('0000000');
 const templateCreateDialogVisible = ref(false);
 const templateCreating = ref(false);
 const templateCreateError = ref('');
@@ -214,46 +98,9 @@ const templateInfoTarget = ref<DocumentTemplate>();
 const templateInfoLoadingId = ref<number>();
 const templateDirty = ref(false);
 let componentMounted = false;
-const contextMenu = reactive({visible: false, x: 0, y: 0, insertPos: 0});
-const contextMenuElement = ref<HTMLElement>();
-const periodontalDrawerVisible = ref(false);
-const periodontalInsertTarget = ref<EditorInsertTarget>('document');
-const periodontalChartMode = ref<PeriodontalChartMode>('periodontal');
-const menstrualHistoryDialogVisible = ref(false);
-const menstrualHistoryInsertTarget = ref<EditorInsertTarget>('document');
 const readonlyDrawerVisible = ref(false);
 const readonlyLoading = ref(false);
 const readonlyDocument = ref<DocumentRecord>();
-const importDrawerVisible = ref(false);
-const importLoading = ref(false);
-const importError = ref('');
-const importKind = ref<PatientImportKind>('vitals');
-const importItems = ref<PatientImportItem[]>([]);
-const selectedImportIds = ref<string[]>([]);
-const importSourceKey = ref('');
-const knowledgeDialogVisible = ref(false);
-const knowledgeInsertTarget = ref<EditorInsertTarget>('document');
-const surgeryKnowledgeLoading = ref(false);
-const diseaseKnowledgeLoading = ref(false);
-const surgeryKnowledgeError = ref('');
-const diseaseKnowledgeError = ref('');
-const surgeryKnowledgeItems = ref<DocumentKnowledgeItem[]>([]);
-const diseaseKnowledgeItems = ref<DocumentKnowledgeItem[]>([]);
-let knowledgeSession = 0;
-let surgeryKnowledgeRequestSequence = 0;
-let diseaseKnowledgeRequestSequence = 0;
-let knowledgeLibrariesCache: KnowledgeBaseLibrary[] | undefined;
-let surgeryKnowledgeAbortController: AbortController | undefined;
-let diseaseKnowledgeAbortController: AbortController | undefined;
-const scoreDialogVisible = ref(false);
-const scoreInsertTarget = ref<EditorInsertTarget>('document');
-const scoreLoading = ref(false);
-const scoreError = ref('');
-const scoreImportRecords = ref<DocumentScoreImportRecord[]>([]);
-let scoreRequestSequence = 0;
-let roleRequestSequence = 0;
-let importRequestSequence = 0;
-let protectedImportInstanceSequence = 0;
 let templateCatalogRequestSequence = 0;
 let templatePageRequestSequence = 0;
 let templateDesignerLoadSequence = 0;
@@ -297,6 +144,48 @@ const templateDraft = reactive<Omit<Partial<DocumentTemplate>, 'margins'> & Pick
   footerHtml: '',
   bodyHtml: '',
   printCss: ''
+});
+const {
+  normalizedPermissionMask, invalidateRoleRequests, permissionDrawerVisible, permissionSaving, permissionError, roleLoading, roleError, roles, templatePermissions,
+  permissionRoleId, permissionActions, permissionBaseMask, permissionMaskPreview, permissionRoleOptions,
+  missingPermissionRoles, roleLabel, selectPermissionRole, loadRoles, openPermissionDrawer,
+  applySavedPermissions, persistPermissions, savePermissions, removePermission
+} = useTemplatePermissions({context, props, selectedTemplateId, templates, templateDraft});
+const {
+  contextMenu, contextMenuElement, periodontalDrawerVisible, periodontalInsertTarget, periodontalChartMode,
+  menstrualHistoryDialogVisible, menstrualHistoryInsertTarget, nextProtectedImportInstanceId,
+  documentPositionIsEditable, closeContextMenu, finishEditorInsertion, insertDocumentDate, insertDocumentTextBox,
+  insertDocumentCheckbox, insertDocumentRadio, insertDocumentImage, insertDocumentQrCode, insertDocumentBarcode,
+  insertDocumentSignature, finishTemplateInsertion, insertTemplateDate, insertTemplateTextBox, insertTemplateCheckbox,
+  insertTemplateRadio, insertTemplateImage, insertTemplateQrCode, insertTemplateBarcode, insertTemplateSignature,
+  insertDocumentTable, insertTemplateTable, insertDocumentTableFromContextMenu, openPeriodontalChart,
+  openPeriodontalChartAtSelection, openPermanentDentitionChartAtSelection, openTemplatePeriodontalChart,
+  openTemplatePermanentDentitionChart, insertPeriodontalChart, openMenstrualHistory, openMenstrualHistoryAtSelection,
+  openTemplateMenstrualHistory, insertMenstrualHistory, openDocumentContextMenu, openDocumentKeyboardContextMenu,
+  navigateContextMenu, handleContextMenuPointerDown, handleContextMenuKeydown
+} = useEditorInsertions({
+  editor, templateEditor, templateEditorRevision, documentDraft, isDirty, templateDesignerRegion,
+  scheduleDocumentPagination, scheduleTemplatePagination, setTemplateRegionHtml, synchronizeTemplatePrintCss
+});
+const {
+  knowledgeDialogVisible, knowledgeInsertTarget, surgeryKnowledgeLoading, diseaseKnowledgeLoading,
+  surgeryKnowledgeError, diseaseKnowledgeError, surgeryKnowledgeItems, diseaseKnowledgeItems,
+  isRequestContextCurrent, closeKnowledgeDialog, abortKnowledgeSearches, cancelKnowledgeSearch, invalidateKnowledgeImport, searchKnowledgeContents,
+  openKnowledgeImport, insertHtmlFragments, insertKnowledgeContents
+} = useKnowledgeImport({context, props, editor, templateEditor, closeContextMenu, finishEditorInsertion, finishTemplateInsertion});
+const {
+  cancelScoreImport, scoreDialogVisible, scoreInsertTarget, scoreLoading, scoreError, scoreImportRecords,
+  invalidateScoreImport, openScoreImport, insertScoreRecords, insertDocumentNrsFace
+} = useScoreImport({
+  context, patientContext, documentDraft, editor, templateEditor, closeContextMenu,
+  finishEditorInsertion, finishTemplateInsertion, insertHtmlFragments, isRequestContextCurrent
+});
+const {
+  cancelPatientImportRequest, importDrawerVisible, importLoading, importError, importKind, importItems, selectedImportIds, importSourceKey,
+  importDrawerTitle, invalidatePatientImport, openPatientImport, insertSelectedPatientData
+} = usePatientImport({
+  context, props, patientContext, documentDraft, editor, selectedDocumentId, isDirty, contextMenu,
+  closeContextMenu, documentPositionIsEditable, nextProtectedImportInstanceId
 });
 const hasUnsavedChanges = computed(() => isDirty.value || (templateDesignerActive.value && templateDirty.value));
 const publishedTemplates = computed(() => templates.value.filter(item => item.status === 'PUBLISHED').length);
@@ -403,19 +292,6 @@ const templateDepartmentFilters = computed<DocumentTemplateMaintenanceFilter[]>(
 const documentTemplateOptions = computed(() => templates.value.filter(template => (
   (template.status === 'PUBLISHED' && template.enabled !== false) || template.id === documentDraft.templateId
 )));
-const permissionMaskPreview = computed(() => permissionMaskForActions(permissionBaseMask.value, permissionActions.value));
-const permissionRoleOptions = computed(() => roles.value.filter(role => (
-  role.status === '0' || templatePermissions.value.some(permission => permission.roleId === role.roleId)
-)));
-const missingPermissionRoles = computed(() => templatePermissions.value.filter(permission => (
-  !roles.value.some(role => role.roleId === permission.roleId)
-)));
-const importDrawerTitle = computed(() => ({vitals: '导入生命体征', exam: '导入检查检验', imaging: '导入影像检查'}[importKind.value]));
-function errorText(error: unknown, fallback: string) { return error instanceof DocumentCenterApiError ? error.message : error instanceof Error ? error.message : fallback; }
-function statusLabel(status: TemplateStatus | DocumentStatus) { return {DRAFT: '草稿', PUBLISHED: '已发布', ARCHIVED: '已归档', FINAL: '已定稿', VOID: '已作废', RENDERING: '渲染中', READY: '可打印'}[status] || status; }
-function statusClass(status: string) { return 'is-' + status.toLowerCase(); }
-function paperLabel(size: PaperSize) { return {A3: 'A3', A4: 'A4', LABEL: '标签纸'}[size]; }
-function formatDate(value?: string) { return value ? value.replace('T', ' ').slice(0, 16) : '未记录'; }
 function setView(value: ViewKey) { activeView.value = value; }
 function handleBeforeUnload(event: BeforeUnloadEvent) {
   if (!hasUnsavedChanges.value) return;
@@ -436,63 +312,6 @@ async function refreshAllWithConfirmation() {
     }
   }
   await loadAll();
-}
-function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, character => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[character] || character));
-}
-function normalizedPermissionMask(value?: string) {
-  const mask = String(value || '').trim();
-  return (/^[01]{4,64}$/.test(mask) ? mask : '0000000').padStart(7, '0');
-}
-function permissionActionsFromMask(mask: string) {
-  const normalized = normalizedPermissionMask(mask);
-  return permissionOptions.filter(option => normalized.at(-1 - option.bit) === '1').map(option => option.key);
-}
-function permissionMaskForActions(baseMask: string, actions: PermissionAction[]) {
-  const characters = normalizedPermissionMask(baseMask).split('');
-  const enabled = new Set(actions);
-  permissionOptions.forEach(option => {
-    characters[characters.length - 1 - option.bit] = enabled.has(option.key) ? '1' : '0';
-  });
-  return characters.join('');
-}
-function roleLabel(roleId: number) {
-  const role = roles.value.find(item => item.roleId === roleId);
-  return role ? `${role.roleName || '未命名角色'}${role.roleKey ? ` · ${role.roleKey}` : ''}${role.status === '0' ? '' : '（停用）'}` : `角色 #${roleId}`;
-}
-function selectPermissionRole(value?: number) {
-  permissionRoleId.value = value;
-  const existing = templatePermissions.value.find(item => item.roleId === value);
-  permissionBaseMask.value = normalizedPermissionMask(existing?.permissionMask);
-  permissionActions.value = permissionActionsFromMask(permissionBaseMask.value);
-}
-async function loadRoles() {
-  const sequence = ++roleRequestSequence;
-  const projectId = props.projectId;
-  roleLoading.value = true;
-  roleError.value = '';
-  try {
-    const result = await listProjectRoles(context.value);
-    if (sequence !== roleRequestSequence || props.projectId !== projectId) return;
-    roles.value = result;
-  } catch (error) {
-    if (sequence !== roleRequestSequence || props.projectId !== projectId) return;
-    roles.value = [];
-    roleError.value = errorText(error, '角色列表加载失败');
-  } finally {
-    if (sequence === roleRequestSequence) roleLoading.value = false;
-  }
-}
-async function openPermissionDrawer() {
-  if (!selectedTemplateId.value) {
-    ElMessage.warning('请先保存并选择一个模板。');
-    return;
-  }
-  permissionDrawerVisible.value = true;
-  permissionError.value = '';
-  if (!roles.value.length) await loadRoles();
-  const firstRoleId = templatePermissions.value[0]?.roleId || roles.value.find(role => role.status === '0')?.roleId;
-  selectPermissionRole(firstRoleId);
 }
 function documentTitleForTemplate(template: DocumentTemplate) {
   const patientName = patientContext.value.patientName.trim();
@@ -1358,1084 +1177,6 @@ function mountEditor(content: string) {
 function markDocumentDirty() {
   if (activeView.value === 'editor' && documentDraft.templateId) isDirty.value = true;
 }
-function nextProtectedImportInstanceId(kind: DocumentProtectedSourceKind) {
-  protectedImportInstanceSequence += 1;
-  return `${kind}-${Date.now().toString(36)}-${protectedImportInstanceSequence.toString(36)}`;
-}
-function documentPositionIsEditable(instance: Editor, position: number) {
-  return documentPositionIsClinicalEditable(instance.state.doc, position);
-}
-function closeContextMenu() {
-  contextMenu.visible = false;
-}
-function finishEditorInsertion(message: string) {
-  const instance = editor.value;
-  if (!instance) return;
-  documentDraft.contentHtml = instance.getHTML();
-  isDirty.value = true;
-  scheduleDocumentPagination();
-  ElMessage.success(message);
-}
-function insertDocumentDate(text: string) {
-  const instance = editor.value;
-  if (!instance || !text.trim()) return;
-  if (!instance.chain().focus().insertContent(text).run()) return;
-  finishEditorInsertion('日期已插入');
-}
-function insertDocumentTextBox() {
-  const instance = editor.value;
-  if (!instance) return;
-  const {from, to} = instance.state.selection;
-  const selectedText = from === to ? '' : instance.state.doc.textBetween(from, to, ' ').trim();
-  const innerText = selectedText || DOCUMENT_TEXT_BOX_HINT;
-  const inserted = instance.chain().focus().insertContent(createDocumentTextBoxContent(innerText)).run();
-  if (!inserted) return;
-  instance.commands.setTextSelection({from: from + 1, to: from + 1 + innerText.length});
-  finishEditorInsertion('文本框已插入，可直接输入内容');
-}
-function insertDocumentCheckbox() {
-  const instance = editor.value;
-  if (!instance) return;
-  if (!instance.chain().focus().insertDocumentCheckbox().insertContent(' ').run()) return;
-  finishEditorInsertion('复选框已插入');
-}
-function insertDocumentRadio() {
-  const instance = editor.value;
-  if (!instance) return;
-  if (!instance.chain().focus().insertDocumentRadio().insertContent(' ').run()) return;
-  finishEditorInsertion('单选框已插入');
-}
-function insertDocumentImage(attributes: DocumentImageAttributes, message: string) {
-  const instance = editor.value;
-  if (!instance) return;
-  const inserted = instance.chain().focus().insertDocumentImage(attributes).insertContent(' ').run();
-  if (!inserted) {
-    ElMessage.error('当前插入位置不可用，请将光标放在正文段落中。');
-    return;
-  }
-  finishEditorInsertion(message);
-}
-function insertDocumentQrCode(payload: DocumentQrCodeInsertPayload) {
-  insertDocumentImage({...payload, kind: 'qrcode'}, '二维码已插入');
-}
-function insertDocumentBarcode(payload: DocumentBarcodeInsertPayload) {
-  insertDocumentImage({...payload, kind: 'barcode'}, '条形码已插入');
-}
-function insertDocumentSignature(payload: DocumentSignatureInsertPayload) {
-  const width = Math.min(260, payload.width);
-  const height = Math.max(1, Math.round(payload.height * width / payload.width));
-  insertDocumentImage({...payload, width, height, kind: 'signature'}, '手写签名已插入');
-}
-function finishTemplateInsertion(message: string) {
-  const instance = templateEditor.value;
-  if (!instance) return;
-  setTemplateRegionHtml(templateDesignerRegion.value, instance.getHTML());
-  templateEditorRevision.value += 1;
-  synchronizeTemplatePrintCss();
-  scheduleTemplatePagination();
-  ElMessage.success(message);
-}
-function insertTemplateDate(text: string) {
-  const instance = templateEditor.value;
-  if (!instance || !text.trim() || !instance.chain().focus().insertContent(text).run()) return;
-  finishTemplateInsertion('日期已插入模板');
-}
-function insertTemplateTextBox() {
-  const instance = templateEditor.value;
-  if (!instance) return;
-  const {from, to} = instance.state.selection;
-  const selectedText = from === to ? '' : instance.state.doc.textBetween(from, to, ' ').trim();
-  const innerText = selectedText || DOCUMENT_TEXT_BOX_HINT;
-  if (!instance.chain().focus().insertContent(createDocumentTextBoxContent(innerText)).run()) return;
-  instance.commands.setTextSelection({from: from + 1, to: from + 1 + innerText.length});
-  finishTemplateInsertion('文本框已插入模板');
-}
-function insertTemplateCheckbox() {
-  if (!templateEditor.value?.chain().focus().insertDocumentCheckbox().insertContent(' ').run()) return;
-  finishTemplateInsertion('复选框已插入模板');
-}
-function insertTemplateRadio() {
-  if (!templateEditor.value?.chain().focus().insertDocumentRadio().insertContent(' ').run()) return;
-  finishTemplateInsertion('单选框已插入模板');
-}
-function insertTemplateImage(attributes: DocumentImageAttributes, message: string) {
-  if (!templateEditor.value?.chain().focus().insertDocumentImage(attributes).insertContent(' ').run()) {
-    ElMessage.error('当前模板插入位置不可用，请把光标放在正文段落中。');
-    return;
-  }
-  finishTemplateInsertion(message);
-}
-function insertTemplateQrCode(payload: DocumentQrCodeInsertPayload) {
-  insertTemplateImage({...payload, kind: 'qrcode'}, '二维码已插入模板');
-}
-function insertTemplateBarcode(payload: DocumentBarcodeInsertPayload) {
-  insertTemplateImage({...payload, kind: 'barcode'}, '条形码已插入模板');
-}
-function insertTemplateSignature(payload: DocumentSignatureInsertPayload) {
-  const width = Math.min(260, payload.width);
-  const height = Math.max(1, Math.round(payload.height * width / payload.width));
-  insertTemplateImage({...payload, width, height, kind: 'signature'}, '手写签名已插入模板');
-}
-function insertDocumentTableAtPosition(options: DocumentTableOptions, position?: number) {
-  const instance = editor.value;
-  if (!instance) return;
-  const chain = instance.chain().focus();
-  if (position !== undefined) {
-    const maxPosition = instance.state.doc.content.size;
-    chain.setTextSelection(Math.max(1, Math.min(position, maxPosition)));
-  }
-  const inserted = chain.insertTable(options).run();
-  if (!inserted) {
-    ElMessage.error('当前插入位置不可用，请将光标放在正文段落中。');
-    return;
-  }
-  documentDraft.contentHtml = instance.getHTML();
-  isDirty.value = true;
-  scheduleDocumentPagination();
-  ElMessage.success(`已插入 ${options.rows}×${options.cols} 表格`);
-}
-function insertDocumentTable(options: DocumentTableOptions) {
-  insertDocumentTableAtPosition(options);
-}
-function insertTemplateTable(options: DocumentTableOptions) {
-  if (!templateEditor.value?.chain().focus().insertTable(options).run()) {
-    ElMessage.error('当前模板插入位置不可用，请把光标放在正文段落中。');
-    return;
-  }
-  finishTemplateInsertion(`已在模板中插入 ${options.rows}×${options.cols} 表格`);
-}
-function insertDocumentTableFromContextMenu() {
-  const position = contextMenu.insertPos;
-  closeContextMenu();
-  insertDocumentTableAtPosition({rows: 3, cols: 3, withHeaderRow: true}, position);
-}
-function openPeriodontalChart(target: EditorInsertTarget = 'document', mode: PeriodontalChartMode = 'periodontal') {
-  closeContextMenu();
-  periodontalInsertTarget.value = target;
-  periodontalChartMode.value = mode;
-  periodontalDrawerVisible.value = true;
-}
-function openPeriodontalChartAtSelection() {
-  const instance = editor.value;
-  if (!instance) return;
-  contextMenu.insertPos = instance.state.selection.from;
-  openPeriodontalChart('document', 'periodontal');
-}
-function openPermanentDentitionChartAtSelection() {
-  const instance = editor.value;
-  if (!instance) return;
-  contextMenu.insertPos = instance.state.selection.from;
-  openPeriodontalChart('document', 'permanent-dentition');
-}
-function openTemplatePeriodontalChart() {
-  if (!templateEditor.value) return;
-  openPeriodontalChart('template', 'periodontal');
-}
-function openTemplatePermanentDentitionChart() {
-  if (!templateEditor.value) return;
-  openPeriodontalChart('template', 'permanent-dentition');
-}
-function insertStructuredDocumentBlock(options: {
-  documentMessage: string;
-  html: string;
-  kind: DocumentProtectedSourceKind;
-  label: string;
-  target: EditorInsertTarget;
-  templateMessage: string;
-}) {
-  const target = options.target;
-  const instance = target === 'template' ? templateEditor.value : editor.value;
-  if (!instance) return;
-  const content = target === 'template'
-    ? options.html
-    : createProtectedImportHtml(options.html, {kind: options.kind, label: options.label});
-  const chain = instance.chain().focus();
-  if (target === 'document') {
-    const maxPosition = instance.state.doc.content.size;
-    const position = Math.max(1, Math.min(contextMenu.insertPos, maxPosition));
-    if (!documentPositionIsEditable(instance, position)) {
-      ElMessage.error('当前插入位置已不在可填写正文中，请重新选择。');
-      return;
-    }
-    chain.setTextSelection(position);
-  }
-  const inserted = chain.insertContent(content).run();
-  if (!inserted) {
-    ElMessage.error(target === 'template' ? '当前模板插入位置不可用。' : '当前插入位置不可用，请在正文中重新右键选择。');
-    return;
-  }
-  if (target === 'template') finishTemplateInsertion(options.templateMessage);
-  else finishEditorInsertion(options.documentMessage);
-}
-function insertPeriodontalChart(html: string) {
-  const isPermanentDentition = periodontalChartMode.value === 'permanent-dentition';
-  const label = isPermanentDentition ? '恒牙牙位图' : '牙周图';
-  insertStructuredDocumentBlock({
-    documentMessage: `${label}已作为只读内容插入，可在下方填写备注`,
-    html,
-    kind: isPermanentDentition ? 'permanent-dentition' : 'periodontal',
-    label,
-    target: periodontalInsertTarget.value,
-    templateMessage: `${label}已插入模板`
-  });
-}
-function openMenstrualHistory(target: EditorInsertTarget = 'document') {
-  closeContextMenu();
-  menstrualHistoryInsertTarget.value = target;
-  menstrualHistoryDialogVisible.value = true;
-}
-function openMenstrualHistoryAtSelection() {
-  const instance = editor.value;
-  if (!instance) return;
-  contextMenu.insertPos = instance.state.selection.from;
-  openMenstrualHistory('document');
-}
-function openTemplateMenstrualHistory() {
-  if (!templateEditor.value) return;
-  openMenstrualHistory('template');
-}
-function insertMenstrualHistory(payload: MenstrualHistoryInsertPayload) {
-  insertStructuredDocumentBlock({
-    documentMessage: '月经史已作为只读内容插入，可在下方填写备注',
-    html: renderMenstrualHistoryHtml(payload),
-    kind: 'menstrual-history',
-    label: '月经史',
-    target: menstrualHistoryInsertTarget.value,
-    templateMessage: '月经史已插入模板'
-  });
-}
-function openDocumentContextMenu(event: MouseEvent) {
-  const instance = editor.value;
-  const target = event.target;
-  if (!instance || !(target instanceof Element) || !target.closest('.ProseMirror')) return;
-  if (target.closest('[data-document-protected], [data-document-protected-note]')) return;
-  const position = instance.view.posAtCoords({left: event.clientX, top: event.clientY});
-  if (!position || !documentPositionIsEditable(instance, position.pos)) return;
-  event.preventDefault();
-  event.stopPropagation();
-  instance.chain().focus().setTextSelection(position.pos).run();
-  contextMenu.insertPos = position.pos;
-  contextMenu.x = Math.max(8, Math.min(event.clientX, window.innerWidth - 210));
-  contextMenu.y = Math.max(8, Math.min(event.clientY, window.innerHeight - 304));
-  contextMenu.visible = true;
-  void nextTick(() => contextMenuElement.value?.querySelector<HTMLButtonElement>('button')?.focus());
-}
-function openDocumentKeyboardContextMenu(event: KeyboardEvent) {
-  if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
-  const instance = editor.value;
-  if (!instance) return;
-  const selectedNode = instance.state.selection instanceof NodeSelection ? instance.state.selection.node : undefined;
-  if (selectedNode?.type.name === 'documentProtectedBlock' || selectedNode?.type.name === 'documentProtectedNote') return;
-  const position = instance.state.selection.from;
-  if (!documentPositionIsEditable(instance, position)) return;
-  event.preventDefault();
-  const coordinates = instance.view.coordsAtPos(position);
-  contextMenu.insertPos = position;
-  contextMenu.x = Math.max(8, Math.min(coordinates.left, window.innerWidth - 210));
-  contextMenu.y = Math.max(8, Math.min(coordinates.bottom, window.innerHeight - 304));
-  contextMenu.visible = true;
-  void nextTick(() => contextMenuElement.value?.querySelector<HTMLButtonElement>('button')?.focus());
-}
-function navigateContextMenu(event: KeyboardEvent) {
-  const buttons = Array.from(contextMenuElement.value?.querySelectorAll<HTMLButtonElement>('button') || []);
-  if (!buttons.length) return;
-  if (event.key === 'Escape') {
-    event.preventDefault();
-    event.stopPropagation();
-    closeContextMenu();
-    editor.value?.commands.focus();
-    return;
-  }
-  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-  event.preventDefault();
-  const currentIndex = Math.max(0, buttons.indexOf(document.activeElement as HTMLButtonElement));
-  const nextIndex = event.key === 'Home'
-    ? 0
-    : event.key === 'End'
-      ? buttons.length - 1
-      : (currentIndex + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
-  buttons[nextIndex]?.focus();
-}
-function handleContextMenuPointerDown(event: PointerEvent) {
-  if (!contextMenu.visible || contextMenuElement.value?.contains(event.target as Node)) return;
-  closeContextMenu();
-}
-function handleContextMenuKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') closeContextMenu();
-}
-function recordValue(record: Record<string, unknown>, ...keys: string[]) {
-  const sources = [record, record.fields].filter((value): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value)));
-  for (const source of sources) {
-    for (const key of keys) {
-      const direct = source[key];
-      if (direct !== undefined && direct !== null && String(direct).trim()) return String(direct).trim();
-      const matchedKey = Object.keys(source).find(candidate => candidate.toLowerCase() === key.toLowerCase());
-      const matched = matchedKey ? source[matchedKey] : undefined;
-      if (matched !== undefined && matched !== null && String(matched).trim()) return String(matched).trim();
-    }
-  }
-  return '';
-}
-function activeKnowledgeStatus(status?: string) {
-  const normalized = String(status || '').trim().toUpperCase();
-  return !normalized || normalized === '0' || normalized === 'ACTIVE' || normalized === 'ENABLED' || normalized === 'PUBLISHED';
-}
-function knowledgeCategories(library: KnowledgeBaseLibrary, node: KnowledgeBaseNode) {
-  const nodeText = [node.name, node.code, node.identifier, node.businessDomain, node.dictionaryType].filter(Boolean).join(' ');
-  const libraryText = [library.name, library.code, library.description].filter(Boolean).join(' ');
-  const categoriesFor = (source: string) => {
-    const categories: DocumentKnowledgeKind[] = [];
-    if (SURGERY_KNOWLEDGE_PATTERN.test(source)) categories.push('surgery');
-    if (DISEASE_KNOWLEDGE_PATTERN.test(source)) categories.push('disease');
-    return categories;
-  };
-  const libraryCategories = categoriesFor(libraryText);
-  return libraryCategories.length ? libraryCategories : categoriesFor(nodeText);
-}
-function knowledgeNodePath(node: KnowledgeBaseNode, nodes: readonly KnowledgeBaseNode[]) {
-  const nodesById = new Map(nodes.map(item => [item.nodeId, item]));
-  const names: string[] = [];
-  const visited = new Set<number>();
-  let current: KnowledgeBaseNode | undefined = node;
-  while (current && !visited.has(current.nodeId)) {
-    visited.add(current.nodeId);
-    if (current.name.trim()) names.unshift(current.name.trim());
-    current = current.parentId > 0 ? nodesById.get(current.parentId) : undefined;
-  }
-  return names.join(' / ');
-}
-function knowledgeImportItems(library: KnowledgeBaseLibrary, nodes: readonly KnowledgeBaseNode[]) {
-  const surgery: DocumentKnowledgeItem[] = [];
-  const disease: DocumentKnowledgeItem[] = [];
-  const surgeryKeys = new Set<string>();
-  const diseaseKeys = new Set<string>();
-  for (const node of nodes.filter(item => activeKnowledgeStatus(item.status))) {
-    const categories = knowledgeCategories(library, node);
-    if (!categories.length) continue;
-    const path = knowledgeNodePath(node, nodes);
-    const options = (node.options || []).filter(option => activeKnowledgeStatus(option.status));
-    const sources = options.map(option => ({
-      id: `${library.knowledgeBaseId}:${node.nodeId}:${option.optionId}`,
-      optionId: option.optionId,
-      title: String(option.text || option.value || node.name).trim(),
-      value: String(option.value || '').trim(),
-      comment: String(option.comment || '').trim(),
-      pinyinCode: String(option.pinyinCode || '').trim(),
-      wubiCode: String(option.wubiCode || '').trim()
-    }));
-    for (const source of sources) {
-      if (!source.title) continue;
-      const detail = [
-        library.name,
-        path,
-        source.value && source.value !== source.title ? `编码 ${source.value}` : '',
-        source.pinyinCode ? `拼音 ${source.pinyinCode}` : '',
-        source.wubiCode ? `五笔 ${source.wubiCode}` : '',
-        source.comment
-      ].filter(Boolean).join(' · ');
-      const content = `<p data-knowledge-base-id="${library.knowledgeBaseId}" data-knowledge-node-id="${node.nodeId}" data-knowledge-option-id="${escapeHtml(String(source.optionId))}" data-knowledge-option-value="${escapeHtml(source.value)}">${escapeHtml(source.title)}${source.comment ? `<br>${escapeHtml(source.comment)}` : ''}</p>`;
-      const item: DocumentKnowledgeItem = {
-        id: source.id,
-        optionId: source.optionId,
-        value: source.value,
-        title: source.title,
-        detail,
-        content
-      };
-      const dedupeKey = source.optionId > 0
-        ? `option:${source.optionId}`
-        : `value:${source.value.toLocaleLowerCase()}`;
-      for (const category of categories) {
-        const target = category === 'surgery' ? surgery : disease;
-        const keys = category === 'surgery' ? surgeryKeys : diseaseKeys;
-        if (keys.has(dedupeKey)) continue;
-        keys.add(dedupeKey);
-        target.push(item);
-      }
-    }
-  }
-  return {surgery, disease};
-}
-function dedupeKnowledgeItems(items: readonly DocumentKnowledgeItem[]) {
-  const seen = new Set<string>();
-  return items.filter(item => {
-    const optionId = String(item.optionId).trim();
-    const key = optionId ? `option:${optionId}` : `value:${item.value.trim().toLocaleLowerCase()}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  }).slice(0, KNOWLEDGE_CATEGORY_RESULT_LIMIT);
-}
-function setKnowledgeLoading(kind: DocumentKnowledgeKind, value: boolean) {
-  if (kind === 'surgery') surgeryKnowledgeLoading.value = value;
-  else diseaseKnowledgeLoading.value = value;
-}
-function setKnowledgeError(kind: DocumentKnowledgeKind, value: string) {
-  if (kind === 'surgery') surgeryKnowledgeError.value = value;
-  else diseaseKnowledgeError.value = value;
-}
-function setKnowledgeItems(kind: DocumentKnowledgeKind, value: DocumentKnowledgeItem[]) {
-  if (kind === 'surgery') surgeryKnowledgeItems.value = value;
-  else diseaseKnowledgeItems.value = value;
-}
-function nextKnowledgeRequestSequence(kind: DocumentKnowledgeKind) {
-  if (kind === 'surgery') return ++surgeryKnowledgeRequestSequence;
-  return ++diseaseKnowledgeRequestSequence;
-}
-function currentKnowledgeRequestSequence(kind: DocumentKnowledgeKind) {
-  return kind === 'surgery' ? surgeryKnowledgeRequestSequence : diseaseKnowledgeRequestSequence;
-}
-function currentKnowledgeAbortController(kind: DocumentKnowledgeKind) {
-  return kind === 'surgery' ? surgeryKnowledgeAbortController : diseaseKnowledgeAbortController;
-}
-function setKnowledgeAbortController(kind: DocumentKnowledgeKind, controller?: AbortController) {
-  if (kind === 'surgery') surgeryKnowledgeAbortController = controller;
-  else diseaseKnowledgeAbortController = controller;
-}
-function isRequestContextCurrent(requestContext: DocumentCenterContext) {
-  return requestContext.projectId === props.projectId
-    && requestContext.apiBaseUrl === props.apiBaseUrl
-    && requestContext.accessToken === props.accessToken;
-}
-function cancelKnowledgeSearch(kind: DocumentKnowledgeKind, clear = false) {
-  nextKnowledgeRequestSequence(kind);
-  currentKnowledgeAbortController(kind)?.abort();
-  setKnowledgeAbortController(kind);
-  setKnowledgeLoading(kind, false);
-  if (clear) {
-    setKnowledgeItems(kind, []);
-    setKnowledgeError(kind, '');
-  }
-}
-function invalidateKnowledgeImport() {
-  knowledgeSession += 1;
-  cancelKnowledgeSearch('surgery', true);
-  cancelKnowledgeSearch('disease', true);
-  knowledgeLibrariesCache = undefined;
-  knowledgeDialogVisible.value = false;
-}
-async function searchKnowledgeContents(payload: DocumentKnowledgeSearchPayload) {
-  const query = payload.query.trim();
-  const session = knowledgeSession;
-  const sequence = nextKnowledgeRequestSequence(payload.kind);
-  const requestContext = context.value;
-  currentKnowledgeAbortController(payload.kind)?.abort();
-  setKnowledgeAbortController(payload.kind);
-  if (!query) {
-    setKnowledgeLoading(payload.kind, false);
-    setKnowledgeError(payload.kind, '');
-    setKnowledgeItems(payload.kind, []);
-    return;
-  }
-  const controller = new AbortController();
-  setKnowledgeAbortController(payload.kind, controller);
-  setKnowledgeLoading(payload.kind, true);
-  setKnowledgeError(payload.kind, '');
-  try {
-    let libraries = knowledgeLibrariesCache;
-    if (!libraries) {
-      const rows = await listKnowledgeBaseLibraries(requestContext, {signal: controller.signal});
-      if (
-        controller.signal.aborted
-        || session !== knowledgeSession
-        || sequence !== currentKnowledgeRequestSequence(payload.kind)
-        || !isRequestContextCurrent(requestContext)
-        || !knowledgeDialogVisible.value
-      ) return;
-      libraries = rows.filter(library => activeKnowledgeStatus(library.status));
-      knowledgeLibrariesCache = libraries;
-    }
-    const results = await Promise.allSettled(libraries.map(library => getKnowledgeBaseNodes(
-      requestContext,
-      library.knowledgeBaseId,
-      {keyword: query, optionLimit: KNOWLEDGE_SEARCH_OPTION_LIMIT, signal: controller.signal}
-    )));
-    if (
-      controller.signal.aborted
-      || session !== knowledgeSession
-      || sequence !== currentKnowledgeRequestSequence(payload.kind)
-      || !isRequestContextCurrent(requestContext)
-      || !knowledgeDialogVisible.value
-    ) return;
-    const items: DocumentKnowledgeItem[] = [];
-    let failedCount = 0;
-    results.forEach((result, index) => {
-      if (result.status === 'rejected') {
-        failedCount += 1;
-        return;
-      }
-      const library = result.value.knowledgeBase || libraries[index];
-      if (!library) return;
-      const categorized = knowledgeImportItems(
-        library,
-        Array.isArray(result.value.nodes) ? result.value.nodes : []
-      );
-      items.push(...categorized[payload.kind]);
-    });
-    const availableItems = dedupeKnowledgeItems(items);
-    setKnowledgeItems(payload.kind, availableItems);
-    if (failedCount) {
-      const message = availableItems.length
-        ? `${failedCount} 个知识库检索失败，已显示其他可用内容。`
-        : failedCount === results.length
-          ? '知识库检索全部失败，请稍后重试。'
-          : `${failedCount} 个知识库检索失败，其他知识库未找到匹配内容。`;
-      setKnowledgeError(payload.kind, message);
-    }
-  } catch (error) {
-    if (
-      controller.signal.aborted
-      || session !== knowledgeSession
-      || sequence !== currentKnowledgeRequestSequence(payload.kind)
-      || !isRequestContextCurrent(requestContext)
-    ) return;
-    setKnowledgeItems(payload.kind, []);
-    setKnowledgeError(payload.kind, errorText(error, '知识库内容检索失败'));
-  } finally {
-    if (
-      session === knowledgeSession
-      && sequence === currentKnowledgeRequestSequence(payload.kind)
-      && currentKnowledgeAbortController(payload.kind) === controller
-    ) {
-      setKnowledgeAbortController(payload.kind);
-      setKnowledgeLoading(payload.kind, false);
-    }
-  }
-}
-function openKnowledgeImport(target: EditorInsertTarget = 'document') {
-  closeContextMenu();
-  const targetEditor = target === 'template' ? templateEditor.value : editor.value;
-  if (!targetEditor) {
-    ElMessage.warning('请先选择模板并打开文书编辑器。');
-    return;
-  }
-  knowledgeInsertTarget.value = target;
-  knowledgeSession += 1;
-  cancelKnowledgeSearch('surgery', true);
-  cancelKnowledgeSearch('disease', true);
-  knowledgeLibrariesCache = undefined;
-  knowledgeDialogVisible.value = true;
-}
-function insertHtmlFragments(contents: readonly string[], successMessage: string, kind: DocumentProtectedSourceKind, target: EditorInsertTarget) {
-  const instance = target === 'template' ? templateEditor.value : editor.value;
-  const fragments = contents.map(content => content.trim()).filter(Boolean);
-  const html = (target === 'template'
-    ? fragments
-    : fragments.map((content, index) => createProtectedImportHtml(content, {
-        id: `${kind}-${Date.now()}-${index + 1}`,
-        kind,
-        label: kind === 'knowledge' ? '知识库内容' : kind === 'score' ? '评分记录' : undefined
-      }))).join('<p></p>');
-  if (!instance || !html) return;
-  if (!instance.chain().focus().insertContent(html).run()) {
-    ElMessage.error('当前插入位置不可用，请将光标放在正文段落中。');
-    return;
-  }
-  if (target === 'template') finishTemplateInsertion(successMessage);
-  else finishEditorInsertion(`${successMessage}，导入主体只读，可在备注区补充说明`);
-}
-function insertKnowledgeContents(contents: string[]) {
-  insertHtmlFragments(contents, `已插入 ${contents.length} 条知识库内容`, 'knowledge', knowledgeInsertTarget.value);
-}
-function hasAssessmentValue(value: AssessmentValue) {
-  return Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null && String(value).trim() !== '';
-}
-function assessmentOptionValues(field: AssessmentField, value: AssessmentValue) {
-  const values = Array.isArray(value)
-    ? value.map(String)
-    : field.type === 'checkbox-group'
-      ? String(value ?? '').split(',').map(item => item.trim()).filter(Boolean)
-      : [String(value ?? '')];
-  return values.map(item => field.options?.find(option => option.value === item)?.label || item).filter(Boolean);
-}
-function assessmentDisplayValue(field: AssessmentField, value: AssessmentValue) {
-  if (!hasAssessmentValue(value)) return '';
-  if (field.type === 'boolean') {
-    const normalized = String(value).toLowerCase();
-    return ['true', '1', 'yes', 'y'].includes(normalized) ? '是' : ['false', '0', 'no', 'n'].includes(normalized) ? '否' : String(value);
-  }
-  const formatted = assessmentOptionValues(field, value).join('、');
-  return field.suffix && formatted ? `${formatted} ${field.suffix}` : formatted;
-}
-function gradeRecordDefinition(mode: GradeformsMode, fields: AssessmentValues) {
-  if (mode === 'braden') return assessmentDefinitionMap.get('braden');
-  if (mode === 'rating') return assessmentDefinitionMap.get('fall-bed-zcdd');
-  const kind = String(fields.assessmentKind || '').trim() || 'daily-system-assessment';
-  return assessmentDefinitionMap.get(kind) || assessmentDefinitionMap.get('daily-system-assessment');
-}
-function gradeRecordScore(definition: AssessmentDefinition, fields: AssessmentValues) {
-  if (definition.kind === 'daily-system-assessment' && definition.calculateScore) {
-    try {
-      const summary = definition.calculateScore(fields);
-      if (summary !== undefined && summary !== null && String(summary).trim()) return String(summary);
-    } catch {
-      // Fall back to persisted score fields when a legacy record cannot be summarized.
-    }
-  }
-  const scoreKeys = [definition.scoreField, 'assessmentScore', 'bradenSco', 'zcddexpfSco', 'nrsSco', 'gcsSco'].filter((key): key is string => Boolean(key));
-  for (const key of scoreKeys) {
-    const value = fields[key];
-    if (hasAssessmentValue(value)) return String(value);
-  }
-  if (definition.kind !== 'daily-system-assessment' && definition.calculateScore) {
-    const calculated = definition.calculateScore(fields);
-    if (calculated !== undefined && calculated !== null && String(calculated).trim()) return String(calculated);
-  }
-  return '已记录';
-}
-function gradeRecordRows(definition: AssessmentDefinition, fields: AssessmentValues) {
-  const seen = new Set<string>();
-  return allDefinitionFields(definition).flatMap(field => {
-    if (seen.has(field.key)) return [];
-    seen.add(field.key);
-    const value = fields[field.key];
-    const display = assessmentDisplayValue(field, value);
-    return display ? [{label: field.label, value: display}] : [];
-  });
-}
-function scoreRecordTable(rows: readonly {label: string; value: string}[]) {
-  if (!rows.length) return '';
-  return `<table class="document-score-table"><thead><tr><th>评估项目</th><th>记录结果</th></tr></thead><tbody>${rows.map(row => `<tr><td>${escapeHtml(row.label)}</td><td>${escapeHtml(row.value)}</td></tr>`).join('')}</tbody></table>`;
-}
-function gradeRecordImportItem(mode: GradeformsMode, record: GradeRecord, index: number): DocumentScoreImportRecord {
-  const fields = recordFields(record);
-  const definition = gradeRecordDefinition(mode, fields) || ({
-    kind: mode,
-    title: mode === 'braden' ? 'Braden 评分' : mode === 'rating' ? '跌倒 / 坠床风险评分' : '系统评估',
-    shortTitle: '评分',
-    category: '综合评估',
-    legacyFormKey: '',
-    timestampKey: 'crtDat',
-    sections: []
-  } satisfies AssessmentDefinition);
-  const score = gradeRecordScore(definition, fields);
-  const date = String(fields[definition.timestampKey] || fields.crtDat || fields.hlDate || record.createTime || '').trim();
-  let risk = String(fields.assessmentRiskLevel || '').trim();
-  if (!risk && definition.calculateRisk && /^-?\d+(?:\.\d+)?$/.test(score)) {
-    try { risk = definition.calculateRisk(Number(score), fields)?.level || ''; } catch { risk = ''; }
-  }
-  const evaluator = String(fields.xtpgHs || fields.hsName || fields.cratName || fields.dzqmNur || '').trim();
-  const summary = String(fields.xtpgJlhz || fields.assessmentTitle || '').trim();
-  const detail = [risk, evaluator && `评估人：${evaluator}`, summary].filter(Boolean).join(' · ');
-  const rows = gradeRecordRows(definition, fields);
-  const recordId = record.recordId ?? record.id ?? record.xtpgSeq ?? record.pgId ?? `${index}`;
-  const meta = [date && `<p><strong>评估时间：</strong>${escapeHtml(date)}</p>`, risk && `<p><strong>风险等级：</strong>${escapeHtml(risk)}</p>`].filter(Boolean).join('');
-  return {
-    id: `${mode}:${String(recordId)}`,
-    title: definition.title,
-    score,
-    date,
-    detail,
-    contentHtml: `<section class="document-score-record" data-score-kind="${escapeHtml(definition.kind)}" data-score-record-id="${escapeHtml(String(recordId))}"><h3>${escapeHtml(definition.title)}</h3><p><strong>评分：</strong>${escapeHtml(score)}${/^-?\d+(?:\.\d+)?$/.test(score) ? ' 分' : ''}</p>${meta}${scoreRecordTable(rows)}</section>`
-  };
-}
-const PRE_TRIAGE_SCORE_LABELS: Record<string, Record<string, string>> = {
-  eyeRctCod: {'4': '自动睁眼', '3': '呼唤睁眼', '2': '疼痛刺激睁眼', '1': '无睁眼'},
-  lanRctCod: {'5': '回答正确', '4': '回答错误', '3': '言语错乱', '2': '只能发声', '1': '无反应'},
-  actRctCod: {'6': '按吩咐动作', '5': '定位疼痛', '4': '逃避疼痛', '3': '异常屈曲', '2': '异常伸展', '1': '无反应'},
-  cirLvlCod: {'2': '毛细血管充盈正常', '1': '充盈延迟', '0': '无充盈'},
-  breLvlCod: {'2': '正常', '1': '费力或浅慢', '0': '无自主呼吸'},
-  bdyLvlCod: {'2': '无压痛', '1': '有压痛', '0': '连枷胸或板状腹'},
-  sptLvlCod: {'2': '正常', '1': '只对疼痛反应', '0': '无反应'},
-  lanLvlCod: {'2': '正常', '1': '错乱', '0': '无可理解语言'}
-};
-function preTriageScoreLabel(source: Record<string, unknown>, key: string) {
-  const value = recordValue(source, key);
-  return PRE_TRIAGE_SCORE_LABELS[key]?.[value] || value;
-}
-function preTriageDictionaryLabels(
-  dictionaries: Record<string, PreTriageDictionaryOption[]>,
-  typeCode: string,
-  value: string
-) {
-  const labels = new Map((dictionaries[typeCode] || []).map(option => [
-    preTriageOptionValue(option),
-    preTriageOptionLabel(option)
-  ]));
-  return value.split(',').map(item => item.trim()).filter(Boolean).map(code => labels.get(code) || code).join('、');
-}
-function preTriageValueWithOther(value: string, other: string) {
-  return [value, other ? `其他：${other}` : ''].filter(Boolean).join('、');
-}
-function preTriageScoreRecords(
-  result: {registration?: Record<string, unknown>; fields?: Record<string, unknown>},
-  dictionaries: Record<string, PreTriageDictionaryOption[]> = {}
-) {
-  const source: Record<string, unknown> = {...(result.registration || {}), ...(result.fields || {})};
-  const date = recordValue(source, 'emgDat', 'registerDate', 'crtDat', 'createTime');
-  const definitions: Array<{
-    key: string;
-    title: string;
-    kind: string;
-    detail: (score: number) => string;
-    fields: Array<readonly [label: string, value: () => string]>;
-  }> = [
-    {
-      key: 'nrsSco',
-      title: 'NRS 疼痛评分（预检）',
-      kind: 'pre-triage-nrs',
-      detail: (score: number) => getNrsPainLevel(score).label,
-      fields: [
-        ['评分类型', () => NRS_TYPE_OPTIONS.find(option => option.value === recordValue(source, 'nrsType'))?.label || recordValue(source, 'nrsType')],
-        ['评估分项', () => recordValue(source, 'nrsXmbg')],
-        ['疼痛部位', () => preTriageValueWithOther(
-          preTriageDictionaryLabels(dictionaries, 'nrs_ttbw', recordValue(source, 'nrsTtbw')),
-          recordValue(source, 'nrsTtbwQt')
-        )],
-        ['疼痛性质', () => preTriageValueWithOther(
-          preTriageDictionaryLabels(dictionaries, 'nrs_ttxz', recordValue(source, 'nrsTtxz')),
-          recordValue(source, 'nrsTtxzQt')
-        )],
-        ['疼痛时间', () => preTriageDictionaryLabels(dictionaries, 'nrs_ttsj', recordValue(source, 'nrsTtsj'))],
-        ['控制方式', () => preTriageDictionaryLabels(dictionaries, 'nrs_ttkz', recordValue(source, 'nrsTtkz'))],
-        ['备注', () => recordValue(source, 'nrsMemo')]
-      ]
-    },
-    {
-      key: 'mewsSco', title: 'MEWS 早期预警评分（预检）', kind: 'pre-triage-mews',
-      detail: (score: number) => score > 9 ? '死亡危险明显增加，需评估 ICU 治疗' : score >= 5 ? '病情变化危险增大' : '多数不需住院',
-      fields: [
-        ['体温', () => recordValue(source, 'tmpNbr')], ['心率', () => recordValue(source, 'hrtRte')],
-        ['呼吸', () => recordValue(source, 'breNbr')], ['收缩压', () => recordValue(source, 'sbpupNbr')],
-        ['血氧', () => recordValue(source, 'oxyNbr')]
-      ]
-    },
-    {
-      key: 'gcsSco', title: 'GCS 昏迷评分（预检）', kind: 'pre-triage-gcs',
-      detail: (score: number) => score <= 8 ? '重度意识障碍' : score <= 12 ? '中度意识障碍' : '轻度或意识清醒',
-      fields: [
-        ['睁眼反应', () => preTriageScoreLabel(source, 'eyeRctCod')],
-        ['语言反应', () => preTriageScoreLabel(source, 'lanRctCod')],
-        ['运动反应', () => preTriageScoreLabel(source, 'actRctCod')]
-      ]
-    },
-    {
-      key: 'cramsSco', title: 'CRAMS 创伤评分（预检）', kind: 'pre-triage-crams',
-      detail: (score: number) => score <= 6 ? '重伤风险' : '持续观察',
-      fields: [
-        ['循环', () => preTriageScoreLabel(source, 'cirLvlCod')],
-        ['呼吸', () => preTriageScoreLabel(source, 'breLvlCod')],
-        ['胸腹', () => preTriageScoreLabel(source, 'bdyLvlCod')],
-        ['运动', () => preTriageScoreLabel(source, 'sptLvlCod')],
-        ['语言', () => preTriageScoreLabel(source, 'lanLvlCod')]
-      ]
-    },
-    {
-      key: 'zcddexpfSco', title: '跌倒 / 坠床风险评分（预检）', kind: 'pre-triage-fall',
-      detail: (score: number) => score >= 14 ? '高危' : score >= 6 ? '中危' : '低危',
-      fields: [['备注', () => recordValue(source, 'zcddexpfMemo')]]
-    }
-  ];
-  return definitions.flatMap(definition => {
-    const scoreText = recordValue(source, definition.key);
-    if (!scoreText) return [];
-    const numericScore = Number(scoreText);
-    const detail = Number.isFinite(numericScore) ? definition.detail(numericScore) : '';
-    const rows = definition.fields.map(([label, value]) => ({label, value: value()})).filter(row => row.value);
-    return [{
-      id: `pre-triage:${definition.key}`,
-      title: definition.title,
-      score: scoreText,
-      date,
-      detail,
-      contentHtml: `<section class="document-score-record" data-score-kind="${definition.kind}"><h3>${definition.title}</h3><p><strong>评分：</strong>${escapeHtml(scoreText)} 分</p>${date ? `<p><strong>评估时间：</strong>${escapeHtml(date)}</p>` : ''}${detail ? `<p><strong>评估提示：</strong>${escapeHtml(detail)}</p>` : ''}${scoreRecordTable(rows)}</section>`
-    } satisfies DocumentScoreImportRecord];
-  });
-}
-function isScoreImportCurrent(sequence: number, requestContext: DocumentCenterContext) {
-  return sequence === scoreRequestSequence
-    && isRequestContextCurrent(requestContext)
-    && scoreDialogVisible.value;
-}
-async function listAllGradeRecords(
-  requestContext: DocumentCenterContext,
-  mode: GradeformsMode,
-  emgSeq: string,
-  isCurrent: () => boolean
-) {
-  if (!isCurrent()) return {rows: [] as GradeRecord[], incomplete: false};
-  const firstPage = await listGradeRecords(requestContext, mode, emgSeq, {pageNum: 1, pageSize: 100});
-  const rows = [...firstPage.rows];
-  const pageSize = Math.max(1, firstPage.pageSize || 100);
-  const totalPages = Math.max(1, Math.ceil(Math.max(firstPage.total, rows.length) / pageSize));
-  let incomplete = false;
-  for (let pageNum = 2; pageNum <= totalPages; pageNum += 1) {
-    if (!isCurrent()) break;
-    try {
-      const page = await listGradeRecords(requestContext, mode, emgSeq, {pageNum, pageSize});
-      rows.push(...page.rows);
-    } catch {
-      if (!isCurrent()) break;
-      incomplete = true;
-      break;
-    }
-  }
-  if (isCurrent() && rows.length < Math.max(0, firstPage.total)) incomplete = true;
-  return {rows, incomplete};
-}
-function invalidateScoreImport() {
-  scoreRequestSequence += 1;
-  scoreDialogVisible.value = false;
-  scoreLoading.value = false;
-  scoreError.value = '';
-  scoreImportRecords.value = [];
-}
-async function openScoreImport(target: EditorInsertTarget = 'document') {
-  closeContextMenu();
-  const targetEditor = target === 'template' ? templateEditor.value : editor.value;
-  if (!targetEditor) {
-    ElMessage.warning('请先选择模板并打开文书编辑器。');
-    return;
-  }
-  scoreInsertTarget.value = target;
-  const sequence = ++scoreRequestSequence;
-  const requestContext = context.value;
-  const routeEmgSeq = patientContext.value.emgSeq;
-  const visitNo = String(documentDraft.visitNo || patientContext.value.visitNo || '').trim();
-  scoreDialogVisible.value = true;
-  scoreLoading.value = Boolean(routeEmgSeq || visitNo);
-  scoreError.value = '';
-  scoreImportRecords.value = [];
-  if (!routeEmgSeq && !visitNo) {
-    scoreError.value = '当前文书缺少患者 emgSeq 和就诊号，无法读取评分记录；NRS 脸谱仍可直接插入。';
-    return;
-  }
-  try {
-    let preTriageResult: Awaited<ReturnType<typeof lookupPreTriagePatient>> | undefined;
-    let preTriageError: unknown;
-    if (routeEmgSeq) {
-      try {
-        preTriageResult = await getPreTriagePatientByEmgSeq(requestContext, routeEmgSeq);
-      } catch (error) {
-        preTriageError = error;
-      }
-    } else if (visitNo) {
-      try {
-        preTriageResult = await lookupPreTriagePatient(requestContext, visitNo);
-      } catch (error) {
-        preTriageError = error;
-      }
-    }
-    const lookupEmgSeq = Number(preTriageResult?.emgSeq || 0);
-    const emgSeq = routeEmgSeq || (Number.isInteger(lookupEmgSeq) && lookupEmgSeq > 0 ? String(lookupEmgSeq) : '');
-    if (!isScoreImportCurrent(sequence, requestContext)) return;
-    let dictionaryError: unknown;
-    const dictionaryPromise: Promise<Record<string, PreTriageDictionaryOption[]>> = preTriageResult
-      ? getPreTriageDictionaries(requestContext).catch(error => {
-          dictionaryError = error;
-          return {};
-        })
-      : Promise.resolve({});
-    const [gradeResults, dictionaries] = await Promise.all([
-      emgSeq
-        ? Promise.allSettled(GRADEFORM_MODES.map(mode => listAllGradeRecords(
-            requestContext,
-            mode,
-            emgSeq,
-            () => isScoreImportCurrent(sequence, requestContext)
-          )))
-        : Promise.resolve([]),
-      dictionaryPromise
-    ]);
-    if (!isScoreImportCurrent(sequence, requestContext)) return;
-    const records: DocumentScoreImportRecord[] = [];
-    const failures: string[] = [];
-    gradeResults.forEach((result, index) => {
-      const mode = GRADEFORM_MODES[index];
-      if (!mode) return;
-      if (result.status === 'rejected') {
-        failures.push({braden: 'Braden', rating: '跌倒坠床', 'sys-assess': '系统评估'}[mode]);
-        return;
-      }
-      records.push(...result.value.rows.map((record, recordIndex) => gradeRecordImportItem(mode, record, recordIndex)));
-      if (result.value.incomplete) failures.push(`${{braden: 'Braden', rating: '跌倒坠床', 'sys-assess': '系统评估'}[mode]}部分历史`);
-    });
-    if (preTriageResult) records.unshift(...preTriageScoreRecords(preTriageResult, dictionaries));
-    else if (preTriageError) failures.push('预检评分');
-    if (preTriageResult && dictionaryError) failures.push('预检评分字典（已保留原编码）');
-    if (!emgSeq) failures.push('患者评分（未找到 emgSeq）');
-    scoreImportRecords.value = records.sort((left, right) => right.date.localeCompare(left.date));
-    if (failures.length) scoreError.value = `${failures.join('、')} 加载失败，已显示其他可用记录。`;
-  } catch (error) {
-    if (!isScoreImportCurrent(sequence, requestContext)) return;
-    scoreError.value = errorText(error, '评分记录加载失败');
-  } finally {
-    if (sequence === scoreRequestSequence) scoreLoading.value = false;
-  }
-}
-function insertScoreRecords(contents: string[]) {
-  insertHtmlFragments(contents, `已插入 ${contents.length} 条评分记录`, 'score', scoreInsertTarget.value);
-}
-function insertDocumentNrsFace(payload: DocumentNrsFaceInsertPayload) {
-  const target = scoreInsertTarget.value;
-  const instance = target === 'template' ? templateEditor.value : editor.value;
-  if (!instance) return;
-  const imageHtml = `<p><img src="${escapeHtml(payload.src)}" alt="${escapeHtml(payload.alt || `NRS ${payload.score} 分`)}" width="${Math.round(payload.width)}" height="${Math.round(payload.height)}" data-document-image="true" data-image-kind="nrs-face" data-image-content="${payload.score}"> ${payload.score}分（${escapeHtml(payload.label)}）</p>`;
-  const content = target === 'template'
-    ? imageHtml
-    : createProtectedImportHtml(imageHtml, {kind: 'nrs-face', label: 'NRS 疼痛脸谱', sourceId: payload.score});
-  const inserted = instance.chain().focus().insertContent(content).run();
-  if (!inserted) {
-    ElMessage.error('当前插入位置不可用，请将光标放在正文段落中。');
-    return;
-  }
-  if (target === 'template') finishTemplateInsertion(`NRS ${payload.score} 分脸谱已插入模板`);
-  else finishEditorInsertion(`NRS ${payload.score} 分脸谱已作为只读内容插入，可填写备注`);
-}
-function vitalImportItem(record: PatientVitalSign, index: number): PatientImportItem {
-  const time = recordValue(record, 'recordedAt', 'occurredAt', 'recordTime', 'recorded_at');
-  const temperature = recordValue(record, 'temperature', 'tmpNbr', 'tiwen', 'cstTemp');
-  const pulse = recordValue(record, 'pulse', 'maibo', 'cstMaibo');
-  const heartRate = recordValue(record, 'heartRate', 'heart_rate', 'hrtRte');
-  const breathing = recordValue(record, 'respiratoryRate', 'breathing', 'breNbr', 'cstHxpv');
-  const systolic = recordValue(record, 'systolicPressure', 'systolic', 'sbpupNbr', 'cstSsy');
-  const diastolic = recordValue(record, 'diastolicPressure', 'diastolic', 'sbpdownNbr', 'cstSzy');
-  const oxygen = recordValue(record, 'oxygenSaturation', 'oxygen', 'oxyNbr', 'xy', 'cstXy');
-  const pain = recordValue(record, 'painScore', 'nrs', 'nrsSco');
-  const intake = recordValue(record, 'intake');
-  const output = recordValue(record, 'output');
-  const weight = recordValue(record, 'weight');
-  const source = recordValue(record, 'source');
-  const values = [
-    temperature && `体温 ${temperature} ℃`,
-    pulse && `脉搏 ${pulse} 次/分`,
-    heartRate && `心率 ${heartRate} 次/分`,
-    breathing && `呼吸 ${breathing} 次/分`,
-    (systolic || diastolic) && `血压 ${systolic || '-'}/${diastolic || '-'} mmHg`,
-    oxygen && `血氧 ${oxygen}%`,
-    pain && `疼痛 ${pain} 分`,
-    intake && `入量 ${intake} ml`,
-    output && `出量 ${output} ml`,
-    weight && `体重 ${weight} kg`
-  ].filter((value): value is string => Boolean(value));
-  const summary = values.join('；') || '未记录具体数值';
-  const meta = [time || '时间未记录', source].filter(Boolean).join(' · ');
-  return {
-    id: `vital-${time || 'unknown'}-${index}`,
-    title: time ? `生命体征 · ${time}` : `生命体征 #${index + 1}`,
-    meta,
-    summary,
-    html: `<h3>生命体征</h3><p><strong>记录时间：</strong>${escapeHtml(time || '未记录')}</p><p>${escapeHtml(summary)}</p>`
-  };
-}
-function examImportItem(record: PatientExamResult, index: number, kind: 'exam' | 'imaging'): PatientImportItem {
-  const reportNo = recordValue(record, 'SERIALNO', 'businessNo', 'recordId', 'accessionNo');
-  const name = recordValue(record, 'JIANYANTC', 'JIANCHAXM', 'XIANGMUMC', 'itemName', 'examName') || '未命名报告';
-  const time = recordValue(record, 'JIANYANSJ', 'JCSJ', 'occurredAt', 'reportTime');
-  const result = recordValue(record, 'JIEGUOZ', 'result', 'resultValue', 'JIANCHAJG', 'findings', 'impression', 'diagnosis');
-  const unit = recordValue(record, 'JIEGUODW', 'unit');
-  const lower = recordValue(record, 'XIAXIAN', 'lowerLimit');
-  const upper = recordValue(record, 'SHANGXIAN', 'upperLimit');
-  const doctor = recordValue(record, 'YISHENGXM', 'doctorName');
-  const reference = lower || upper ? `${lower || '-'} - ${upper || '-'}` : '';
-  const resultText = [result, unit].filter(Boolean).join(' ') || '未记录结果';
-  const details = [
-    reportNo && `<strong>报告序号：</strong>${escapeHtml(reportNo)}`,
-    time && `<strong>报告时间：</strong>${escapeHtml(time)}`,
-    doctor && `<strong>报告医生：</strong>${escapeHtml(doctor)}`
-  ].filter(Boolean).join('　');
-  const referenceHtml = reference ? `<p><strong>参考范围：</strong>${escapeHtml(reference)}</p>` : '';
-  const heading = kind === 'imaging' ? '影像检查' : '检查检验';
-  return {
-    id: `${kind}-${reportNo || record.recordId || index}-${index}`,
-    title: name,
-    meta: [time || '时间未记录', reportNo && `报告 ${reportNo}`].filter(Boolean).join(' · '),
-    summary: [resultText, reference && `参考 ${reference}`].filter(Boolean).join('；'),
-    html: `<h3>${heading}：${escapeHtml(name)}</h3>${details ? `<p>${details}</p>` : ''}<p><strong>结果：</strong>${escapeHtml(resultText)}</p>${referenceHtml}`
-  };
-}
-function isLikelyImaging(record: PatientExamResult) {
-  const explicit = recordValue(record, 'modality', 'studyUID', 'accessionNo', 'pacsUrl', 'imageUrl', 'imagingType');
-  if (explicit) return true;
-  const name = recordValue(record, 'JIANCHAXM', 'JIANYANTC', 'XIANGMUMC', 'itemName', 'examName');
-  return /(\b(?:CT|MRI?|DR)\b|X线|X光|超声|彩超|放射|影像|核磁|造影)/i.test(name);
-}
-function currentImportSourceKey() {
-  return [
-    props.projectId,
-    patientContext.value.emgSeq || '',
-    patientContext.value.patientId || '',
-    patientContext.value.visitNo,
-    selectedDocumentId.value || `draft:${documentDraft.templateId}`
-  ].join('|');
-}
-function invalidatePatientImport() {
-  importRequestSequence += 1;
-  importDrawerVisible.value = false;
-  importSourceKey.value = '';
-  importItems.value = [];
-  selectedImportIds.value = [];
-}
-async function openPatientImport(kind: PatientImportKind) {
-  closeContextMenu();
-  const emgSeq = patientContext.value.emgSeq;
-  if (!emgSeq) {
-    ElMessage.warning('当前文书缺少患者 emgSeq，无法导入患者数据。');
-    return;
-  }
-  const sequence = ++importRequestSequence;
-  const sourceKey = currentImportSourceKey();
-  importKind.value = kind;
-  importSourceKey.value = sourceKey;
-  importDrawerVisible.value = true;
-  importLoading.value = true;
-  importError.value = '';
-  importItems.value = [];
-  selectedImportIds.value = [];
-  try {
-    let items: PatientImportItem[];
-    if (kind === 'vitals') {
-      items = (await listPatientVitalSigns(context.value, emgSeq)).map(vitalImportItem);
-    } else {
-      const rows = await listPatientExamResults(context.value, emgSeq);
-      const visibleRows = kind === 'imaging' ? rows.filter(isLikelyImaging) : rows.filter(row => !isLikelyImaging(row));
-      items = visibleRows.map((row, index) => examImportItem(row, index, kind));
-    }
-    if (sequence !== importRequestSequence || sourceKey !== currentImportSourceKey() || !importDrawerVisible.value) return;
-    importItems.value = items;
-  } catch (error) {
-    if (sequence !== importRequestSequence || sourceKey !== currentImportSourceKey()) return;
-    importError.value = errorText(error, `${importDrawerTitle.value}失败`);
-  } finally {
-    if (sequence === importRequestSequence) importLoading.value = false;
-  }
-}
-function insertSelectedPatientData() {
-  if (!importSourceKey.value || importSourceKey.value !== currentImportSourceKey()) {
-    invalidatePatientImport();
-    ElMessage.error('患者或文书已切换，请重新选择导入数据。');
-    return;
-  }
-  const instance = editor.value;
-  const selected = new Set(selectedImportIds.value);
-  const items = importItems.value.filter(item => selected.has(item.id));
-  if (!instance || !items.length) {
-    ElMessage.warning('请至少选择一条记录。');
-    return;
-  }
-  const maxPosition = instance.state.doc.content.size;
-  const position = Math.max(1, Math.min(contextMenu.insertPos, maxPosition));
-  if (!documentPositionIsEditable(instance, position)) {
-    invalidatePatientImport();
-    ElMessage.error('当前插入位置已不在可填写正文中，请重新右键选择。');
-    return;
-  }
-  const protectedHtml = items.map(item => createProtectedImportHtml(item.html, {
-    id: nextProtectedImportInstanceId(importKind.value),
-    kind: importKind.value,
-    label: item.title,
-    sourceId: item.id
-  })).join('');
-  const inserted = instance.chain().focus().setTextSelection(position).insertContent(protectedHtml).run();
-  if (!inserted) {
-    ElMessage.error('当前插入位置不可用，请在正文中重新右键选择。');
-    return;
-  }
-  documentDraft.contentHtml = instance.getHTML();
-  isDirty.value = true;
-  importDrawerVisible.value = false;
-  ElMessage.success(`已插入 ${items.length} 条只读患者记录，可在每条记录下方填写备注`);
-}
 function syncTemplateVisualHtml() {
   const instance = templateEditor.value;
   if (!instance) return;
@@ -2670,56 +1411,6 @@ async function publishCurrentTemplate() {
     if (lastSuccessfulTemplate) await replaceTemplateDesignerRoute(lastSuccessfulTemplate, routeSnapshot);
   }
 }
-function applySavedPermissions(permissions: DocumentTemplatePermission[]) {
-  const saved = permissions.map(permission => ({...permission}));
-  templatePermissions.value = saved;
-  templateDraft.permissions = saved;
-  const index = templates.value.findIndex(template => template.id === selectedTemplateId.value);
-  if (index >= 0) templates.value[index] = {...templates.value[index], permissions: saved};
-}
-async function persistPermissions(permissions: DocumentTemplatePermission[], successMessage: string) {
-  if (!selectedTemplateId.value) return false;
-  permissionSaving.value = true;
-  permissionError.value = '';
-  try {
-    const saved = await updateTemplatePermissions(context.value, selectedTemplateId.value, permissions);
-    applySavedPermissions(saved);
-    ElMessage.success(successMessage);
-    return true;
-  } catch (error) {
-    permissionError.value = errorText(error, '模板权限保存失败');
-    ElMessage.error(permissionError.value);
-    return false;
-  } finally {
-    permissionSaving.value = false;
-  }
-}
-async function savePermissions() {
-  if (!selectedTemplateId.value) { ElMessage.warning('请先选择已保存的模板。'); return; }
-  if (!permissionRoleId.value) { ElMessage.warning('请选择角色。'); return; }
-  const nextPermission = {roleId: permissionRoleId.value, permissionMask: permissionMaskPreview.value};
-  const nextPermissions = [
-    ...templatePermissions.value.filter(permission => permission.roleId !== nextPermission.roleId),
-    nextPermission
-  ].sort((left, right) => left.roleId - right.roleId);
-  if (await persistPermissions(nextPermissions, '模板权限已保存')) {
-    selectPermissionRole(nextPermission.roleId);
-  }
-}
-async function removePermission(roleId: number) {
-  try {
-    await ElMessageBox.confirm(`确认移除“${roleLabel(roleId)}”的模板权限？`, '移除角色权限', {
-      type: 'warning',
-      confirmButtonText: '移除',
-      cancelButtonText: '取消'
-    });
-  } catch {
-    return;
-  }
-  const nextPermissions = templatePermissions.value.filter(permission => permission.roleId !== roleId);
-  if (!await persistPermissions(nextPermissions, '角色权限已移除')) return;
-  selectPermissionRole(nextPermissions[0]?.roleId || roles.value.find(role => role.status === '0')?.roleId);
-}
 function openPrintWindow(title: string) {
   const popup = window.open('about:blank', '_blank', 'popup');
   if (!popup) {
@@ -2905,7 +1596,7 @@ watch(() => [
   void nextTick(scheduleDocumentPagination);
 });
 watch(() => [props.projectId, props.apiBaseUrl, props.accessToken], () => {
-  roleRequestSequence += 1;
+  invalidateRoleRequests();
   templateInfoLoadSequence += 1;
   templateInfoRequestSequence += 1;
   roles.value = [];
@@ -2934,23 +1625,13 @@ watch(() => [route.query.templateId, route.query.templateCode], () => {
   if (templateDesignerActive.value) void loadAll();
 });
 watch(importDrawerVisible, value => {
-  if (!value && importSourceKey.value) {
-    importRequestSequence += 1;
-    importSourceKey.value = '';
-  }
+  if (!value && importSourceKey.value) cancelPatientImportRequest();
 });
 watch(knowledgeDialogVisible, value => {
-  if (value) return;
-  knowledgeSession += 1;
-  cancelKnowledgeSearch('surgery', true);
-  cancelKnowledgeSearch('disease', true);
-  knowledgeLibrariesCache = undefined;
+  if (!value) closeKnowledgeDialog();
 });
 watch(scoreDialogVisible, value => {
-  if (!value && scoreLoading.value) {
-    scoreRequestSequence += 1;
-    scoreLoading.value = false;
-  }
+  if (!value && scoreLoading.value) cancelScoreImport();
 });
 watch(periodontalDrawerVisible, (value, previous) => {
   if (!value && previous) void nextTick(() => {
@@ -2998,7 +1679,7 @@ onMounted(() => {
   window.addEventListener('resize', scheduleDocumentPagination);
 });
 onBeforeUnmount(() => {
-  scoreRequestSequence += 1;
+  cancelScoreImport();
   templateDesignerLoadSequence += 1;
   templateInfoLoadSequence += 1;
   templateInfoRequestSequence += 1;
@@ -3006,8 +1687,7 @@ onBeforeUnmount(() => {
   templateCatalogRequestSequence += 1;
   templatePageRequestSequence += 1;
   scoreDialogVisible.value = false;
-  surgeryKnowledgeAbortController?.abort();
-  diseaseKnowledgeAbortController?.abort();
+  abortKnowledgeSearches();
   editor.value?.destroy();
   templateEditor.value?.destroy();
   documentResizeObserver?.disconnect();
