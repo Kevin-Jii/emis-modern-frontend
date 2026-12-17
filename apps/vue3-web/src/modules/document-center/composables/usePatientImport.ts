@@ -28,7 +28,6 @@ const importItems = ref<PatientImportItem[]>([]);
 const selectedImportIds = ref<string[]>([]);
 const importSourceKey = ref('');
 const importDrawerTitle = computed(() => ({vitals: '导入生命体征', exam: '导入检查检验', imaging: '导入影像检查'}[importKind.value]));
-}
 function vitalImportItem(record: PatientVitalSign, index: number): PatientImportItem {
   const time = recordValue(record, 'recordedAt', 'occurredAt', 'recordTime', 'recorded_at');
   const temperature = recordValue(record, 'temperature', 'tmpNbr', 'tiwen', 'cstTemp');
@@ -182,6 +181,7 @@ function insertSelectedPatientData() {
   isDirty.value = true;
   importDrawerVisible.value = false;
   ElMessage.success(`已插入 ${items.length} 条只读患者记录，可在每条记录下方填写备注`);
+}
   function cancelPatientImportRequest() { importRequestSequence += 1; importSourceKey.value = ''; }
   return {cancelPatientImportRequest, importDrawerVisible, importLoading, importError, importKind, importItems, selectedImportIds, importSourceKey, importDrawerTitle, invalidatePatientImport, openPatientImport, insertSelectedPatientData};
 }

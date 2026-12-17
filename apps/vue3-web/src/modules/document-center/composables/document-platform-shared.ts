@@ -1,4 +1,5 @@
-import {DocumentCenterApiError, type DocumentStatus, type PaperSize, type TemplateStatus} from '../document-center-api';
+import {DocumentCenterApiError, type DocumentCenterContext, type DocumentRecord, type DocumentStatus, type DocumentTemplate, type PaperSize, type TemplateStatus} from '../document-center-api';
+import type {LocationQuery} from 'vue-router';
 import type {AuthUser} from '@emis/shared-store';
 import type {GradeformsMode} from '@emis/plugin-gradeforms/client';
 
@@ -81,4 +82,48 @@ export function recordValue(record: Record<string, unknown>, ...keys: string[]) 
     }
   }
   return '';
+}
+
+export type PatientContext = {patientId?: number; emgSeq?: string; patientName: string; visitNo: string};
+export type DocumentDraft = Partial<DocumentRecord> & {templateId: number; contentHtml: string};
+export type TemplateDraft = Omit<Partial<DocumentTemplate>, 'margins'> & Pick<DocumentTemplate, 'code' | 'name' | 'paperSize' | 'orientation' | 'margins' | 'headerHtml' | 'footerHtml' | 'bodyHtml' | 'printCss'>;
+export function isRequestContextCurrent(props: Props, requestContext: DocumentCenterContext) {
+  return requestContext.projectId === props.projectId
+    && requestContext.apiBaseUrl === props.apiBaseUrl
+    && requestContext.accessToken === props.accessToken;
+}
+export function viewForPath(path: string): ViewKey {
+  const normalized = decodeURIComponent(path).toLowerCase().replaceAll('_', '-');
+  if (/print-?jobs?|render(?:ing)?|archive/.test(normalized)) return 'rendering';
+  if (/templates?\/designer|template-designer/.test(normalized)) return 'template-designer';
+  if (/template/.test(normalized)) return 'templates';
+  if (/documents?\/records?|clinical-?documents?|document-?printing/.test(normalized)) return 'editor';
+  return 'workspace';
+}
+export function templateCenterQuery(query: LocationQuery) {
+  const next = {...query};
+  delete next.patientId;
+  delete next.emgSeq;
+  delete next.patientName;
+  delete next.vstCad;
+  delete next.mode;
+  delete next.templateId;
+  delete next.templateCode;
+  return next;
+}
+export function sanitizeTemplateHtml(source: string) {
+  const parsed = new DOMParser().parseFromString(source, 'text/html');
+  parsed.querySelectorAll('script, style, link, iframe, object, embed, base, meta[http-equiv]').forEach(node => node.remove());
+  parsed.querySelectorAll<HTMLElement>('*').forEach(node => {
+    for (const attribute of Array.from(node.attributes)) {
+      const value = attribute.value.trim().toLowerCase();
+      if (attribute.name.toLowerCase().startsWith('on') || ((attribute.name === 'src' || attribute.name === 'href' || attribute.name === 'xlink:href') && value.startsWith('javascript:'))) {
+        node.removeAttribute(attribute.name);
+      }
+    }
+  });
+  return parsed.body.innerHTML;
+}
+export function resolveTemplateFragment(source: string, values: Record<string, string>) {
+  return sanitizeTemplateHtml(source.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (placeholder, token: string) => values[token] ?? placeholder));
 }

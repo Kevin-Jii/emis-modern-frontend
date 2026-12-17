@@ -30,7 +30,6 @@ const scoreLoading = ref(false);
 const scoreError = ref('');
 const scoreImportRecords = ref<DocumentScoreImportRecord[]>([]);
 let scoreRequestSequence = 0;
-}
 function hasAssessmentValue(value: AssessmentValue) {
   return Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null && String(value).trim() !== '';
 }
@@ -375,6 +374,7 @@ function insertDocumentNrsFace(payload: DocumentNrsFaceInsertPayload) {
   }
   if (target === 'template') finishTemplateInsertion(`NRS ${payload.score} 分脸谱已插入模板`);
   else finishEditorInsertion(`NRS ${payload.score} 分脸谱已作为只读内容插入，可填写备注`);
+}
   function cancelScoreImport() { scoreRequestSequence += 1; scoreLoading.value = false; }
   return {cancelScoreImport, scoreDialogVisible, scoreInsertTarget, scoreLoading, scoreError, scoreImportRecords, invalidateScoreImport, openScoreImport, insertScoreRecords, insertDocumentNrsFace};
 }

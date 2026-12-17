@@ -1,5 +1,5 @@
 import {computed, ref, type ComputedRef, type Ref} from 'vue';
-import {ElMessage} from 'element-plus';
+import {ElMessage, ElMessageBox} from 'element-plus';
 import {listProjectRoles, updateTemplatePermissions, type DocumentCenterContext, type DocumentCenterRole, type DocumentTemplate, type DocumentTemplatePermission} from '../document-center-api';
 import {errorText, permissionOptions, type PermissionAction, type Props} from './document-platform-shared';
 
@@ -80,7 +80,6 @@ async function openPermissionDrawer() {
   const firstRoleId = templatePermissions.value[0]?.roleId || roles.value.find(role => role.status === '0')?.roleId;
   selectPermissionRole(firstRoleId);
 }
-}
 function applySavedPermissions(permissions: DocumentTemplatePermission[]) {
   const saved = permissions.map(permission => ({...permission}));
   templatePermissions.value = saved;
@@ -130,6 +129,7 @@ async function removePermission(roleId: number) {
   const nextPermissions = templatePermissions.value.filter(permission => permission.roleId !== roleId);
   if (!await persistPermissions(nextPermissions, '角色权限已移除')) return;
   selectPermissionRole(nextPermissions[0]?.roleId || roles.value.find(role => role.status === '0')?.roleId);
+}
   function invalidateRoleRequests() { roleRequestSequence += 1; }
   return {normalizedPermissionMask, invalidateRoleRequests, permissionDrawerVisible, permissionSaving, permissionError, roleLoading, roleError, roles, templatePermissions, permissionRoleId, permissionActions, permissionBaseMask, permissionMaskPreview, permissionRoleOptions, missingPermissionRoles, roleLabel, selectPermissionRole, loadRoles, openPermissionDrawer, applySavedPermissions, persistPermissions, savePermissions, removePermission};
 }

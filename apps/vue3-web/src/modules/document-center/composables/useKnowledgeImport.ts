@@ -4,7 +4,7 @@ import type {Editor} from '@tiptap/vue-3';
 import {getKnowledgeBaseNodes, listKnowledgeBaseLibraries, type DocumentCenterContext, type KnowledgeBaseLibrary, type KnowledgeBaseNode} from '../document-center-api';
 import type {DocumentKnowledgeItem, DocumentKnowledgeKind, DocumentKnowledgeSearchPayload} from '../DocumentKnowledgeImportDialog.vue';
 import {createProtectedImportHtml, type DocumentProtectedSourceKind} from '../document-protected-content';
-import {DISEASE_KNOWLEDGE_PATTERN, KNOWLEDGE_CATEGORY_RESULT_LIMIT, KNOWLEDGE_SEARCH_OPTION_LIMIT, SURGERY_KNOWLEDGE_PATTERN, errorText, escapeHtml, type EditorInsertTarget, type Props} from './document-platform-shared';
+import {DISEASE_KNOWLEDGE_PATTERN, KNOWLEDGE_CATEGORY_RESULT_LIMIT, KNOWLEDGE_SEARCH_OPTION_LIMIT, SURGERY_KNOWLEDGE_PATTERN, errorText, escapeHtml, isRequestContextCurrent as isRequestContextCurrentForProps, type EditorInsertTarget, type Props} from './document-platform-shared';
 
 type Deps = {
   context: ComputedRef<DocumentCenterContext>; props: Props;
@@ -29,7 +29,6 @@ let diseaseKnowledgeRequestSequence = 0;
 let knowledgeLibrariesCache: KnowledgeBaseLibrary[] | undefined;
 let surgeryKnowledgeAbortController: AbortController | undefined;
 let diseaseKnowledgeAbortController: AbortController | undefined;
-}
 function activeKnowledgeStatus(status?: string) {
   const normalized = String(status || '').trim().toUpperCase();
   return !normalized || normalized === '0' || normalized === 'ACTIVE' || normalized === 'ENABLED' || normalized === 'PUBLISHED';
@@ -147,9 +146,7 @@ function setKnowledgeAbortController(kind: DocumentKnowledgeKind, controller?: A
   else diseaseKnowledgeAbortController = controller;
 }
 function isRequestContextCurrent(requestContext: DocumentCenterContext) {
-  return requestContext.projectId === props.projectId
-    && requestContext.apiBaseUrl === props.apiBaseUrl
-    && requestContext.accessToken === props.accessToken;
+  return isRequestContextCurrentForProps(props, requestContext);
 }
 function cancelKnowledgeSearch(kind: DocumentKnowledgeKind, clear = false) {
   nextKnowledgeRequestSequence(kind);
@@ -290,6 +287,7 @@ function insertHtmlFragments(contents: readonly string[], successMessage: string
 }
 function insertKnowledgeContents(contents: string[]) {
   insertHtmlFragments(contents, `已插入 ${contents.length} 条知识库内容`, 'knowledge', knowledgeInsertTarget.value);
+}
   function closeKnowledgeDialog() {
     knowledgeSession += 1;
     cancelKnowledgeSearch('surgery', true);

@@ -34,7 +34,6 @@ const periodontalInsertTarget = ref<EditorInsertTarget>('document');
 const periodontalChartMode = ref<PeriodontalChartMode>('periodontal');
 const menstrualHistoryDialogVisible = ref(false);
 const menstrualHistoryInsertTarget = ref<EditorInsertTarget>('document');
-}
 function nextProtectedImportInstanceId(kind: DocumentProtectedSourceKind) {
   protectedImportInstanceSequence += 1;
   return `${kind}-${Date.now().toString(36)}-${protectedImportInstanceSequence.toString(36)}`;
@@ -339,5 +338,6 @@ function handleContextMenuPointerDown(event: PointerEvent) {
 }
 function handleContextMenuKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') closeContextMenu();
+}
   return {contextMenu, contextMenuElement, periodontalDrawerVisible, periodontalInsertTarget, periodontalChartMode, menstrualHistoryDialogVisible, menstrualHistoryInsertTarget, nextProtectedImportInstanceId, documentPositionIsEditable, closeContextMenu, finishEditorInsertion, insertDocumentDate, insertDocumentTextBox, insertDocumentCheckbox, insertDocumentRadio, insertDocumentImage, insertDocumentQrCode, insertDocumentBarcode, insertDocumentSignature, finishTemplateInsertion, insertTemplateDate, insertTemplateTextBox, insertTemplateCheckbox, insertTemplateRadio, insertTemplateImage, insertTemplateQrCode, insertTemplateBarcode, insertTemplateSignature, insertDocumentTable, insertTemplateTable, insertDocumentTableFromContextMenu, openPeriodontalChart, openPeriodontalChartAtSelection, openPermanentDentitionChartAtSelection, openTemplatePeriodontalChart, openTemplatePermanentDentitionChart, insertPeriodontalChart, openMenstrualHistory, openMenstrualHistoryAtSelection, openTemplateMenstrualHistory, insertMenstrualHistory, openDocumentContextMenu, openDocumentKeyboardContextMenu, navigateContextMenu, handleContextMenuPointerDown, handleContextMenuKeydown};
 }
