@@ -9,13 +9,10 @@ import {
   Search,
   WarningFilled
 } from '@element-plus/icons-vue';
-import type {AuthUser} from '@emis/shared-store';
 import {
   ElAlert,
   ElButton,
   ElInput,
-  ElMessage,
-  ElMessageBox,
   ElOption,
   ElPagination,
   ElSelect,
@@ -23,367 +20,88 @@ import {
   ElTabs,
   ElTooltip
 } from 'element-plus';
-import {computed, onBeforeUnmount, onMounted, reactive, ref, watch} from 'vue';
-import {
-  NOTIFICATION_CHANGED_EVENT,
-  announceNotificationChanged,
-  listNotifications,
-  markAllNotificationsRead,
-  markNotificationRead,
-  type NotificationApiContext,
-  type NotificationCategory,
-  type NotificationCenterItem
-} from '../../components/notification-center-api';
+import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue';
+import {NOTIFICATION_CHANGED_EVENT} from '../../components/notification-center-api';
 import NotificationTaskDrawer from './NotificationTaskDrawer.vue';
 import {
-  createNotificationTask,
-  deleteNotificationTask,
-  listNotificationTasks,
-  updateNotificationTask,
-  type NotificationMaintenanceApiContext,
-  type NotificationTask,
-  type NotificationTaskCategory,
-  type NotificationTaskInput,
-  type NotificationTaskPermissions,
-  type NotificationTaskQuery,
-  type NotificationTaskSeverity,
-  type NotificationTaskStatus
-} from './notification-maintenance-api';
-import {
-  filterNotificationMaintenanceItems,
   notificationTaskCategoryLabel,
   notificationTaskCategoryOptions,
   notificationTaskSeverityLabel,
-  notificationTaskSeverityOptions,
-  type NotificationReadFilter
+  notificationTaskSeverityOptions
 } from './notification-maintenance';
+import {
+  categoryLabel,
+  categoryOptions,
+  formatOccurredAt,
+  readStateOptions,
+  taskCategoryClass,
+  taskSeverityClass,
+  taskStatusLabel,
+  taskStatusOptions,
+  type MaintenanceView,
+  type NotificationMaintenancePageProps
+} from './composables/notification-maintenance-shared';
+import {useNotificationInbox} from './composables/useNotificationInbox';
+import {useNotificationTasks} from './composables/useNotificationTasks';
 
 defineOptions({inheritAttrs: false});
 
-const props = defineProps<{
-  projectId: string;
-  apiBaseUrl: string;
-  accessToken?: string;
-  user?: AuthUser | null;
-  embedded?: boolean;
-}>();
-
-type MaintenanceView = 'tasks' | 'inbox';
-
-const categoryOptions: Array<{value: 'all' | NotificationCategory; label: string}> = [
-  {value: 'all', label: '全部类型'},
-  {value: 'critical', label: '危急值'},
-  {value: 'consultation', label: '会诊'},
-  {value: 'bed', label: '床位'},
-  {value: 'exam', label: '检查完成'},
-  {value: 'review', label: '待审核'}
-];
-const readStateOptions: Array<{value: NotificationReadFilter; label: string}> = [
-  {value: 'all', label: '全部状态'},
-  {value: 'unread', label: '仅未读'},
-  {value: 'read', label: '仅已读'}
-];
-const taskStatusOptions: Array<{value: NotificationTaskStatus | 'ALL'; label: string}> = [
-  {value: 'ACTIVE', label: '有效任务'},
-  {value: 'DELETED', label: '已删除'},
-  {value: 'ALL', label: '全部状态'}
-];
-const categoryLabels: Record<NotificationCategory, string> = {
-  critical: '危急值',
-  consultation: '会诊',
-  bed: '床位',
-  exam: '检查完成',
-  review: '待审核'
-};
-const emptyTaskPermissions: NotificationTaskPermissions = {query: false, create: false, update: false, delete: false};
+const props = defineProps<NotificationMaintenancePageProps>();
 
 const activeView = ref<MaintenanceView>('tasks');
-
-const taskRows = ref<NotificationTask[]>([]);
-const taskTotal = ref(0);
-const taskPermissions = ref<NotificationTaskPermissions>({...emptyTaskPermissions});
-const taskQuery = reactive<NotificationTaskQuery>({
-  category: '',
-  severity: '',
-  status: 'ACTIVE',
-  keyword: '',
-  pageNum: 1,
-  pageSize: 20
-});
-const taskLoading = ref(true);
-const taskRefreshing = ref(false);
-const taskError = ref('');
-const taskDrawerOpen = ref(false);
-const editingTask = ref<NotificationTask | null>(null);
-const taskSaving = ref(false);
-let taskRequestRevision = 0;
-
-const notifications = ref<NotificationCenterItem[]>([]);
-const categoryFilter = ref<'all' | NotificationCategory>('all');
-const readStateFilter = ref<NotificationReadFilter>('all');
-const keyword = ref('');
-const unreadCount = ref(0);
-const unreadByCategory = ref<Partial<Record<NotificationCategory, number>>>({});
-const inboxLoading = ref(false);
-const inboxRefreshing = ref(false);
-const inboxError = ref('');
-const pendingReadIds = ref(new Set<string>());
-const markingAll = ref(false);
 const lastSyncedAt = ref<Date | null>(null);
-let inboxRequestRevision = 0;
+
+const {
+  taskRows,
+  taskTotal,
+  taskPermissions,
+  taskQuery,
+  taskLoading,
+  taskRefreshing,
+  taskError,
+  taskDrawerOpen,
+  editingTask,
+  taskSaving,
+  taskApiContext,
+  activeTaskCount,
+  unreadTaskCount,
+  criticalTaskCount,
+  loadTasks,
+  applyTaskFilters,
+  resetTaskFilters,
+  openCreateTask,
+  openEditTask,
+  saveTask,
+  removeTask,
+  changeTaskPage,
+  changeTaskPageSize
+} = useNotificationTasks(props, lastSyncedAt);
+
+const {
+  notifications,
+  categoryFilter,
+  readStateFilter,
+  keyword,
+  unreadCount,
+  inboxLoading,
+  inboxRefreshing,
+  inboxError,
+  pendingReadIds,
+  markingAll,
+  visibleNotifications,
+  criticalUnreadCount,
+  loadInbox,
+  resetInboxFilters,
+  markRead,
+  markAllRead
+} = useNotificationInbox(props, activeView, lastSyncedAt);
+
 let refreshTimer: number | undefined;
 
-const taskApiContext = computed<NotificationMaintenanceApiContext>(() => ({
-  apiBaseUrl: props.apiBaseUrl,
-  projectId: props.projectId,
-  accessToken: props.accessToken
-}));
-const inboxApiContext = computed<NotificationApiContext>(() => ({
-  apiBaseUrl: props.apiBaseUrl,
-  accessToken: props.accessToken
-}));
-const visibleNotifications = computed(() => filterNotificationMaintenanceItems(notifications.value, {
-  category: categoryFilter.value,
-  readState: readStateFilter.value,
-  keyword: keyword.value
-}));
-const criticalUnreadCount = computed(() => unreadByCategory.value.critical || 0);
-const activeTaskCount = computed(() => taskRows.value.filter(task => task.status === 'ACTIVE').length);
-const unreadTaskCount = computed(() => taskRows.value.filter(task => task.status === 'ACTIVE' && !task.read).length);
-const criticalTaskCount = computed(() => taskRows.value.filter(task => task.status === 'ACTIVE' && task.severity === 'CRITICAL').length);
 const syncedAtLabel = computed(() => {
   if (!lastSyncedAt.value) return '尚未同步';
   return lastSyncedAt.value.toLocaleTimeString('zh-CN', {hour12: false});
 });
-
-function categoryLabel(category: NotificationCategory) {
-  return categoryLabels[category];
-}
-
-function formatOccurredAt(value: string) {
-  if (!value) return '时间未知';
-  const date = /^\d{10,13}$/.test(value)
-    ? new Date(value.length === 10 ? Number(value) * 1000 : Number(value))
-    : new Date(value.replace(/^(\d{4}-\d{2}-\d{2})\s+/, '$1T'));
-  if (Number.isNaN(date.getTime())) return value;
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  const hour = String(date.getHours()).padStart(2, '0');
-  const minute = String(date.getMinutes()).padStart(2, '0');
-  return `${year}-${month}-${day} ${hour}:${minute}`;
-}
-
-function taskCategoryClass(category: NotificationTaskCategory) {
-  return {
-    CRITICAL_VALUE: 'critical',
-    CONSULTATION: 'consultation',
-    BED: 'bed',
-    EXAM_COMPLETED: 'exam',
-    PENDING_REVIEW: 'review'
-  }[category];
-}
-
-function taskSeverityClass(severity: NotificationTaskSeverity) {
-  return severity.toLocaleLowerCase();
-}
-
-function taskStatusLabel(task: NotificationTask) {
-  if (task.status === 'DELETED') return '已删除';
-  return task.read ? '已读' : '未读';
-}
-
-async function loadTasks(silent = false) {
-  const revision = ++taskRequestRevision;
-  taskRefreshing.value = true;
-  if (!silent) taskLoading.value = true;
-  try {
-    const page = await listNotificationTasks(taskApiContext.value, taskQuery);
-    if (revision !== taskRequestRevision) return;
-    taskRows.value = page.rows;
-    taskTotal.value = page.total;
-    taskPermissions.value = page.permissions;
-    taskError.value = '';
-    lastSyncedAt.value = new Date();
-  } catch (error) {
-    if (revision !== taskRequestRevision) return;
-    taskError.value = error instanceof Error ? error.message : '消息任务加载失败';
-  } finally {
-    if (revision === taskRequestRevision) {
-      taskRefreshing.value = false;
-      taskLoading.value = false;
-    }
-  }
-}
-
-function applyTaskFilters() {
-  taskQuery.pageNum = 1;
-  void loadTasks();
-}
-
-function resetTaskFilters() {
-  taskQuery.category = '';
-  taskQuery.severity = '';
-  taskQuery.status = 'ACTIVE';
-  taskQuery.keyword = '';
-  taskQuery.pageNum = 1;
-  void loadTasks();
-}
-
-function openCreateTask() {
-  if (!taskPermissions.value.create) {
-    ElMessage.warning('当前账号没有新增消息任务权限');
-    return;
-  }
-  editingTask.value = null;
-  taskDrawerOpen.value = true;
-}
-
-function openEditTask(task: NotificationTask) {
-  if (!taskPermissions.value.update || task.status !== 'ACTIVE') return;
-  editingTask.value = task;
-  taskDrawerOpen.value = true;
-}
-
-async function saveTask(input: NotificationTaskInput) {
-  if (taskSaving.value) return;
-  taskSaving.value = true;
-  try {
-    if (editingTask.value) {
-      await updateNotificationTask(taskApiContext.value, editingTask.value.notificationId, input);
-      ElMessage.success('消息任务已更新并重新通知接收人');
-    } else {
-      await createNotificationTask(taskApiContext.value, input);
-      ElMessage.success('消息任务已发布');
-    }
-    taskDrawerOpen.value = false;
-    editingTask.value = null;
-    announceNotificationChanged();
-    await loadTasks(true);
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '消息任务保存失败');
-  } finally {
-    taskSaving.value = false;
-  }
-}
-
-async function removeTask(task: NotificationTask) {
-  if (!taskPermissions.value.delete || task.status !== 'ACTIVE') return;
-  try {
-    await ElMessageBox.confirm(
-      `删除后“${task.recipientName || task.recipientEmployeeNo}”将不再看到该消息，是否继续？`,
-      '删除消息任务',
-      {type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消'}
-    );
-  } catch {
-    return;
-  }
-  try {
-    await deleteNotificationTask(taskApiContext.value, task.notificationId, task.version);
-    ElMessage.success('消息任务已删除');
-    announceNotificationChanged();
-    if (taskRows.value.length === 1 && taskQuery.pageNum > 1) taskQuery.pageNum -= 1;
-    await loadTasks(true);
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '消息任务删除失败');
-  }
-}
-
-function changeTaskPage(page: number) {
-  taskQuery.pageNum = page;
-  void loadTasks();
-}
-
-function changeTaskPageSize(size: number) {
-  taskQuery.pageSize = size;
-  taskQuery.pageNum = 1;
-  void loadTasks();
-}
-
-async function loadInbox(silent = false) {
-  const revision = ++inboxRequestRevision;
-  const category = categoryFilter.value === 'all' ? undefined : categoryFilter.value;
-  inboxRefreshing.value = true;
-  if (!silent) inboxLoading.value = true;
-  try {
-    const result = await listNotifications(inboxApiContext.value, category);
-    if (revision !== inboxRequestRevision) return;
-    notifications.value = result.items;
-    unreadCount.value = result.unreadCount;
-    unreadByCategory.value = result.unreadByCategory;
-    lastSyncedAt.value = new Date();
-    inboxError.value = '';
-  } catch (error) {
-    if (revision !== inboxRequestRevision) return;
-    inboxError.value = error instanceof Error ? error.message : '用户通知加载失败';
-  } finally {
-    if (revision === inboxRequestRevision) {
-      inboxRefreshing.value = false;
-      inboxLoading.value = false;
-    }
-  }
-}
-
-function resetInboxFilters() {
-  readStateFilter.value = 'all';
-  keyword.value = '';
-  if (categoryFilter.value === 'all') {
-    void loadInbox();
-    return;
-  }
-  categoryFilter.value = 'all';
-}
-
-async function markRead(item: NotificationCenterItem) {
-  if (item.read || pendingReadIds.value.has(item.id)) return;
-  const previousItems = notifications.value;
-  const previousUnreadCount = unreadCount.value;
-  const previousCategoryCount = unreadByCategory.value;
-  pendingReadIds.value = new Set(pendingReadIds.value).add(item.id);
-  notifications.value = notifications.value.map(current => current.id === item.id ? {...current, read: true} : current);
-  unreadCount.value = Math.max(0, unreadCount.value - 1);
-  unreadByCategory.value = {
-    ...unreadByCategory.value,
-    [item.category]: Math.max(0, (unreadByCategory.value[item.category] || 0) - 1)
-  };
-  try {
-    await markNotificationRead(inboxApiContext.value, item.id);
-    announceNotificationChanged();
-    ElMessage.success('消息已标记为已读');
-  } catch (error) {
-    notifications.value = previousItems;
-    unreadCount.value = previousUnreadCount;
-    unreadByCategory.value = previousCategoryCount;
-    ElMessage.error(error instanceof Error ? error.message : '标记已读失败');
-  } finally {
-    const next = new Set(pendingReadIds.value);
-    next.delete(item.id);
-    pendingReadIds.value = next;
-  }
-}
-
-async function markAllRead() {
-  if (!unreadCount.value || markingAll.value) return;
-  const previousItems = notifications.value;
-  const previousUnreadCount = unreadCount.value;
-  const previousCategoryCount = unreadByCategory.value;
-  markingAll.value = true;
-  notifications.value = notifications.value.map(item => ({...item, read: true}));
-  unreadCount.value = 0;
-  unreadByCategory.value = {critical: 0, consultation: 0, bed: 0, exam: 0, review: 0};
-  try {
-    await markAllNotificationsRead(inboxApiContext.value);
-    announceNotificationChanged();
-    ElMessage.success('全部消息已标记为已读');
-  } catch (error) {
-    notifications.value = previousItems;
-    unreadCount.value = previousUnreadCount;
-    unreadByCategory.value = previousCategoryCount;
-    ElMessage.error(error instanceof Error ? error.message : '全部已读操作失败');
-  } finally {
-    markingAll.value = false;
-  }
-}
 
 function refreshActiveView(silent = false) {
   if (activeView.value === 'tasks') return loadTasks(silent);
@@ -401,12 +119,6 @@ function handleNotificationChanged() {
 watch(activeView, view => {
   if (view === 'tasks') void loadTasks();
   else void loadInbox();
-});
-
-watch(categoryFilter, () => {
-  if (activeView.value !== 'inbox') return;
-  notifications.value = [];
-  void loadInbox();
 });
 
 watch(() => [props.projectId, props.apiBaseUrl, props.accessToken], () => {

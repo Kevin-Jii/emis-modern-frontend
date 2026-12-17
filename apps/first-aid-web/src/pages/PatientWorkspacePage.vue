@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed, onMounted, reactive, ref, watch} from 'vue';
+import {computed, onMounted, watch} from 'vue';
 import {useRoute, useRouter} from 'vue-router';
 import {EmisDialog, EmisDrawer} from '@emis/ui-vue';
 import {
@@ -20,10 +20,7 @@ import {
   ElTableColumn,
   ElTag,
   ElTimeline,
-  ElTimelineItem,
-  ElMessage,
-  type FormInstance,
-  type FormRules
+  ElTimelineItem
 } from 'element-plus';
 import {
   ArrowRight,
@@ -35,21 +32,22 @@ import {
   Switch,
   View
 } from '@element-plus/icons-vue';
+import type {FirstAidCenterType} from '../api/first-aid-patient-api';
 import {
-  createFirstAidPatient,
-  FirstAidPatientApiError,
-  getFirstAidPatient,
-  listFirstAidPatients,
-  transitionFirstAidEncounter,
-  updateFirstAidPatient,
-  type FirstAidCenterType,
-  type FirstAidEncounter,
-  type FirstAidEncounterEvent,
-  type FirstAidEncounterStatus,
-  type FirstAidPatientDetail,
-  type FirstAidPatientPermissions,
-  type FirstAidPatientRecord
-} from '../api/first-aid-patient-api';
+  ageLabel,
+  centerMap,
+  eventTitle,
+  formatDateTime,
+  genderLabel,
+  statusLabel,
+  statusOptions,
+  statusType,
+  type PatientWorkspaceContext
+} from './composables/patient-workspace-shared';
+import {usePatientDetail} from './composables/usePatientDetail';
+import {usePatientForm} from './composables/usePatientForm';
+import {usePatientList} from './composables/usePatientList';
+import {usePatientTransition} from './composables/usePatientTransition';
 
 const props = defineProps<{
   projectId: string;
@@ -59,215 +57,77 @@ const props = defineProps<{
 
 const route = useRoute();
 const router = useRouter();
-const centerMap: Record<FirstAidCenterType, {
-  name: string;
-  shortName: string;
-  legacyType: '1' | '2' | '3';
-  description: string;
-  image: string;
-}> = {
-  'chest-pain': {
-    name: '胸痛中心', shortName: '胸痛', legacyType: '1',
-    description: '胸痛患者救治登记、专病资料维护与状态协同',
-    image: '/legacy/public/static/img/hert.png'
-  },
-  stroke: {
-    name: '卒中中心', shortName: '卒中', legacyType: '2',
-    description: '卒中患者绿色通道、关键就诊信息与状态协同',
-    image: '/legacy/public/static/img/head.png'
-  },
-  trauma: {
-    name: '创伤中心', shortName: '创伤', legacyType: '3',
-    description: '严重创伤患者救治登记、复苏资料与状态协同',
-    image: '/legacy/public/static/img/vulnus.png'
-  }
-};
-
 const rawCenterType = computed(() => String(route.params.centerType || ''));
 const centerType = computed<FirstAidCenterType | null>(() => rawCenterType.value in centerMap ? rawCenterType.value as FirstAidCenterType : null);
 const center = computed(() => centerType.value ? centerMap[centerType.value] : null);
-const apiContext = computed(() => ({
+const apiContext = computed<PatientWorkspaceContext>(() => ({
   projectId: props.projectId,
   apiBaseUrl: props.apiBaseUrl,
   accessToken: props.accessToken
 }));
 
-const statusOptions: Array<{value: FirstAidEncounterStatus; label: string}> = [
-  {value: 'REGISTERED', label: '已登记'},
-  {value: 'IN_TREATMENT', label: '救治中'},
-  {value: 'COMPLETED', label: '已完成'},
-  {value: 'ARCHIVED', label: '已归档'}
-];
-const transitions: Record<FirstAidEncounterStatus, FirstAidEncounterStatus[]> = {
-  REGISTERED: ['IN_TREATMENT', 'COMPLETED'],
-  IN_TREATMENT: ['COMPLETED'],
-  COMPLETED: ['IN_TREATMENT', 'ARCHIVED'],
-  ARCHIVED: []
-};
+const {
+  loading,
+  errorMessage,
+  permissionDenied,
+  rows,
+  total,
+  pageNum,
+  pageSize,
+  permissions,
+  filters,
+  dateRange,
+  loadList,
+  search,
+  resetFilters
+} = usePatientList({apiContext, centerType});
 
-const loading = ref(false);
-const errorMessage = ref('');
-const permissionDenied = ref(false);
-const rows = ref<FirstAidPatientRecord[]>([]);
-const total = ref(0);
-const pageNum = ref(1);
-const pageSize = ref(20);
-const permissions = ref<FirstAidPatientPermissions>({canQuery: true, canCreate: false, canUpdate: false});
-const filters = reactive({keyword: '', status: '' as FirstAidEncounterStatus | ''});
-const dateRange = ref<[string, string] | []>([]);
+const {
+  detailOpen,
+  detailLoading,
+  detailError,
+  detail,
+  selectedEncounter,
+  selectedEvents,
+  availableTransitions,
+  loadDetail,
+  openDetail,
+  openTableRowDetail
+} = usePatientDetail({apiContext, centerType});
 
-type PatientFormModel = {
-  mpiPatientId: string;
-  medicalRecordNo: string;
-  patientName: string;
-  gender: string;
-  birthDate: string;
-  identityNumber: string;
-  phone: string;
-  address: string;
-  legacyEmgSeq: string;
-  visitNo: string;
-  arrivedAt: string;
-  diagnosis: string;
-  remark: string;
-};
-
-const formOpen = ref(false);
-const formMode = ref<'create' | 'edit'>('create');
-const formSaving = ref(false);
-const formRef = ref<FormInstance>();
-const form = reactive<PatientFormModel>(emptyPatientForm());
-const editingRecord = ref<FirstAidPatientRecord | null>(null);
-const detailOpen = ref(false);
-const detailLoading = ref(false);
-const detailError = ref('');
-const detail = ref<FirstAidPatientDetail | null>(null);
-const selectedEncounterId = ref(0);
-const transitionOpen = ref(false);
-const transitionSaving = ref(false);
-const transitionForm = reactive({targetStatus: '' as FirstAidEncounterStatus | '', note: ''});
-
-const formRules: FormRules<PatientFormModel> = {
-  patientName: [
-    {required: true, message: '请输入患者姓名', trigger: 'blur'},
-    {max: 100, message: '不能超过 100 个字符', trigger: 'blur'}
-  ],
-  arrivedAt: [{required: true, message: '请选择到院时间', trigger: 'change'}]
-};
-
-const selectedEncounter = computed(() => {
-  const encounters = detail.value?.encounters || [];
-  return encounters.find(item => item.encounterId === selectedEncounterId.value) || encounters[0] || null;
+const {
+  formOpen,
+  formMode,
+  formSaving,
+  formRef,
+  form,
+  formRules,
+  openCreate,
+  openEdit,
+  savePatient,
+  openTableRowEdit
+} = usePatientForm({
+  apiContext,
+  centerType,
+  detail,
+  selectedEncounter,
+  detailOpen,
+  loadList,
+  loadDetail
 });
-const selectedEvents = computed(() => (detail.value?.events || []).filter(event => event.encounterId === selectedEncounter.value?.encounterId));
-const availableTransitions = computed(() => selectedEncounter.value ? transitions[selectedEncounter.value.status] : []);
 
-function emptyPatientForm(): PatientFormModel {
-  return {
-    mpiPatientId: '', medicalRecordNo: '', patientName: '', gender: '', birthDate: '',
-    identityNumber: '', phone: '', address: '', legacyEmgSeq: '', visitNo: '',
-    arrivedAt: currentDateTimeValue(), diagnosis: '', remark: ''
-  };
-}
-
-function currentDateTimeValue() {
-  const date = new Date();
-  date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
-  return date.toISOString().slice(0, 19);
-}
-
-function resetForm() {
-  Object.assign(form, emptyPatientForm());
-  editingRecord.value = null;
-  formRef.value?.clearValidate();
-}
-
-function statusLabel(status?: string) {
-  return statusOptions.find(item => item.value === status)?.label || status || '未设置';
-}
-
-function statusType(status?: string): 'info' | 'primary' | 'success' | 'warning' {
-  if (status === 'IN_TREATMENT') return 'primary';
-  if (status === 'COMPLETED') return 'success';
-  if (status === 'ARCHIVED') return 'info';
-  return 'warning';
-}
-
-function genderLabel(gender?: string) {
-  const value = String(gender || '').toUpperCase();
-  if (['1', 'M', 'MALE', '男'].includes(value)) return '男';
-  if (['2', 'F', 'FEMALE', '女'].includes(value)) return '女';
-  return gender || '未录入';
-}
-
-function ageLabel(birthDate?: string) {
-  if (!birthDate) return '年龄未录入';
-  const birth = new Date(`${birthDate}T00:00:00`);
-  if (Number.isNaN(birth.getTime())) return birthDate;
-  const now = new Date();
-  let years = now.getFullYear() - birth.getFullYear();
-  if (now.getMonth() < birth.getMonth() || (now.getMonth() === birth.getMonth() && now.getDate() < birth.getDate())) years--;
-  return years >= 0 ? `${years} 岁` : birthDate;
-}
-
-function formatDateTime(value?: string) {
-  if (!value) return '未设置';
-  const date = new Date(value.replace(' ', 'T'));
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat('zh-CN', {
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false
-  }).format(date);
-}
-
-function apiErrorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
-}
-
-async function loadList() {
-  if (!centerType.value) return;
-  loading.value = true;
-  errorMessage.value = '';
-  permissionDenied.value = false;
-  try {
-    const result = await listFirstAidPatients(apiContext.value, {
-      centerType: centerType.value,
-      keyword: filters.keyword.trim() || undefined,
-      status: filters.status || undefined,
-      startTime: dateRange.value[0] || undefined,
-      endTime: dateRange.value[1] || undefined,
-      pageNum: pageNum.value,
-      pageSize: pageSize.value
-    });
-    rows.value = result.rows;
-    total.value = result.total;
-    pageNum.value = result.pageNum;
-    pageSize.value = result.pageSize;
-    permissions.value = result.permissions;
-  } catch (error) {
-    rows.value = [];
-    total.value = 0;
-    if (error instanceof FirstAidPatientApiError && error.status === 403) {
-      permissionDenied.value = true;
-    } else {
-      errorMessage.value = apiErrorMessage(error, '查询患者失败');
-    }
-  } finally {
-    loading.value = false;
-  }
-}
-
-function search() {
-  pageNum.value = 1;
-  void loadList();
-}
-
-function resetFilters() {
-  filters.keyword = '';
-  filters.status = '';
-  dateRange.value = [];
-  pageNum.value = 1;
-  void loadList();
-}
+const {
+  transitionOpen,
+  transitionSaving,
+  transitionForm,
+  openTransition,
+  submitTransition
+} = usePatientTransition({
+  apiContext,
+  selectedEncounter,
+  loadList,
+  loadDetail
+});
 
 function switchCenter(target: FirstAidCenterType) {
   if (target === centerType.value) return;
@@ -275,164 +135,6 @@ function switchCenter(target: FirstAidCenterType) {
   window.sessionStorage.setItem('first-aid.center', target);
   window.sessionStorage.setItem('jiJiuType', targetCenter.legacyType);
   void router.push({path: `/first-aid/centers/${target}`, query: {center_type: targetCenter.legacyType}});
-}
-
-function openCreate() {
-  resetForm();
-  formMode.value = 'create';
-  formOpen.value = true;
-}
-
-function fillForm(record: FirstAidPatientRecord) {
-  Object.assign(form, {
-    mpiPatientId: record.patient.mpiPatientId || '',
-    medicalRecordNo: record.patient.medicalRecordNo || '',
-    patientName: record.patient.patientName || '',
-    gender: record.patient.gender || '',
-    birthDate: record.patient.birthDate || '',
-    identityNumber: record.patient.identityNumber || '',
-    phone: record.patient.phone || '',
-    address: record.patient.address || '',
-    legacyEmgSeq: record.encounter.legacyEmgSeq || '',
-    visitNo: record.encounter.visitNo || '',
-    arrivedAt: record.encounter.arrivedAt || currentDateTimeValue(),
-    diagnosis: record.encounter.diagnosis || '',
-    remark: record.encounter.remark || ''
-  });
-}
-
-function openEdit(record?: FirstAidPatientRecord) {
-  const target = record || (detail.value && selectedEncounter.value ? {patient: detail.value.patient, encounter: selectedEncounter.value} : null);
-  if (!target) return;
-  editingRecord.value = target;
-  fillForm(target);
-  formMode.value = 'edit';
-  formOpen.value = true;
-}
-
-async function savePatient() {
-  if (!centerType.value || !formRef.value || !(await formRef.value.validate().catch(() => false))) return;
-  formSaving.value = true;
-  try {
-    let saved: FirstAidPatientDetail;
-    if (formMode.value === 'edit' && editingRecord.value) {
-      const current = editingRecord.value;
-      saved = await updateFirstAidPatient(apiContext.value, current.patient.patientId, centerType.value, {
-        patientVersion: current.patient.version,
-        encounterId: current.encounter.encounterId,
-        encounterVersion: current.encounter.version,
-        mpiPatientId: form.mpiPatientId.trim(),
-        medicalRecordNo: form.medicalRecordNo.trim(),
-        patientName: form.patientName.trim(),
-        gender: form.gender,
-        birthDate: form.birthDate,
-        identityNumber: form.identityNumber.trim(),
-        phone: form.phone.trim(),
-        address: form.address.trim(),
-        visitNo: form.visitNo.trim(),
-        arrivedAt: form.arrivedAt,
-        diagnosis: form.diagnosis.trim(),
-        remark: form.remark.trim()
-      });
-    } else {
-      saved = await createFirstAidPatient(apiContext.value, {
-        ...form,
-        centerType: centerType.value,
-        patientName: form.patientName.trim(),
-        mpiPatientId: form.mpiPatientId.trim(),
-        medicalRecordNo: form.medicalRecordNo.trim(),
-        identityNumber: form.identityNumber.trim(),
-        phone: form.phone.trim(),
-        address: form.address.trim(),
-        legacyEmgSeq: form.legacyEmgSeq.trim(),
-        visitNo: form.visitNo.trim(),
-        diagnosis: form.diagnosis.trim(),
-        remark: form.remark.trim()
-      });
-    }
-    formOpen.value = false;
-    ElMessage.success(formMode.value === 'edit' ? '患者信息已更新' : '患者已登记');
-    await loadList();
-    if (detailOpen.value) await loadDetail(saved.patient.patientId, saved.encounters[0]?.encounterId);
-  } catch (error) {
-    if (error instanceof FirstAidPatientApiError && error.status === 409 && editingRecord.value) {
-      ElMessage.warning('患者信息已被其他人员更新，已重新加载最新数据');
-      formOpen.value = false;
-      await Promise.all([loadList(), loadDetail(editingRecord.value.patient.patientId, editingRecord.value.encounter.encounterId)]);
-    } else {
-      ElMessage.error(apiErrorMessage(error, '保存患者失败'));
-    }
-  } finally {
-    formSaving.value = false;
-  }
-}
-
-async function loadDetail(patientId: number, encounterId?: number) {
-  if (!centerType.value) return;
-  detailLoading.value = true;
-  detailError.value = '';
-  try {
-    detail.value = await getFirstAidPatient(apiContext.value, patientId, centerType.value);
-    selectedEncounterId.value = encounterId || detail.value.encounters[0]?.encounterId || 0;
-  } catch (error) {
-    detail.value = null;
-    detailError.value = apiErrorMessage(error, '查询患者详情失败');
-  } finally {
-    detailLoading.value = false;
-  }
-}
-
-function openDetail(record: FirstAidPatientRecord) {
-  detailOpen.value = true;
-  selectedEncounterId.value = record.encounter.encounterId;
-  void loadDetail(record.patient.patientId, record.encounter.encounterId);
-}
-
-function openTableRowDetail(row: unknown) {
-  openDetail(row as FirstAidPatientRecord);
-}
-
-function openTableRowEdit(row: unknown) {
-  openEdit(row as FirstAidPatientRecord);
-}
-
-function openTransition(targetStatus: FirstAidEncounterStatus) {
-  transitionForm.targetStatus = targetStatus;
-  transitionForm.note = '';
-  transitionOpen.value = true;
-}
-
-async function submitTransition() {
-  const encounter = selectedEncounter.value;
-  if (!encounter || !transitionForm.targetStatus) return;
-  transitionSaving.value = true;
-  try {
-    await transitionFirstAidEncounter(apiContext.value, encounter.encounterId, {
-      targetStatus: transitionForm.targetStatus,
-      note: transitionForm.note.trim(),
-      version: encounter.version
-    });
-    transitionOpen.value = false;
-    ElMessage.success(`状态已更新为“${statusLabel(transitionForm.targetStatus)}”`);
-    await Promise.all([loadList(), loadDetail(encounter.patientId, encounter.encounterId)]);
-  } catch (error) {
-    if (error instanceof FirstAidPatientApiError && error.status === 409) {
-      transitionOpen.value = false;
-      ElMessage.warning('就诊状态已变化，已加载最新数据');
-      await Promise.all([loadList(), loadDetail(encounter.patientId, encounter.encounterId)]);
-    } else {
-      ElMessage.error(apiErrorMessage(error, '状态流转失败'));
-    }
-  } finally {
-    transitionSaving.value = false;
-  }
-}
-
-function eventTitle(event: FirstAidEncounterEvent) {
-  if (event.eventType === 'CREATED') return '患者已登记';
-  if (event.eventType === 'UPDATED') return '患者资料已更新';
-  if (event.eventType === 'STATUS_CHANGED') return '就诊状态已流转';
-  return event.eventType;
 }
 
 function openDynamicForms() {
