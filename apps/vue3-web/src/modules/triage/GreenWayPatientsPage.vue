@@ -10,6 +10,7 @@ import {
 } from 'element-plus';
 import type {PaginationModel} from '@emis/ui-vue';
 import type {AuthUser} from '@emis/shared-store';
+import PatientDetailDrawer from '../patient-detail/PatientDetailDrawer.vue';
 import RegistrationListFrame from '../registration/RegistrationListFrame.vue';
 
 type PatientRow = Record<string, unknown> & {
@@ -53,6 +54,9 @@ const rows = ref<PatientRow[]>([]);
 const total = ref(0);
 const loading = ref(false);
 const errorMessage = ref('');
+const selectedEmgSeq = ref<string | number>('');
+const selectedPatientName = ref('');
+const detailOpen = ref(false);
 let requestSequence = 0;
 
 const columns: TableColumn[] = [
@@ -181,6 +185,12 @@ function readValue(row: PatientRow, key: string) {
   return value === null || value === undefined ? '' : String(value);
 }
 
+function openPatientDetail(row: PatientRow) {
+  selectedEmgSeq.value = row.emgSeq ?? '';
+  selectedPatientName.value = String(row.cstNam || '');
+  if (selectedEmgSeq.value) detailOpen.value = true;
+}
+
 watch(() => props.projectId, () => {
   rows.value = [];
   total.value = 0;
@@ -237,8 +247,21 @@ onMounted(() => {
       >
         <template #default="{row}">{{ readValue(row, column.key) }}</template>
       </ElTableColumn>
+      <ElTableColumn label="操作" width="88" fixed="right">
+        <template #default="{row}">
+          <ElButton link type="primary" @click.stop="openPatientDetail(row)">详情</ElButton>
+        </template>
+      </ElTableColumn>
     </ElTable>
   </RegistrationListFrame>
+  <PatientDetailDrawer
+    v-model="detailOpen"
+    :project-id="projectId"
+    :api-base-url="apiBaseUrl"
+    :access-token="accessToken"
+    :emg-seq="selectedEmgSeq"
+    :patient-name="selectedPatientName"
+  />
 </template>
 
 <style scoped>
