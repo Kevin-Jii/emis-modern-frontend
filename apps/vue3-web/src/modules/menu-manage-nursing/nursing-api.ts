@@ -42,6 +42,7 @@ export type NursingManagementRecordInput = {
   patientName?: string;
   businessNo?: string;
   occurredAt?: string;
+  version?: number;
   fields: NursingRecord;
 };
 
@@ -143,6 +144,10 @@ export async function createConditionRecord(context: NursingApiContext, input: N
   return createNursingManagementRecord(context, '/condition-records', input);
 }
 
+export async function updateConditionRecord(context: NursingApiContext, recordId: unknown, input: NursingManagementRecordInput) {
+  return updateNursingManagementRecord(context, `/condition-records/${encodeURIComponent(String(recordId))}`, input);
+}
+
 export async function deleteConditionRecord(context: NursingApiContext, recordId: unknown) {
   await requestJson<void>(context, `/condition-records/${encodeURIComponent(String(recordId))}`, {method: 'DELETE'});
 }
@@ -156,6 +161,10 @@ export async function createHandoverRecord(context: NursingApiContext, input: Nu
   return createNursingManagementRecord(context, '/handover-records', input);
 }
 
+export async function updateHandoverRecord(context: NursingApiContext, recordId: unknown, input: NursingManagementRecordInput) {
+  return updateNursingManagementRecord(context, `/handover-records/${encodeURIComponent(String(recordId))}`, input);
+}
+
 export async function deleteHandoverRecord(context: NursingApiContext, recordId: unknown) {
   await requestJson<void>(context, `/handover-records/${encodeURIComponent(String(recordId))}`, {method: 'DELETE'});
 }
@@ -167,6 +176,10 @@ export async function listDrugRegistrations(context: NursingApiContext, query: D
 
 export async function createDrugRegistration(context: NursingApiContext, input: NursingManagementRecordInput) {
   return createNursingManagementRecord(context, '/drug-registrations', input);
+}
+
+export async function updateDrugRegistration(context: NursingApiContext, recordId: unknown, input: NursingManagementRecordInput) {
+  return updateNursingManagementRecord(context, `/drug-registrations/${encodeURIComponent(String(recordId))}`, input);
 }
 
 export async function deleteDrugRegistration(context: NursingApiContext, recordId: unknown) {
@@ -190,6 +203,10 @@ export async function createAdmissionAssessment(context: NursingApiContext, inpu
   return isRecord(data) ? data : {};
 }
 
+export async function updateAdmissionAssessment(context: NursingApiContext, recordId: unknown, input: AdmissionAssessmentInput) {
+  return updateNursingManagementRecord(context, `/admission-assessments/${encodeURIComponent(String(recordId))}`, input);
+}
+
 export async function deleteAdmissionAssessment(context: NursingApiContext, recordId: unknown) {
   await requestJson<void>(context, `/admission-assessments/${encodeURIComponent(String(recordId))}`, {method: 'DELETE'});
 }
@@ -203,6 +220,10 @@ export async function createSystemAssessment(context: NursingApiContext, input: 
   return createNursingManagementRecord(context, '/system-assessments', input);
 }
 
+export async function updateSystemAssessment(context: NursingApiContext, recordId: unknown, input: NursingManagementRecordInput) {
+  return updateNursingManagementRecord(context, `/system-assessments/${encodeURIComponent(String(recordId))}`, input);
+}
+
 export async function deleteSystemAssessment(context: NursingApiContext, recordId: unknown) {
   await requestJson<void>(context, `/system-assessments/${encodeURIComponent(String(recordId))}`, {method: 'DELETE'});
 }
@@ -214,5 +235,17 @@ async function createNursingManagementRecord(
 ) {
   assertEmgSeq(String(input.emgSeq));
   const data = await requestJson<unknown>(context, path, {method: 'POST', body: input});
+  return isRecord(data) ? data : {};
+}
+
+async function updateNursingManagementRecord(
+  context: NursingApiContext,
+  path: string,
+  input: NursingManagementRecordInput
+) {
+  if (!input.version || input.version <= 0) {
+    throw new NursingApiError('记录缺少 version，未发送更新请求', 400, 'MISSING_VERSION');
+  }
+  const data = await requestJson<unknown>(context, path, {method: 'PUT', body: input});
   return isRecord(data) ? data : {};
 }

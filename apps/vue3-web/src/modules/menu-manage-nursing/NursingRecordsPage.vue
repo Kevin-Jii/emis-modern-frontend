@@ -13,6 +13,9 @@ import {
   deleteConditionRecord,
   deleteDrugRegistration,
   deleteHandoverRecord,
+  updateConditionRecord,
+  updateDrugRegistration,
+  updateHandoverRecord,
   listConditionRecords,
   listDrugRegistrations,
   listHandoverRecords,
@@ -23,6 +26,9 @@ import {
 import {
   nursingCreateOccurredAt,
   nursingCreatePayloadFields,
+  nursingRecordId,
+  nursingRecordVersion,
+  nursingUpdatePayloadFields,
   validateNursingCreateForm
 } from './nursing-record-create';
 
@@ -41,9 +47,9 @@ const mode = computed<RecordMode>(() => {
 });
 const title = computed(() => ({condition: '病情护理记录单', drug: '毒麻药品登记', handover: '交接单与告知书'}[mode.value]));
 const description = computed(() => ({
-  condition: '按时间记录生命体征和护理观察',
-  drug: '登记毒麻药品的处方、执行和核对信息',
-  handover: '查看并新增当前患者的交接单与告知书'
+  condition: '按时间记录生命体征和护理观察，支持新增、编辑和删除',
+  drug: '登记毒麻药品的处方、执行和核对信息，支持新增、编辑和删除',
+  handover: '维护当前患者的交接单与告知书，支持新增、编辑和删除'
 }[mode.value]));
 const emptyDescription = computed(() => ({condition: '暂无病情护理记录', drug: '暂无毒麻药品登记', handover: '暂无交接单或告知书记录'}[mode.value]));
 const emgSeq = computed(() => String(route.query.emgSeq || '').trim());
@@ -65,7 +71,8 @@ const errorMessage = ref('');
 const createError = ref('');
 const createVisible = ref(false);
 const isSaving = ref(false);
-const createTitle = computed(() => `新增${title.value}`);
+const editingRecord = ref<NursingRecord | null>(null);
+const createTitle = computed(() => editingRecord.value ? `编辑${title.value}` : `新增${title.value}`);
 
 const columns = computed(() => {
   if (mode.value === 'drug') return [
@@ -95,6 +102,13 @@ function openNurseWorkstation() {
 }
 
 function openCreate() {
+  editingRecord.value = null;
+  createError.value = '';
+  createVisible.value = true;
+}
+
+function openEdit(record: NursingRecord) {
+  editingRecord.value = record;
   createError.value = '';
   createVisible.value = true;
 }
@@ -140,7 +154,6 @@ async function submitCreate(form: Record<string, string>) {
   const validationError = validateNursingCreateForm(mode.value, form);
   if (validationError) { createError.value = validationError; return; }
   if (isSaving.value) return;
-  isSaving.value = true;
   createError.value = '';
   const input = {
     emgSeq: Number(emgSeq.value),
@@ -148,14 +161,31 @@ async function submitCreate(form: Record<string, string>) {
     vstCad: String(route.query.vstCad || route.query.visitCard || '').trim() || undefined,
     businessNo: String(route.query.mzh || route.query.businessNo || '').trim() || undefined,
     occurredAt: nursingCreateOccurredAt(mode.value, form) || undefined,
-    fields: nursingCreatePayloadFields(form)
+    fields: editingRecord.value ? nursingUpdatePayloadFields(form) : nursingCreatePayloadFields(form)
   };
+  if (editingRecord.value) {
+    const recordId = nursingRecordId(mode.value, editingRecord.value);
+    const version = nursingRecordVersion(editingRecord.value);
+    if (recordId === undefined || recordId === null || !version) {
+      createError.value = '记录缺少主键或 version，未发送更新请求。';
+      return;
+    }
+  }
+  isSaving.value = true;
   try {
-    if (mode.value === 'condition') await createConditionRecord(context.value, input);
+    if (editingRecord.value) {
+      const recordId = nursingRecordId(mode.value, editingRecord.value);
+      const version = nursingRecordVersion(editingRecord.value);
+      const updateInput = {...input, version};
+      if (mode.value === 'condition') await updateConditionRecord(context.value, recordId, updateInput);
+      else if (mode.value === 'drug') await updateDrugRegistration(context.value, recordId, updateInput);
+      else await updateHandoverRecord(context.value, recordId, updateInput);
+    } else if (mode.value === 'condition') await createConditionRecord(context.value, input);
     else if (mode.value === 'drug') await createDrugRegistration(context.value, input);
     else await createHandoverRecord(context.value, input);
     ElMessage.success(`${title.value}已保存`);
     createVisible.value = false;
+    editingRecord.value = null;
     query.pageNum = 1;
     await loadRecords();
   } catch (error) {
@@ -208,7 +238,12 @@ onMounted(loadRecords);
         <ElTable v-else-if="rows.length" :data="rows" :row-key="rowKey" border stripe>
           <ElTableColumn type="index" label="#" width="52" />
           <ElTableColumn v-for="column in columns" :key="column.key" :label="column.label" :min-width="column.minWidth" show-overflow-tooltip><template #default="{row}">{{ valueOf(row, column.key) }}</template></ElTableColumn>
-          <ElTableColumn label="操作" width="84" fixed="right"><template #default="{row}"><ElButton link type="danger" :loading="deletingKey === rowKey(row)" @click="removeRecord(row)">删除</ElButton></template></ElTableColumn>
+          <ElTableColumn label="操作" width="128" fixed="right">
+            <template #default="{row}">
+              <ElButton link type="primary" @click="openEdit(row)">编辑</ElButton>
+              <ElButton link type="danger" :loading="deletingKey === rowKey(row)" @click="removeRecord(row)">删除</ElButton>
+            </template>
+          </ElTableColumn>
         </ElTable>
         <ElEmpty v-else :description="emptyDescription">
           <ElButton type="primary" :icon="Plus" @click="openCreate">新增{{ title }}</ElButton>
@@ -223,6 +258,7 @@ onMounted(loadRecords);
       :title="createTitle"
       :saving="isSaving"
       :error="createError"
+      :initial-values="editingRecord"
       @submit="submitCreate"
     />
   </section>

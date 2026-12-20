@@ -7,10 +7,10 @@ import {
   ElButton,
   ElEmpty,
   ElMessage,
+  ElMessageBox,
   ElSkeleton,
   ElTable,
-  ElTableColumn,
-  ElTag
+  ElTableColumn
 } from 'element-plus';
 import type {AuthUser} from '@emis/shared-store';
 import {EmisDrawer, Pagination, type PaginationModel} from '@emis/ui-vue';
@@ -30,9 +30,13 @@ import {
 import {
   createAdmissionAssessment,
   createSystemAssessment,
+  deleteAdmissionAssessment,
+  deleteSystemAssessment,
   getAdmissionAssessment,
   listAdmissionAssessments,
   listSystemAssessments,
+  updateAdmissionAssessment,
+  updateSystemAssessment,
   NursingApiError,
   type NursingApiContext,
   type NursingRecord
@@ -42,6 +46,9 @@ import NursingRecordCreateDialog from './NursingRecordCreateDialog.vue';
 import {
   nursingCreateOccurredAt,
   nursingCreatePayloadFields,
+  nursingRecordId,
+  nursingRecordVersion,
+  nursingUpdatePayloadFields,
   validateNursingCreateForm
 } from './nursing-record-create';
 
@@ -60,6 +67,9 @@ const isSystemAssessment = computed(() => {
     || path.includes('system-assessment') || path.includes('sysassess');
 });
 const title = computed(() => isSystemAssessment.value ? '系统评估' : '入院护理评估单');
+const description = computed(() => isSystemAssessment.value
+  ? '按时间维护系统评估、护士和安全措施，支持新增、编辑和删除'
+  : '查看、编辑和打印当前患者的入院护理评估单');
 const emgSeq = computed(() => String(route.query.emgSeq || '').trim());
 const patientName = computed(() => String(route.query.cstNam || route.query.patientName || '').trim());
 const patientId = computed(() => String(route.query.cstSeq || route.query.patientId || '').trim());
@@ -79,6 +89,11 @@ const formErrorMessage = ref('');
 const editorVisible = ref(false);
 const systemCreateVisible = ref(false);
 const systemCreateError = ref('');
+const editingSystemRecord = ref<NursingRecord | null>(null);
+const editingAdmissionRecord = ref<NursingRecord | null>(null);
+const deletingKey = ref<string | null>(null);
+const systemDialogTitle = computed(() => editingSystemRecord.value ? '编辑系统评估' : '新增系统评估');
+const admissionDrawerTitle = computed(() => editingAdmissionRecord.value ? '编辑入院护理评估单' : '新增入院护理评估单');
 const detailVisible = ref(false);
 const selectedRecord = ref<NursingRecord>({});
 const editorInitialValues = ref<DynamicFormValues>({});
@@ -164,6 +179,13 @@ function openNurseWorkstation() {
 }
 
 function openSystemCreate() {
+  editingSystemRecord.value = null;
+  systemCreateError.value = '';
+  systemCreateVisible.value = true;
+}
+
+function openSystemEdit(record: NursingRecord) {
+  editingSystemRecord.value = record;
   systemCreateError.value = '';
   systemCreateVisible.value = true;
 }
@@ -177,12 +199,54 @@ function openCreate() {
     ElMessage.error(formErrorMessage.value || `动态表单 ${ADMISSION_NURSING_ASSESSMENT_FORM_CODE} 尚未加载完成`);
     return;
   }
+  editingAdmissionRecord.value = null;
   const initial = mapAdmissionAssessmentRecord({}, currentNurseName.value, assessmentForm.value);
   if (flattenFormFields(assessmentForm.value.fields).some(field => field.key === 'homeDate')) {
     initial.homeDate = new Date().toISOString().slice(0, 19).replace('T', ' ');
   }
   editorInitialValues.value = initial;
   editorVisible.value = true;
+}
+
+function openAdmissionEdit(record: NursingRecord) {
+  if (!assessmentForm.value) {
+    ElMessage.error(formErrorMessage.value || `动态表单 ${ADMISSION_NURSING_ASSESSMENT_FORM_CODE} 尚未加载完成`);
+    return;
+  }
+  editingAdmissionRecord.value = record;
+  editorInitialValues.value = mapAdmissionAssessmentRecord(record, currentNurseName.value, assessmentForm.value);
+  detailVisible.value = false;
+  editorVisible.value = true;
+}
+
+function isCancel(error: unknown) { return error === 'cancel' || error === 'close'; }
+
+async function removeAssessment(record: NursingRecord) {
+  const key = rowKey(record);
+  const recordId = isSystemAssessment.value
+    ? nursingRecordId('system', record)
+    : (record.recordId ?? record.assessmentId ?? record.id);
+  if (recordId === undefined || recordId === null || deletingKey.value) {
+    errorMessage.value = '记录缺少可删除的主键，未发送删除请求。';
+    return;
+  }
+  try {
+    await ElMessageBox.confirm(`确认删除这条${title.value}吗？`, '删除记录', {type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消'});
+  } catch (error) {
+    if (!isCancel(error)) errorMessage.value = errorText(error, '删除确认失败');
+    return;
+  }
+  deletingKey.value = key;
+  try {
+    if (isSystemAssessment.value) await deleteSystemAssessment(context.value, recordId);
+    else await deleteAdmissionAssessment(context.value, recordId);
+    ElMessage.success(`${title.value}已删除`);
+    await loadAssessment();
+  } catch (error) {
+    errorMessage.value = errorText(error, `${title.value}删除失败`);
+  } finally {
+    deletingKey.value = null;
+  }
 }
 
 function openDetail(record: NursingRecord) {
@@ -297,9 +361,9 @@ async function submitSystemAssessment(form: Record<string, string>) {
   systemCreateError.value = '';
   try {
     const patientIdValue = Number(patientId.value);
-    const fields = nursingCreatePayloadFields(form);
+    const fields = editingSystemRecord.value ? nursingUpdatePayloadFields(form) : nursingCreatePayloadFields(form);
     if (!fields.xtpgHs && currentNurseName.value) fields.xtpgHs = currentNurseName.value;
-    await createSystemAssessment(context.value, {
+    const payload = {
       emgSeq: Number(emgSeq.value),
       patientId: Number.isFinite(patientIdValue) && patientIdValue > 0 ? patientIdValue : undefined,
       vstCad: visitCard.value || undefined,
@@ -307,9 +371,21 @@ async function submitSystemAssessment(form: Record<string, string>) {
       businessNo: businessNo.value || undefined,
       occurredAt: nursingCreateOccurredAt('system', form) || undefined,
       fields
-    });
+    };
+    if (editingSystemRecord.value) {
+      const recordId = nursingRecordId('system', editingSystemRecord.value);
+      const version = nursingRecordVersion(editingSystemRecord.value);
+      if (recordId === undefined || recordId === null || !version) {
+        systemCreateError.value = '记录缺少主键或 version，未发送更新请求。';
+        return;
+      }
+      await updateSystemAssessment(context.value, recordId, {...payload, version});
+    } else {
+      await createSystemAssessment(context.value, payload);
+    }
     ElMessage.success('系统评估已保存');
     systemCreateVisible.value = false;
+    editingSystemRecord.value = null;
     pagination.value = {...pagination.value, currentPage: 1};
     await loadAssessment();
   } catch (error) {
@@ -324,7 +400,7 @@ async function submitAssessment(values: DynamicFormValues) {
   isSaving.value = true;
   try {
     const patientIdValue = Number(patientId.value);
-    await createAdmissionAssessment(context.value, {
+    const payload = {
       emgSeq: Number(emgSeq.value),
       patientId: Number.isFinite(patientIdValue) && patientIdValue > 0 ? patientIdValue : undefined,
       vstCad: visitCard.value || undefined,
@@ -332,9 +408,21 @@ async function submitAssessment(values: DynamicFormValues) {
       businessNo: businessNo.value || undefined,
       occurredAt: typeof values.homeDate === 'string' ? values.homeDate : undefined,
       fields: values
-    });
+    };
+    if (editingAdmissionRecord.value) {
+      const recordId = editingAdmissionRecord.value.recordId ?? editingAdmissionRecord.value.assessmentId ?? editingAdmissionRecord.value.id;
+      const version = nursingRecordVersion(editingAdmissionRecord.value);
+      if (recordId === undefined || recordId === null || !version) {
+        ElMessage.error('记录缺少主键或 version，未发送更新请求。');
+        return;
+      }
+      await updateAdmissionAssessment(context.value, recordId, {...payload, version});
+    } else {
+      await createAdmissionAssessment(context.value, payload);
+    }
     ElMessage.success('入院护理评估已保存');
     editorVisible.value = false;
+    editingAdmissionRecord.value = null;
     pagination.value = {...pagination.value, currentPage: 1};
     await loadAssessment();
   } catch (error) {
@@ -373,12 +461,12 @@ onMounted(() => {
 <template>
   <section class="nursing-assessment-page">
     <NursingPatientContextMenu />
-    <div class="nursing-assessment-toolbar">
+    <header class="nursing-assessment-header">
       <div>
-        <strong>{{ title }}</strong>
-        <span>{{ isSystemAssessment ? '患者全部系统评估记录' : '患者全部入院评估记录' }}</span>
+        <h1>{{ title }}</h1>
+        <p>{{ description }}</p>
       </div>
-      <div>
+      <div class="nursing-assessment-header__actions">
         <ElButton :loading="isLoading || isFormLoading" :disabled="!emgSeq" @click="refreshPage">刷新</ElButton>
         <ElButton
           v-if="!isSystemAssessment"
@@ -396,7 +484,7 @@ onMounted(() => {
           @click="openSystemCreate"
         >新增系统评估</ElButton>
       </div>
-    </div>
+    </header>
     <section v-if="!emgSeq" class="nursing-assessment-missing">
       <strong>请先选择患者</strong>
       <span>评估单必须携带患者就诊序号，请从护士工作站或患者详情进入。</span>
@@ -420,6 +508,12 @@ onMounted(() => {
           <ElTableColumn label="护士" min-width="110"><template #default="{row}">{{ valueOf(row, 'xtpgHs') }}</template></ElTableColumn>
           <ElTableColumn label="上级护士" min-width="110"><template #default="{row}">{{ valueOf(row, 'xtpgSjhs') }}</template></ElTableColumn>
           <ElTableColumn label="安全措施" min-width="180" show-overflow-tooltip><template #default="{row}">{{ valueOf(row, 'xtpgAqcsCod') }}</template></ElTableColumn>
+          <ElTableColumn label="操作" width="128" fixed="right" align="center">
+            <template #default="{row}">
+              <ElButton link type="primary" @click="openSystemEdit(row)">编辑</ElButton>
+              <ElButton link type="danger" :loading="deletingKey === rowKey(row)" @click="removeAssessment(row)">删除</ElButton>
+            </template>
+          </ElTableColumn>
         </template>
         <template v-else>
           <ElTableColumn label="评估时间" min-width="158"><template #default="{row}">{{ firstValue(row, ['homeDate', 'assessmentTime', 'createTime']) }}</template></ElTableColumn>
@@ -428,8 +522,12 @@ onMounted(() => {
           <ElTableColumn label="Braden" width="92" align="center"><template #default="{row}">{{ firstValue(row, ['bradenScore']) }}</template></ElTableColumn>
           <ElTableColumn label="跌倒/坠床" width="105" align="center"><template #default="{row}">{{ firstValue(row, ['fallRiskScore']) }}</template></ElTableColumn>
           <ElTableColumn label="评估护士" min-width="112"><template #default="{row}">{{ firstValue(row, ['createName', 'assessorName']) }}</template></ElTableColumn>
-          <ElTableColumn label="操作" width="88" fixed="right" align="center">
-            <template #default="{row}"><ElButton link type="primary" :icon="View" :disabled="!assessmentForm" @click="openDetail(row)">查看</ElButton></template>
+          <ElTableColumn label="操作" width="168" fixed="right" align="center">
+            <template #default="{row}">
+              <ElButton link type="primary" :icon="View" :disabled="!assessmentForm" @click="openDetail(row)">查看</ElButton>
+              <ElButton link type="primary" :disabled="!assessmentForm" @click="openAdmissionEdit(row)">编辑</ElButton>
+              <ElButton link type="danger" :loading="deletingKey === rowKey(row)" @click="removeAssessment(row)">删除</ElButton>
+            </template>
           </ElTableColumn>
         </template>
       </ElTable>
@@ -450,7 +548,7 @@ onMounted(() => {
       </ElEmpty>
     </section>
     <footer v-if="emgSeq" class="nursing-assessment-footer">
-      <span v-if="isSystemAssessment">系统评估编辑和签名仍等待对应业务接口迁移。</span>
+      <span v-if="isSystemAssessment">系统评估签名仍等待对应业务接口迁移。</span>
       <Pagination
         v-if="total > 0"
         class="assessment-pagination"
@@ -465,13 +563,14 @@ onMounted(() => {
     <NursingRecordCreateDialog
       v-model="systemCreateVisible"
       mode="system"
-      title="新增系统评估"
+      :title="systemDialogTitle"
       :saving="isSaving"
       :error="systemCreateError"
+      :initial-values="editingSystemRecord"
       @submit="submitSystemAssessment"
     />
 
-    <EmisDrawer v-model="editorVisible" title="新增入院护理评估单" size="min(1180px, 94vw)" append-to-body destroy-on-close>
+    <EmisDrawer v-model="editorVisible" :title="admissionDrawerTitle" size="min(1180px, 94vw)" append-to-body destroy-on-close>
       <ElAlert v-if="isSaving" type="info" :closable="false" title="正在保存评估数据，请稍候" />
       <DynamicFormPreview
         v-if="assessmentForm"
@@ -505,6 +604,7 @@ onMounted(() => {
       <template #footer>
         <div class="assessment-drawer-actions">
           <ElButton @click="detailVisible = false">关闭</ElButton>
+          <ElButton :disabled="!assessmentForm" @click="openAdmissionEdit(selectedRecord)">编辑</ElButton>
           <ElButton type="primary" :icon="Printer" :disabled="!assessmentForm" @click="printAssessment">打印 A4</ElButton>
         </div>
       </template>
@@ -514,11 +614,10 @@ onMounted(() => {
 
 <style scoped>
 .nursing-assessment-page { display: grid; min-height: 100%; grid-template-rows: auto auto minmax(320px, 1fr) auto; background: #fff; color: #172b36; }
-.nursing-assessment-toolbar { display: flex; min-height: 52px; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 22px; border-bottom: 1px solid #dbe4e8; background: #fff; }
-.nursing-assessment-toolbar > div:first-child { display: grid; gap: 2px; }
-.nursing-assessment-toolbar strong { color: #1f3641; font-size: 16px; }
-.nursing-assessment-toolbar span { color: #526873; font-size: 12px; }
-.nursing-assessment-toolbar > div:last-child { display: flex; gap: 8px; }
+.nursing-assessment-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 22px; border-bottom: 1px solid #dbe4e8; background: #fff; }
+.nursing-assessment-header h1 { margin: 0; color: #1f3641; font-size: 17px; }
+.nursing-assessment-header p { margin: 4px 0 0; color: #6b7c84; font-size: 12px; }
+.nursing-assessment-header__actions { display: flex; gap: 8px; }
 .nursing-assessment-missing { display: grid; justify-items: center; gap: 8px; padding: 72px 24px; color: #687981; text-align: center; }
 .nursing-assessment-missing strong { color: #294752; font-size: 15px; }
 .nursing-assessment-missing span { max-width: 420px; font-size: 12px; line-height: 1.6; }
@@ -535,8 +634,8 @@ onMounted(() => {
 .assessment-print-signature { display: flex; justify-content: flex-end; gap: 56px; margin-top: 28px; color: #354b56; font-size: 12px; }
 .assessment-drawer-actions { display: flex; justify-content: flex-end; gap: 8px; }
 @media (max-width: 700px) {
-  .nursing-assessment-toolbar { align-items: stretch; flex-direction: column; padding: 10px 16px; }
-  .nursing-assessment-toolbar > div:last-child { justify-content: flex-end; }
+  .nursing-assessment-header { align-items: stretch; flex-direction: column; padding: 12px 16px; }
+  .nursing-assessment-header__actions { justify-content: flex-end; }
   .nursing-assessment-content { padding-right: 16px; padding-left: 16px; overflow: auto; }
   .nursing-assessment-footer { align-items: stretch; flex-direction: column; padding-right: 16px; padding-left: 16px; }
   .assessment-pagination { max-width: 100%; margin-left: 0; overflow-x: auto; }
