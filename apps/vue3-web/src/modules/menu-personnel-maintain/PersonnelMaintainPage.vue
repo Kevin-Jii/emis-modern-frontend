@@ -7,9 +7,10 @@ import NurseShiftChangePage from './NurseShiftChangePage.vue';
 import OrganizationConfigPage from './OrganizationConfigPage.vue';
 import PersonnelMeetingHandoverPage from './PersonnelMeetingHandoverPage.vue';
 import PersonnelShiftMaintenancePage from './PersonnelShiftMaintenancePage.vue';
+import PersonnelMaintainBlockedPage from './PersonnelMaintainBlockedPage.vue';
 import PersonnelMaintainUnavailablePage from './PersonnelMaintainUnavailablePage.vue';
 import ShiftDocumentChangePage from './ShiftDocumentChangePage.vue';
-import {personnelMaintainPageContracts} from './personnel-maintain-contract';
+import {personnelMaintainBlockedPage, personnelMaintainPageContracts} from './personnel-maintain-contract';
 
 const route = useRoute();
 const currentComponent = computed(() => {
@@ -27,6 +28,7 @@ const currentComponent = computed(() => {
   if (page?.key === 'maintain-shift-change') return NurseShiftChangePage;
   if (page?.key === 'maintain-shift-docchange') return ShiftDocumentChangePage;
   if (page?.key === 'maintain-shift-maintenance') return PersonnelShiftMaintenancePage;
+  if (page && personnelMaintainBlockedPage(page.key)) return PersonnelMaintainBlockedPage;
   return PersonnelMaintainUnavailablePage;
 });
 </script>

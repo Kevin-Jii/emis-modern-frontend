@@ -25,8 +25,9 @@
 - `/personnel/shift-maintenance` 已接入班次维护 REST。
 - `/personnel/doctor-handover`、`/personnel/shift-changes`、`/personnel/shift-document-changes` 已接入交接班列表、详情、保存、删除；医生交接另接确认接班。
 - `/personnel/meeting-handover` 已接入晨会列表、保存和删除。
-- HIS 导入接口未配置时显示真实错误。不良事件和人员标准仍显示迁移状态，不调用 legacy `.json` 接口，也不展示 mock 业务数据。
+- HIS 导入接口未配置时显示真实错误。
+- `/personnel/incidents` 与 `/personnel/standards` 继续显示专用迁移阻塞页。审查 `migrations`、`internal/personnelapi`、`internal/personnelstore`、`internal/model` 和 OpenAPI 后，确认没有不良事件或人员标准的本地表、领域模型、权限常量和 REST。`apiModules` 为空，旧接口清单也没有这两页的请求包装。现有人员档案、质量指标、群伤事件和业务字典都不能当作这两页的数据契约，因此不发明 CRUD，不写 mock 医疗数据。
 
-`PersonnelMaintainPage.vue` 根据正式路径、旧动态路由名和旧组件路径分发已迁移页面或迁移状态页。`personnel-maintain-routes.ts` 同步提供九个页面的显式组件映射。
+`PersonnelMaintainPage.vue` 根据正式路径、旧动态路由名和旧组件路径分发已迁移页面、不良事件/人员标准阻塞页或通用迁移状态页。`personnel-maintain-routes.ts` 同步提供九个页面的显式组件映射。
 
 排班页面只消费后端返回的人员、班次字典、排班记录、权限和版本。后端资源未注册、无权限或发生版本冲突时，页面显示真实错误并停止写操作。
