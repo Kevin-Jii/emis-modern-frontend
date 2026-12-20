@@ -73,6 +73,13 @@ const MedicationManagePage = defineAsyncComponent(() => import('./modules/medica
 const BasicManageBedPage = defineAsyncComponent(() => import('./modules/menu-manage-basic/BasicManageBedPage.vue'));
 const KnowledgeBaseManagePage = defineAsyncComponent(() => import('./modules/knowledge-base-manage/KnowledgeBaseManagePage.vue'));
 const EmergencyCoordinationPage = defineAsyncComponent(() => import('./modules/emergency-coordination/EmergencyCoordinationPage.vue'));
+const EmergencyHomepagePage = defineAsyncComponent(() => import('./modules/emergency-homepage/EmergencyHomepagePage.vue'));
+const RegistrationDogInjectionPage = defineAsyncComponent(() => import('./modules/registration/DogInjectionPage.vue'));
+const RegistrationDogOutpatientPage = defineAsyncComponent(() => import('./modules/registration/DogOutpatientPage.vue'));
+const RegistrationGeneralPatientsPage = defineAsyncComponent(() => import('./modules/registration/GeneralPatientsPage.vue'));
+const RegistrationFeverPage = defineAsyncComponent(() => import('./modules/registration/FeverRegistrationPage.vue'));
+const RegistrationInfectiousPage = defineAsyncComponent(() => import('./modules/registration/InfectiousRegistrationPage.vue'));
+const ConsultationRegistrationPage = defineAsyncComponent(() => import('./modules/not_menu_consultation_reg/ConsultationRegistrationPage.vue'));
 const GradeformsRatingPage = defineAsyncComponent(() => import('./modules/gradeforms/RatingListPage.vue'));
 const GradeformsBradenPage = defineAsyncComponent(() => import('./modules/gradeforms/BradenListPage.vue'));
 const GradeformsSysAssessPage = defineAsyncComponent(() => import('./modules/gradeforms/SysAssessPage.vue'));
@@ -202,6 +209,13 @@ const componentRegistry: Record<string, Component> = {
   'green-way-patients': GreenWayPatientsPage,
   'triage-timeout-reminders': TriageTimeoutRemindersPage,
   'equipment-lease': EquipmentLeasePage,
+  'emergency-homepage': EmergencyHomepagePage,
+  'registration-dog-injection': RegistrationDogInjectionPage,
+  'registration-dog-outpatient': RegistrationDogOutpatientPage,
+  'registration-general-patients': RegistrationGeneralPatientsPage,
+  'registration-fever': RegistrationFeverPage,
+  'registration-infectious': RegistrationInfectiousPage,
+  'consultation-registration': ConsultationRegistrationPage,
   'register-edit': RegisterEditPage,
   'views/menu-register-edit/index.vue': RegisterEditPage,
   'views/menu-basic-manage/basic-manage-dictionary/index.vue': BasicManageDictionaryPage,
@@ -286,6 +300,13 @@ export const applicationComponentOptions = [
   {key: 'green-way-patients', label: '绿色通道', permissionModule: 'PATIENT'},
   {key: 'triage-timeout-reminders', label: '候诊超时提醒', permissionModule: 'PRE_TRIAGE_REMINDER'},
   {key: 'equipment-lease', label: '设备租借维修', permissionModule: 'PRE_TRIAGE_LEASE'},
+  {key: 'emergency-homepage', label: '急诊首页', permissionModule: ''},
+  {key: 'registration-dog-injection', label: '犬伤注射登记', permissionModule: 'DOG_VACCINATION'},
+  {key: 'registration-dog-outpatient', label: '犬伤门诊登记', permissionModule: 'DOG_INJURY'},
+  {key: 'registration-general-patients', label: '普通患者登记', permissionModule: 'GENERAL_REGISTRATION'},
+  {key: 'registration-fever', label: '发热患者登记', permissionModule: 'FEVER_REGISTRATION'},
+  {key: 'registration-infectious', label: '传染病登记', permissionModule: 'INFECTIOUS_REGISTRATION'},
+  {key: 'consultation-registration', label: '会诊登记', permissionModule: 'NOT_MENU_CONSULTATION_REG'},
   {key: 'register-edit', label: '登记编辑', permissionModule: 'REGISTRATION_EDIT'}
 ];
 
