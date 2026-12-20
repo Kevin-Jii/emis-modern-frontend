@@ -3,6 +3,7 @@ import {computed, onMounted, reactive, ref, watch} from 'vue';
 import {ElAlert, ElButton, ElCheckbox, ElDatePicker, ElInput, ElOption, ElSelect, ElTable, ElTableColumn} from 'element-plus';
 import {Pagination, type PaginationModel} from '@emis/ui-vue';
 import type {AuthUser} from '@emis/shared-store';
+import PatientDetailDrawer from '../patient-detail/PatientDetailDrawer.vue';
 import {listGrabPatients, type GrabObservationRoomApiContext, type GrabPatient, type GrabPatientListQuery} from './grab-observation-room-api';
 
 type Props = {projectId: string; apiBaseUrl: string; accessToken?: string; user?: AuthUser | null};
@@ -51,6 +52,8 @@ const total = ref(0);
 const loading = ref(false);
 const errorMessage = ref('');
 const selectedEmgSeq = ref<string | number>('');
+const selectedPatientName = ref('');
+const detailOpen = ref(false);
 let requestSequence = 0;
 
 const apiContext = computed<GrabObservationRoomApiContext>(() => ({
@@ -131,6 +134,11 @@ function readValue(row: GrabPatient, key: string) {
 function gradeTitle(row: GrabPatient) { return row.emgDepCodName || row.emgDepCod || '未分级'; }
 function rowClassName({row}: {row: GrabPatient}) { return String(row.emgSeq) === String(selectedEmgSeq.value) ? 'is-selected-patient' : ''; }
 function handleRowClick(row: GrabPatient) { selectedEmgSeq.value = row.emgSeq ?? ''; }
+function openPatientDetail(row: GrabPatient) {
+  selectedEmgSeq.value = row.emgSeq ?? '';
+  selectedPatientName.value = String(row.cstNam || '');
+  if (selectedEmgSeq.value) detailOpen.value = true;
+}
 
 watch(() => [props.projectId, props.accessToken], () => {
   rows.value = [];
@@ -168,11 +176,24 @@ onMounted(loadGrabPatients);
           <ElTableColumn type="index" label="#" width="48" align="center" :index="rowNumber" />
           <ElTableColumn label="分级" width="62" align="center"><template #default="{row}"><span class="grade-cell" :title="gradeTitle(row)"><i class="grade-dot" :class="`grade-${row.emgDepCod || 'unknown'}`" /><span class="sr-only">{{ gradeTitle(row) }}</span></span></template></ElTableColumn>
           <ElTableColumn v-for="column in TABLE_COLUMNS" :key="column.key" :prop="column.key" :label="column.label" :min-width="column.minWidth" :width="column.width" show-overflow-tooltip><template #default="{row}"><span>{{ readValue(row, column.key) }}</span></template></ElTableColumn>
+          <ElTableColumn label="操作" width="88" fixed="right">
+            <template #default="{row}">
+              <ElButton link type="primary" @click.stop="openPatientDetail(row)">详情</ElButton>
+            </template>
+          </ElTableColumn>
         </ElTable>
       </div>
     </section>
 
     <footer class="grab-pagination"><Pagination v-model="pageConfig" :page-sizes="[20, 50, 100]" @turning-page="handlePageChange" @turning-size="handlePageSizeChange" /></footer>
+    <PatientDetailDrawer
+      v-model="detailOpen"
+      :project-id="projectId"
+      :api-base-url="apiBaseUrl"
+      :access-token="accessToken"
+      :emg-seq="selectedEmgSeq"
+      :patient-name="selectedPatientName"
+    />
   </section>
 </template>
 

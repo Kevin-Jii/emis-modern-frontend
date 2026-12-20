@@ -54,9 +54,12 @@ type ApiEnvelope = {
   total?: number;
 };
 
-function legacyEndpoint(context: GrabObservationRoomApiContext) {
-  const base = context.apiBaseUrl.replace(/\/api\/?$/, '').replace(/\/$/, '');
-  return `${base}/emis/emg/getLqEmgListByPageAndConditons.json`;
+function projectPatientsUrl(context: GrabObservationRoomApiContext) {
+  if (!context.projectId.trim()) {
+    throw new GrabObservationRoomApiError('当前菜单未提供项目 ID，无法查询抢救与留观患者', 400);
+  }
+  const base = context.apiBaseUrl.replace(/\/$/, '');
+  return `${base}/v1/projects/${encodeURIComponent(context.projectId)}/patients`;
 }
 
 function responseRows(payload: ApiEnvelope): GrabPatient[] {
@@ -79,46 +82,40 @@ function responseTotal(payload: ApiEnvelope) {
 
 /**
  * 查询抢救与留观患者。
- * 旧版页面使用 POST /emis/emg/getLqEmgListByPageAndConditons.json；Go 服务
- * 保留该真实兼容入口并把 projectId 映射到项目患者查询，接口仍由 Bearer
- * Token 和 PATIENT 查询权限保护。不要把此请求改成本地数据或前端假分页。
+ * GET /api/v1/projects/{projectId}/patients；筛选字段与旧版抢救留观列表保持一致。
  */
 export async function listGrabPatients(
   context: GrabObservationRoomApiContext,
   query: GrabPatientListQuery
 ): Promise<GrabPatientListResult> {
-  if (!context.projectId) {
-    throw new GrabObservationRoomApiError('当前菜单未提供项目 ID，无法查询抢救与留观患者', 400);
-  }
-
-  const payload: Record<string, string | number> = {
-    projectId: context.projectId,
+  const search = new URLSearchParams();
+  const values: Record<string, string | number | undefined> = {
     pageNum: query.pageNum,
     pageSize: query.pageSize,
-    startTime: query.startTime || '',
-    endTime: query.endTime || '',
-    condition: query.condition || '',
-    cstNam: query.cstNam || '',
-    vstCad: query.vstCad || '',
-    cstDspCod: query.cstDspCod || '',
-    emgDepCod: query.emgDepCod || '',
-    emgFkCode: query.emgFkCode || '',
-    usingBed: query.usingBed ? '1' : '',
-    noWriteWs: query.noWriteWs ? '1' : ''
+    startTime: query.startTime,
+    endTime: query.endTime,
+    condition: query.condition,
+    cstNam: query.cstNam,
+    vstCad: query.vstCad,
+    cstDspCod: query.cstDspCod,
+    emgDepCod: query.emgDepCod,
+    emgFkCode: query.emgFkCode,
+    usingBed: query.usingBed ? '1' : undefined,
+    noWriteWs: query.noWriteWs ? '1' : undefined
   };
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    'Content-Type': 'application/json'
-  };
+  Object.entries(values).forEach(([key, value]) => {
+    if (value !== undefined && value !== '') search.set(key, String(value));
+  });
+
+  const headers: Record<string, string> = {Accept: 'application/json'};
   if (context.accessToken) headers.Authorization = `Bearer ${context.accessToken}`;
 
   let response: Response;
   try {
-    response = await fetch(new URL(legacyEndpoint(context), window.location.origin), {
-      method: 'POST',
+    response = await fetch(`${projectPatientsUrl(context)}?${search.toString()}`, {
+      method: 'GET',
       credentials: 'include',
-      headers,
-      body: JSON.stringify(payload)
+      headers
     });
   } catch (error) {
     throw new GrabObservationRoomApiError(error instanceof Error ? error.message : '抢救与留观患者请求失败', 0);
