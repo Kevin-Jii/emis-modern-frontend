@@ -30,7 +30,7 @@ description: "从 modern-monorepo 根目录同步的前端专题文档。"
 
 | 旧业务域 | 页面数 | 新边界 | 当前状态 |
 | --- | ---: | --- | --- |
-| `first-aid-chest` | 74 | 患者列表、病历表单、时间轴、随访、预后、上传 | 患者主资源首阶段已落地，其他 `MIGRATING` |
+| `first-aid-chest` | 74 | 患者列表、病历表单、时间轴、随访、预后、上传 | 患者主资源与就诊操作时间轴已落地；随访、预后、上传仍阻塞 |
 | `first-aid-basics` | 34 | 科室、人员、规则、标签、接口、消息、字段与时间配置 | `MIGRATING` |
 | `menu-patients-infoform` | 21 | 胸痛、卒中、创伤专病表单 | `MIGRATING` |
 | `first-aid-template` | 4 | 模板目录、模板设计和明细 | 动态表单基础已就绪 |
@@ -81,7 +81,7 @@ emis-Unified-go
 3. 原 `emgSeq` 作为 legacy encounter key 保留，但新资源使用服务端生成的稳定 ID。
 4. HIS、LIS、PACS、腕带和上传接口必须通过后端 Adapter，浏览器不直连院内系统。
 
-当前进度：患者列表、患者详情、新增、编辑、统一就诊状态流转、事件审计、项目权限、数据范围和乐观锁已实现；时间轴业务事件、随访、预后、附件和院内 Adapter 尚未迁移。
+当前进度：患者列表、患者详情、新增、编辑、统一就诊状态流转、就诊操作时间轴读取、事件审计、项目权限、数据范围和乐观锁已实现。时间轴读取 `GET /first-aid/encounters/{encounterId}/events`，只返回 `first_aid_encounter_events` 中的真实事件。随访、预后、附件和院内 Adapter 仍无本地表或 REST 契约，保持阻塞。
 
 ### 阶段 C：配置与模板
 
