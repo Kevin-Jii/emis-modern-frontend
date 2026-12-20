@@ -69,3 +69,7 @@ export const basicManagementRouteEntries: Record<string, Component> = Object.fro
   ...basicManagementPrintPaths.map(path => [path, DocumentPlatformPage]),
   ...unavailableBasicManagementPaths.map(path => [path, BasicManagementUnavailablePage])
 ]);
+
+export function basicManagementComponentForPath(path: string): Component | undefined {
+  return basicManagementRouteEntries[path] || basicManagementRouteEntries[path.replace(/\/+$/, '')];
+}
