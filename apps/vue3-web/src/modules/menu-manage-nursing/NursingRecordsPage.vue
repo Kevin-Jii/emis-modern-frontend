@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed, onMounted, reactive, ref, watch} from 'vue';
 import {useRoute, useRouter} from 'vue-router';
-import {Plus} from '@element-plus/icons-vue';
+import {Plus, Printer} from '@element-plus/icons-vue';
 import {ElAlert, ElButton, ElDatePicker, ElEmpty, ElInput, ElMessage, ElMessageBox, ElPagination, ElSkeleton, ElTable, ElTableColumn} from 'element-plus';
 import type {AuthUser} from '@emis/shared-store';
 import NursingPatientContextMenu from './components/NursingPatientContextMenu.vue';
@@ -31,6 +31,7 @@ import {
   nursingUpdatePayloadFields,
   validateNursingCreateForm
 } from './nursing-record-create';
+import {printNursingRecord} from './nursing-print';
 
 type Props = {projectId: string; apiBaseUrl: string; accessToken?: string; user?: AuthUser | null};
 type RecordMode = 'condition' | 'drug' | 'handover';
@@ -72,6 +73,7 @@ const createError = ref('');
 const createVisible = ref(false);
 const isSaving = ref(false);
 const editingRecord = ref<NursingRecord | null>(null);
+const printingKey = ref<string | null>(null);
 const createTitle = computed(() => editingRecord.value ? `编辑${title.value}` : `新增${title.value}`);
 
 const columns = computed(() => {
@@ -195,6 +197,19 @@ async function submitCreate(form: Record<string, string>) {
   }
 }
 
+async function printRecord(record: NursingRecord) {
+  if (mode.value === 'drug' || printingKey.value) return;
+  printingKey.value = rowKey(record);
+  try {
+    await printNursingRecord(context.value, {
+      kind: mode.value,
+      recordId: mode.value === 'condition' ? (record.bqhiSeq ?? record.hljldSeq ?? record.id) : (record.seqno ?? record.nrsConsentId ?? record.id),
+      emgSeq: emgSeq.value,
+      title: title.value
+    });
+  } finally { printingKey.value = null; }
+}
+
 function searchRecords() { query.pageNum = 1; void loadRecords(); }
 function changePage(page: number) { query.pageNum = page; void loadRecords(); }
 function changePageSize(size: number) { query.pageSize = size; query.pageNum = 1; void loadRecords(); }
@@ -238,8 +253,9 @@ onMounted(loadRecords);
         <ElTable v-else-if="rows.length" :data="rows" :row-key="rowKey" border stripe>
           <ElTableColumn type="index" label="#" width="52" />
           <ElTableColumn v-for="column in columns" :key="column.key" :label="column.label" :min-width="column.minWidth" show-overflow-tooltip><template #default="{row}">{{ valueOf(row, column.key) }}</template></ElTableColumn>
-          <ElTableColumn label="操作" width="128" fixed="right">
+          <ElTableColumn label="操作" :width="mode === 'drug' ? 128 : 188" fixed="right">
             <template #default="{row}">
+              <ElButton v-if="mode !== 'drug'" link type="primary" :icon="Printer" :loading="printingKey === rowKey(row)" @click="printRecord(row)">打印</ElButton>
               <ElButton link type="primary" @click="openEdit(row)">编辑</ElButton>
               <ElButton link type="danger" :loading="deletingKey === rowKey(row)" @click="removeRecord(row)">删除</ElButton>
             </template>

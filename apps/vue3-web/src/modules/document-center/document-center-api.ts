@@ -1,3 +1,6 @@
+import type {DocumentFieldDef, FieldValues} from './document-schema';
+export type {DocumentFieldDef, FieldValues};
+
 export type DocumentCenterContext = {
   apiBaseUrl: string;
   projectId: string;
@@ -140,6 +143,10 @@ export type DocumentRecord = {
   status: DocumentStatus;
   version: number;
   contentHtml: string;
+  fieldValues?: FieldValues;
+  signedAt?: string;
+  signedBy?: string;
+  signatureImage?: string;
   pdfUrl?: string;
   updatedAt: string;
   updatedBy: string;
@@ -163,7 +170,7 @@ export type RenderJob = {
 export type DocumentPage<T> = {rows: T[]; total: number; pageNum: number; pageSize: number};
 
 export class DocumentCenterApiError extends Error {
-  constructor(public status: number, public code: string, message: string) {
+  constructor(public status: number, public code: string, message: string, public data: Record<string, unknown> = {}) {
     super(message);
   }
 }
@@ -196,7 +203,7 @@ async function requestUrl<T>(context: DocumentCenterContext, url: string, init: 
   let payload: {code?: number | string; errorCode?: string; message?: string; msg?: string; data?: T} | undefined;
   try { payload = await response.json(); } catch { payload = undefined; }
   if (!response.ok || (payload?.code !== undefined && payload.code !== 200 && payload.code !== '200' && payload.code !== 'OK')) {
-    throw new DocumentCenterApiError(response.status, String(payload?.errorCode || payload?.code || response.status), payload?.message || payload?.msg || `${label}接口请求失败（HTTP ${response.status}）`);
+    throw new DocumentCenterApiError(response.status, String(payload?.errorCode || payload?.code || response.status), payload?.message || payload?.msg || `${label}接口请求失败（HTTP ${response.status}）`, payload?.data && typeof payload.data === 'object' ? payload.data as Record<string, unknown> : {});
   }
   return (payload?.data === undefined ? payload as T : payload.data) as T;
 }
@@ -383,7 +390,7 @@ export function getDocument(context: DocumentCenterContext, id: number) {
   return request<DocumentRecord>(context, `/documents/${id}`);
 }
 
-export function saveDocument(context: DocumentCenterContext, input: Partial<DocumentRecord> & {templateId: number; contentHtml: string}) {
+export function saveDocument(context: DocumentCenterContext, input: Partial<DocumentRecord> & {templateId: number; contentHtml: string; fieldValues?: FieldValues}) {
   const method = input.id ? 'PUT' : 'POST';
   const path = input.id ? `/documents/${input.id}` : '/documents';
   const payload = {
@@ -394,6 +401,7 @@ export function saveDocument(context: DocumentCenterContext, input: Partial<Docu
     patientName: input.patientName || '',
     visitNo: input.visitNo || '',
     contentHtml: input.contentHtml,
+    ...(input.fieldValues ? {fieldValues: input.fieldValues} : {}),
     status: input.status === 'FINAL' || input.status === 'VOID' ? input.status : 'DRAFT',
     ...(input.id ? {version: input.version} : {})
   };
@@ -463,6 +471,74 @@ export function publishTemplate(context: DocumentCenterContext, id: number, vers
 
 export function updateTemplatePermissions(context: DocumentCenterContext, id: number, permissions: DocumentTemplatePermission[]) {
   return request<DocumentTemplatePermission[]>(context, `/templates/${id}/permissions`, {method: 'PUT', body: JSON.stringify({permissions})});
+}
+
+export type EditorBootstrap = {
+  template?: DocumentTemplate;
+  fields: DocumentFieldDef[];
+  sections: Array<{key?: string; label?: string; title?: string}>;
+  optionSources: Record<string, Array<{label: string; value: string}>>;
+  document?: DocumentRecord;
+  editable: boolean;
+  print?: Record<string, unknown>;
+};
+
+export async function getEditorBootstrap(context: DocumentCenterContext, query: {templateId?: number; templateCode?: string; documentId?: number}) {
+  const params = new URLSearchParams();
+  if (query.templateId) params.set('templateId', String(query.templateId));
+  if (query.templateCode?.trim()) params.set('templateCode', query.templateCode.trim());
+  if (query.documentId) params.set('documentId', String(query.documentId));
+  const result = await request<Record<string, unknown>>(context, `/editor/bootstrap?${params}`);
+  const optionSources: EditorBootstrap['optionSources'] = {};
+  const rawSources = result.optionSources && typeof result.optionSources === 'object' ? result.optionSources as Record<string, unknown> : {};
+  Object.entries(rawSources).forEach(([key, value]) => {
+    if (!Array.isArray(value)) return;
+    optionSources[key] = value.map(item => item && typeof item === 'object'
+      ? {label: String((item as Record<string, unknown>).label ?? (item as Record<string, unknown>).value ?? ''), value: String((item as Record<string, unknown>).value ?? (item as Record<string, unknown>).label ?? '')}
+      : {label: String(item), value: String(item)});
+  });
+  return {
+    template: result.template ? normalizeTemplate(result.template as DocumentTemplatePayload) : undefined,
+    fields: Array.isArray(result.fields) ? result.fields as DocumentFieldDef[] : [],
+    sections: Array.isArray(result.sections) ? result.sections as EditorBootstrap['sections'] : [],
+    optionSources,
+    document: result.document as DocumentRecord | undefined,
+    editable: result.editable !== false,
+    print: result.print as Record<string, unknown> | undefined
+  } satisfies EditorBootstrap;
+}
+
+/** Autosave draft with optimistic-lock version. */
+export function saveDocumentDraft(context: DocumentCenterContext, id: number, input: {
+  version: number; title?: string; contentHtml?: string; fieldValues?: FieldValues;
+}) {
+  return request<DocumentRecord>(context, `/documents/${id}/draft`, {method: 'PUT', body: JSON.stringify(input)});
+}
+
+/** Sign / finalize: locks the document (409 DOCUMENT_SIGNED when already signed). */
+export function signDocument(context: DocumentCenterContext, id: number, input: {version: number; signatureImage?: string}) {
+  return request<DocumentRecord>(context, `/documents/${id}/sign`, {method: 'POST', body: JSON.stringify(input)});
+}
+
+export type DocumentVersion = {
+  version: number;
+  status?: string;
+  title?: string;
+  contentHtml?: string;
+  fieldValues?: FieldValues;
+  updatedAt?: string;
+  updatedBy?: string;
+  signedAt?: string;
+  [key: string]: unknown;
+};
+
+export async function listDocumentVersions(context: DocumentCenterContext, id: number) {
+  const result = await request<unknown>(context, `/documents/${id}/versions`);
+  return recordsFrom<DocumentVersion>(result);
+}
+
+export function getDocumentVersion(context: DocumentCenterContext, id: number, version: number) {
+  return request<DocumentVersion>(context, `/documents/${id}/versions/${version}`);
 }
 
 function normalizeTemplate(template: DocumentTemplatePayload): DocumentTemplate {

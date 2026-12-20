@@ -183,6 +183,8 @@ async function applyTemplateSelection(value: number) {
   documentDraft.templateVersion = item.version;
   documentDraft.title = documentTitleForTemplate(item);
   documentDraft.contentHtml = contentFromTemplate(item);
+  documentDraft.fieldValues = {};
+  documentDraft.signedAt = undefined;
   if (editor.value) editor.value.commands.setContent(documentDraft.contentHtml, {emitUpdate: false});
   refreshDocumentEditorShell();
   isDirty.value = true;
@@ -258,7 +260,9 @@ async function createDocumentDraft(showMessage: boolean) {
     patientId: patientContext.value.patientId,
     patientName: patientContext.value.patientName,
     visitNo: patientContext.value.visitNo,
-    status: 'DRAFT'
+    status: 'DRAFT',
+    fieldValues: {},
+    signedAt: undefined
   });
   documentDraft.contentHtml = contentFromTemplate(template);
   setView('editor');

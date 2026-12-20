@@ -26,6 +26,11 @@ import {useKnowledgeImport} from './composables/useKnowledgeImport';
 import {useScoreImport} from './composables/useScoreImport';
 import {usePatientImport} from './composables/usePatientImport';
 import {useDocumentPlatformLifecycle} from './composables/useDocumentPlatformLifecycle';
+import StructuredFieldsPanel from './StructuredFieldsPanel.vue';
+import TemplateFieldDesigner from './TemplateFieldDesigner.vue';
+import WritingAssistPanel from './WritingAssistPanel.vue';
+import DocumentVersionDrawer from './DocumentVersionDrawer.vue';
+import {useStructuredDocument} from './composables/useStructuredDocument';
 
 const props = defineProps<Props>();
 const route = useRoute();
@@ -105,8 +110,23 @@ const patient = usePatientImport({
 const print = usePrintRender({
   context, documents: documentEditor.documents, documentDraft: documentEditor.documentDraft, isDirty: documentEditor.isDirty,
   serviceError, setView, persistCurrentDocument: documentEditor.persistCurrentDocument,
-  isPatientDocument: documentEditor.isPatientDocument, designer
+  isPatientDocument: documentEditor.isPatientDocument, designer,
+  saveTemplateDraft: () => designer.saveCurrentTemplate({updateRoute: false, showSuccess: false})
 });
+const structured = useStructuredDocument({
+  context, documentDraft: documentEditor.documentDraft,
+  selectedDocumentTemplate: documentEditor.selectedDocumentTemplate,
+  selectedDocumentId: documentEditor.selectedDocumentId,
+  isDirty: documentEditor.isDirty, isSaving,
+  editor: documentEditor.editor,
+  persistCurrentDocument: documentEditor.persistCurrentDocument,
+  loadDocuments: documentEditor.loadDocuments,
+  serviceError
+});
+function insertFieldPlaceholder(placeholder: string) {
+  designer.templateEditor.value?.chain().focus().insertContent(placeholder).run();
+  designer.scheduleTemplatePagination();
+}
 const lifecycle = useDocumentPlatformLifecycle({
   page: {props, route, context, patientContext, hasPatientContext, activeView, setView, templateDesignerActive, isLoading, serviceError, selectedTemplateId, componentMounted},
   catalog, designer, document: documentEditor, print, permissions, insertions, knowledge, score, patient
@@ -259,6 +279,34 @@ const {renderJobs, isRendering, pdfUrl, previewJobId, previewJob, loadRenderJobs
             <label>使用模板<ElSelect :model-value="documentDraft.templateId" :loading="templateSwitching" :disabled="templateSwitching || isSaving || isRendering" placeholder="选择模板" @change="applyTemplateSelection"><ElOption v-for="template in documentTemplateOptions" :key="template.id" :label="template.name + ' v' + template.version" :value="template.id" /></ElSelect></label>
           </div>
           <div class="inspector-section inspector-note"><Lock /><span>模板变量由模板中心统一维护；临床端仅填写开放字段和新增正文。</span></div>
+          <div v-if="structured.fields.value.length" class="inspector-section">
+            <div class="inspector-heading"><strong>结构化字段</strong><span>与正文双写，打印按字段值组合</span></div>
+            <StructuredFieldsPanel
+              :fields="structured.fields.value"
+              :sections="structured.sections.value"
+              :model-value="structured.fieldValues.value"
+              :option-sources="structured.optionSources.value"
+              :readonly="structured.locked.value"
+              @update:model-value="structured.onFieldValuesChange"
+            />
+          </div>
+          <div class="inspector-section">
+            <WritingAssistPanel
+              :missing="structured.qc.value.missing"
+              :invalid="structured.qc.value.invalid"
+              :empty-placeholders="structured.emptyPlaceholders.value"
+              :autosave-text="structured.autosaveText.value"
+              :locked="structured.locked.value"
+              :can-sign="structured.canSign.value"
+              :signing="structured.signing.value"
+              @insert-phrase="structured.insertPhrase"
+              @focus-field="structured.focusField"
+              @sign="structured.signCurrentDocument"
+              @void="structured.voidCurrentDocument"
+              @copy="structured.copyAsNewDocument"
+              @versions="structured.versionDrawerVisible.value = true"
+            />
+          </div>
         </aside>
       </section>
       <section v-else-if="activeView === 'templates'" class="platform-view template-view">
@@ -314,6 +362,11 @@ const {renderJobs, isRendering, pdfUrl, previewJobId, previewJob, loadRenderJobs
           <button v-for="token in ['patient.name', 'patient.visitNo', 'document.title', 'document.content', 'document.date', 'doctor.name', 'hospital.name', 'page.number', 'page.count']" :key="token" type="button" @mousedown.prevent="insertTemplateToken(token)">{{ token }}</button>
         </div>
 
+        <TemplateFieldDesigner
+          :model-value="templateDraft.protectedFields || []"
+          @update:model-value="templateDraft.protectedFields = $event; templateDirty = true"
+          @insert-placeholder="insertFieldPlaceholder"
+        />
         <div class="template-visual-designer">
           <DocumentEditorToolbar
             :editor="templateEditor"
@@ -388,6 +441,7 @@ const {renderJobs, isRendering, pdfUrl, previewJobId, previewJob, loadRenderJobs
       @update="updateTemplateBasicInfo"
     />
 
+    <DocumentVersionDrawer v-model="structured.versionDrawerVisible.value" :context="context" :document-id="documentDraft.id" />
     <EmisDrawer v-model="readonlyDrawerVisible" :title="readonlyDocument?.title || '文书只读查看'" size="min(900px, 98vw)" append-to-body destroy-on-close>
       <ElSkeleton v-if="readonlyLoading" :rows="10" animated />
       <DocumentReadonlyView
