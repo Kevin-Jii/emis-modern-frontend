@@ -13,6 +13,7 @@ import {
 } from 'element-plus';
 import {Pagination, type PaginationModel} from '@emis/ui-vue';
 import type {AuthUser} from '@emis/shared-store';
+import PatientDetailDrawer from '../patient-detail/PatientDetailDrawer.vue';
 
 type PatientRow = Record<string, unknown> & {
   emgSeq?: string | number;
@@ -144,6 +145,8 @@ const loading = ref(false);
 const errorMessage = ref('');
 const fieldError = ref('');
 const selectedEmgSeq = ref<string | number>('');
+const selectedPatientName = ref('');
+const detailOpen = ref(false);
 let requestSequence = 0;
 
 const pageConfig = computed<PaginationModel>({
@@ -370,6 +373,12 @@ function handleRowClick(row: PatientRow) {
   emit('patient-selected', row);
 }
 
+function openPatientDetail(row: PatientRow) {
+  selectedEmgSeq.value = row.emgSeq ?? '';
+  selectedPatientName.value = String(row.cstNam || '');
+  if (selectedEmgSeq.value) detailOpen.value = true;
+}
+
 function rowClassName({row}: {row: PatientRow}) {
   return String(row.emgSeq) === String(selectedEmgSeq.value) ? 'is-selected-patient' : '';
 }
@@ -485,6 +494,11 @@ onMounted(() => {
               <span>{{ readValue(row, column.key) }}</span>
             </template>
           </ElTableColumn>
+          <ElTableColumn label="操作" width="88" fixed="right">
+            <template #default="{row}">
+              <ElButton link type="primary" @click.stop="openPatientDetail(row)">详情</ElButton>
+            </template>
+          </ElTableColumn>
         </ElTable>
         <div v-if="loading" class="table-loading" role="status">正在请求患者列表...</div>
       </div>
@@ -498,6 +512,14 @@ onMounted(() => {
         @turning-size="handlePageSizeChange"
       />
     </footer>
+    <PatientDetailDrawer
+      v-model="detailOpen"
+      :project-id="projectId"
+      :api-base-url="apiBaseUrl"
+      :access-token="accessToken"
+      :emg-seq="selectedEmgSeq"
+      :patient-name="selectedPatientName"
+    />
   </section>
 </template>
 
