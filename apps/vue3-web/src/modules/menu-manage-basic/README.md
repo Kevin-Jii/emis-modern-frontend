@@ -7,7 +7,15 @@
 当前已接入：
 
 - `basic-device-manage`：使用真实 `/api/v1/projects/{projectId}/equipment/devices` 台账 CRUD，携带 Bearer 认证、项目 ID 和 version 并发控制。
+- `basic-manage-form`：复用动态表单设计器，读取真实 `/api/v1/dynamic-forms` 与项目级 `/api/v1/projects/{projectId}/dynamic-forms`。权限模块 `DYNAMIC_FORM_DESIGNER`。
+- `basic-manage-templates`：复用文书平台模板维护，读取真实 `/api/v1/projects/{projectId}/document-center/templates`。权限模块 `DOCUMENT_CENTER`。
+- `basic-manage-templates/designer`：复用文书模板设计器，保存、发布仍走文书中心 REST。
+- `basic-doc-print`：复用文书平台打印任务视图，读取真实 `/api/v1/projects/{projectId}/document-center/render-jobs`。缺少打印服务时展示真实错误。
+
+应用中心菜单路径为 `/basic-manage-form`、`/basic-manage-templates`、`/basic-manage-templates/designer`、`/basic-doc-print`。旧组件路径由 `basic-management-paths.ts` 归一到上述规范路径。
 
 当前阻塞：
 
-- 其余旧基础管理页面的 `/basic-management/*` 资源在 Go 服务路由中尚未注册；这些路径显示迁移状态页，不发送 inferred URL 请求，也不展示 mock 数据。
+- 其余旧基础管理页面没有可验证的项目级 REST 或真实业务表契约；这些路径显示迁移状态页，不发送 inferred URL 请求，也不展示 mock 数据。
+- 打印机配置、物资、仪器、检查检验项目、医嘱套餐、交接班模板、数据库连接等页面继续保持状态页。
+- 设备台账、业务字典、疾病字典、手术字典、药品管理、床位管理、知识库管理、数据列表已在其他入口迁移，本轮不重做。

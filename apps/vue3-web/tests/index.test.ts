@@ -15,3 +15,4 @@ import './dynamic-form-template.test.ts';
 import './personnel-scheduling-api.test.ts';
 import './personnel-shift-maintenance-api.test.ts';
 import './timeline-maintenance-api.test.ts';
+import './basic-management-routes.test.ts';

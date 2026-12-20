@@ -1,0 +1,100 @@
+const formComponentPaths = [
+  'basic-manage-form/index.vue'
+];
+
+const templateManageComponentPaths = [
+  'basic-manage-templates/templates-common/index.vue',
+  'basic-manage-templates/templates-design/index.vue',
+  'basic-manage-templates/templates-design/design-list/index.vue',
+  'basic-manage-templates/templates-manage/index.vue',
+  'basic-manage-templates/templates-manage/index-outside-syzyy.vue',
+  'basic-manage-templates/templates-manage/index-yuhuan.vue'
+];
+
+const templateDesignerComponentPaths = [
+  'basic-manage-templates/templates-design/design-editor/index.vue'
+];
+
+const printComponentPaths = [
+  'basic-doc-print/index.vue'
+];
+
+export const unavailableBasicManagementComponentPaths = [
+  'basic-database-connection/index.vue',
+  'basic-Instrument-maintenance/index.vue',
+  'basic-Instrument-nursing/index.vue',
+  'basic-manage-bed/index.vue',
+  'basic-manage-dictionary/index.vue',
+  'basic-manage-disease/index.vue',
+  'basic-manage-education/index.vue',
+  'basic-manage-group/index.vue',
+  'basic-manage-handover/index.vue',
+  'basic-manage-import/index.vue',
+  'basic-manage-impression/index.vue',
+  'basic-manage-material/index.vue',
+  'basic-manage-meal/index.vue',
+  'basic-manage-medical/index.vue',
+  'basic-manage-nurse-medical/index.vue',
+  'basic-manage-order/index.vue',
+  'basic-manage-printer/index.vue',
+  'basic-manage-project/index.vue',
+  'basic-manage-project/addEdit/index.vue',
+  'basic-manage-project/addEditPosition/index.vue',
+  'basic-manage-project/jcInspectTab/index.vue',
+  'basic-manage-project/jyInspectTab/index.vue',
+  'basic-manage-rules/index.vue',
+  'basic-manage-standard/index.vue',
+  'documentClassification/index.vue'
+];
+
+export function aliasesForBasicManagementComponent(componentPath: string, extraPaths: string[] = []) {
+  return [
+    ...extraPaths,
+    `/menu-manage-basic/${componentPath}`,
+    `/views/menu-manage-basic/${componentPath}`,
+    `/src/views/menu-manage-basic/${componentPath}`,
+    `/menu-basic-manage/${componentPath}`,
+    `/views/menu-basic-manage/${componentPath}`,
+    `/src/views/menu-basic-manage/${componentPath}`
+  ];
+}
+
+export const basicManagementFormPaths = formComponentPaths.flatMap(componentPath => aliasesForBasicManagementComponent(componentPath, [
+  '/basic-manage-form',
+  '/basicManageForm',
+  '/menu_manage_basic_basic_manage_form',
+  '/menu_basic_manage_basic_manage_form'
+]));
+
+export const basicManagementTemplateManagePaths = templateManageComponentPaths.flatMap(componentPath => aliasesForBasicManagementComponent(componentPath, [
+  '/basic-manage-templates',
+  '/basicManageTemplates'
+]));
+
+export const basicManagementTemplateDesignerPaths = templateDesignerComponentPaths.flatMap(componentPath => aliasesForBasicManagementComponent(componentPath, [
+  '/basic-manage-templates/designer',
+  '/basicManageTemplatesDesigner'
+]));
+
+export const basicManagementPrintPaths = printComponentPaths.flatMap(componentPath => aliasesForBasicManagementComponent(componentPath, [
+  '/basic-doc-print',
+  '/basicDocPrint',
+  '/menu_manage_basic_basic_doc_print'
+]));
+
+export const unavailableBasicManagementPaths = unavailableBasicManagementComponentPaths.flatMap(componentPath => [
+  `/menu-manage-basic/${componentPath}`,
+  `/views/menu-manage-basic/${componentPath}`,
+  `/src/views/menu-manage-basic/${componentPath}`
+]);
+
+const canonicalPathByAlias = new Map<string, string>([
+  ...basicManagementFormPaths.map(path => [path, '/basic-manage-form'] as const),
+  ...basicManagementTemplateManagePaths.map(path => [path, '/basic-manage-templates'] as const),
+  ...basicManagementTemplateDesignerPaths.map(path => [path, '/basic-manage-templates/designer'] as const),
+  ...basicManagementPrintPaths.map(path => [path, '/basic-doc-print'] as const)
+]);
+
+export function basicManagementCanonicalPath(path: string) {
+  return canonicalPathByAlias.get(path);
+}

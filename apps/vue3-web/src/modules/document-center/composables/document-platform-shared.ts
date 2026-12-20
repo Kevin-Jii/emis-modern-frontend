@@ -94,8 +94,8 @@ export function isRequestContextCurrent(props: Props, requestContext: DocumentCe
 }
 export function viewForPath(path: string): ViewKey {
   const normalized = decodeURIComponent(path).toLowerCase().replaceAll('_', '-');
-  if (/print-?jobs?|render(?:ing)?|archive/.test(normalized)) return 'rendering';
-  if (/templates?\/designer|template-designer/.test(normalized)) return 'template-designer';
+  if (/print-?jobs?|doc-print|render(?:ing)?|archive/.test(normalized)) return 'rendering';
+  if (/templates?\/designer|template-designer|design-editor/.test(normalized)) return 'template-designer';
   if (/template/.test(normalized)) return 'templates';
   if (/documents?\/records?|clinical-?documents?|document-?printing/.test(normalized)) return 'editor';
   return 'workspace';

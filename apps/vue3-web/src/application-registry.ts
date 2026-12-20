@@ -26,6 +26,7 @@ import {
 } from './modules/application-center/external-menu';
 import {defineDocumentAsyncComponent} from './modules/document-center/document-async-component';
 import {isPatientNursingSheetMenu} from './modules/menu-manage-nursing/nursing-sheet-navigation';
+import {basicManagementCanonicalPath} from './modules/menu-manage-basic/basic-management-paths';
 
 const DoctorWorkstationPage = defineAsyncComponent(() => import('../../doctor-remote/src/DoctorWorkstationPage.vue'));
 const DoctorOrderEntryPage = defineAsyncComponent(() => import('../../doctor-remote/src/DoctorOrderEntryPage.vue'));
@@ -243,16 +244,22 @@ function resolveApplicationMenus(application: ApplicationConfiguration): Applica
   });
 }
 
+function resolvedApplicationPath(path: string) {
+  return basicManagementCanonicalPath(path) || path;
+}
+
 export function applicationByPath(applications: BusinessApplication[], path: string) {
+  const resolvedPath = resolvedApplicationPath(path);
   return applications.find(application => application.menus.some(menu => (
-    menu.path === path || (path === '/doctorAdviceTab' && menu.componentKey === 'doctor-order-entry')
+    menu.path === resolvedPath || (path === '/doctorAdviceTab' && menu.componentKey === 'doctor-order-entry')
   )));
 }
 
 export function menuByPath(applications: BusinessApplication[], path: string) {
+  const resolvedPath = resolvedApplicationPath(path);
   for (const application of applications) {
     const menu = application.menus.find(item => (
-      item.path === path || (path === '/doctorAdviceTab' && item.componentKey === 'doctor-order-entry')
+      item.path === resolvedPath || (path === '/doctorAdviceTab' && item.componentKey === 'doctor-order-entry')
     ));
     if (menu) return menu;
   }
