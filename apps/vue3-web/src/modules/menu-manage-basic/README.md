@@ -7,7 +7,8 @@
 当前已接入：
 
 - `basic-device-manage`：使用真实 `/api/v1/projects/{projectId}/equipment/devices` 台账 CRUD，携带 Bearer 认证、项目 ID 和 version 并发控制。
+- `basic-manage-dictionary`：复用业务字典页面，调用平台字典 REST。
 
 当前阻塞：
 
-- 其余旧基础管理页面的 `/basic-management/*` 资源在 Go 服务路由中尚未注册；这些路径显示迁移状态页，不发送 inferred URL 请求，也不展示 mock 数据。
+- 其余旧基础管理页面的专用 `/basic-management/*` 资源在 Go 服务路由中尚未注册；这些路径显示迁移状态页，不发送 inferred URL 请求，也不展示 mock 数据。疾病字典、手术字典已有独立 REST，待单独页面接入。

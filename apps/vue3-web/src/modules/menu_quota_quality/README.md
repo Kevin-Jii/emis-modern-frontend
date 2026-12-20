@@ -10,6 +10,6 @@
 - `GET /api/v1/projects/{projectId}/quality/report-data`
 - `GET /api/v1/projects/{projectId}/quality/report-table-data`
 
-`emis-Unified-go` 当前只登记了菜单和报表元数据，尚未提供上述质量接口 handler。页面不会生成本地 mock 数据；后端未实现、无权限、未认证和缺少项目 ID 时会显示实际错误或上下文提示。
+Go 后端已提供上述质量接口。页面不会生成本地 mock 数据；后端未实现、无权限、未认证和缺少项目 ID 时会显示实际错误或上下文提示。
 
-当前仓库要求由主会话将 `views/menu-quota-quality/index.vue` 的组件映射登记到共享 `route-whitelist.ts`，本模块不修改共享路由文件。
+应用中心使用符号组件键 `quota-quality` 解析到 `MenuQuotaQualityPage`。规范路径为 `/quality/indicators`。

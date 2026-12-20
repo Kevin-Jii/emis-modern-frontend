@@ -1,5 +1,6 @@
 import type {Component} from 'vue';
 import BasicDeviceManagePage from './BasicDeviceManagePage.vue';
+import BasicManageDictionaryPage from '../menu-basic-manage/BasicManageDictionaryPage.vue';
 import BasicManagementUnavailablePage from './BasicManagementUnavailablePage.vue';
 
 const devicePaths = [
@@ -17,7 +18,6 @@ const unavailableComponentPaths = [
   'basic-Instrument-maintenance/index.vue',
   'basic-Instrument-nursing/index.vue',
   'basic-manage-bed/index.vue',
-  'basic-manage-dictionary/index.vue',
   'basic-manage-disease/index.vue',
   'basic-manage-education/index.vue',
   'basic-manage-form/index.vue',
@@ -54,7 +54,17 @@ const unavailablePaths = unavailableComponentPaths.flatMap(componentPath => [
   `/src/views/menu-manage-basic/${componentPath}`
 ]);
 
+const dictionaryPaths = [
+  '/basic-manage-dictionary',
+  '/basic/manage/dictionary',
+  '/menu-manage-basic/basic-manage-dictionary/index.vue',
+  '/views/menu-manage-basic/basic-manage-dictionary/index.vue',
+  '/src/views/menu-manage-basic/basic-manage-dictionary/index.vue',
+  '/views/menu-basic-manage/basic-manage-dictionary/index.vue'
+];
+
 export const basicManagementRouteEntries: Record<string, Component> = Object.fromEntries([
   ...devicePaths.map(path => [path, BasicDeviceManagePage]),
+  ...dictionaryPaths.map(path => [path, BasicManageDictionaryPage]),
   ...unavailablePaths.map(path => [path, BasicManagementUnavailablePage])
 ]);
