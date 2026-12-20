@@ -7,6 +7,9 @@ import {
   basicManagementPrintPaths,
   basicManagementTemplateDesignerPaths,
   basicManagementTemplateManagePaths,
+  documentClassificationUnavailablePaths,
+  isDocumentClassificationPath,
+  isUnavailableBasicManagementPath,
   unavailableBasicManagementPaths
 } from '../src/modules/menu-manage-basic/basic-management-paths.ts';
 import {viewForPath} from '../src/modules/document-center/composables/document-platform-shared.ts';
@@ -54,6 +57,21 @@ test('health education catalog aliases resolve to the migrated maintenance page'
   assert.equal(basicManagementCanonicalPath('/menu-manage-basic/basic-manage-education/index.vue'), '/basic-manage-education');
   assert.equal(basicManagementCanonicalPath('/src/views/menu-basic-manage/basic-manage-education/index.vue'), '/basic-manage-education');
   assert.ok(basicManagementEducationPaths.includes('/basic-manage-education'));
+});
+
+test('document classification stays blocked because document center has no classification contract', () => {
+  assert.equal(basicManagementCanonicalPath('/menu-manage-basic/documentClassification/index.vue'), undefined);
+  assert.equal(basicManagementCanonicalPath('/basic-manage-templates'), '/basic-manage-templates');
+  assert.ok(unavailableBasicManagementPaths.includes('/menu-manage-basic/documentClassification/index.vue'));
+  assert.ok(documentClassificationUnavailablePaths.includes('/menu-basic-manage/documentClassification/index.vue'));
+  assert.ok(documentClassificationUnavailablePaths.includes('/src/views/menu-basic-manage/documentClassification/index.vue'));
+  assert.ok(documentClassificationUnavailablePaths.includes('/documentClassification'));
+  assert.equal(unavailableBasicManagementPaths.includes('/basic-manage-templates'), false);
+  assert.equal(isUnavailableBasicManagementPath('/menu-basic-manage/documentClassification/index.vue'), true);
+  assert.equal(isDocumentClassificationPath('/menu-basic-manage/documentClassification/index.vue'), true);
+  assert.equal(isUnavailableBasicManagementPath('/basic-manage-templates'), false);
+  assert.equal(isDocumentClassificationPath('/basic-manage-templates'), false);
+  assert.notEqual(viewForPath('/menu-manage-basic/documentClassification/index.vue'), 'templates');
 });
 
 test('document platform view follows basic management template and print paths', () => {

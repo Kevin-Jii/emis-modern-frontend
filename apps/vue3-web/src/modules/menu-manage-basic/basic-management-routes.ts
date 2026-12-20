@@ -72,3 +72,7 @@ export const basicManagementRouteEntries: Record<string, Component> = Object.fro
   ...basicManagementEducationPaths.map(path => [path, HealthEducationCatalogPage]),
   ...unavailableBasicManagementPaths.map(path => [path, BasicManagementUnavailablePage])
 ]);
+
+export function basicManagementComponentForPath(path: string): Component | undefined {
+  return basicManagementRouteEntries[path] || basicManagementRouteEntries[path.replace(/\/+$/, '')];
+}

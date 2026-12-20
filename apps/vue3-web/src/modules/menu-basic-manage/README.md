@@ -20,3 +20,5 @@
 当前 Go 存储层的 `UpdateAdminResource` 没有实现 `dictionaries` 和 `dictionary-items` 的更新分支，因此页面不提供编辑按钮，也不向未确认的旧 `/emis/...` 接口发请求。
 
 其余旧基础管理页面的后端业务契约尚未在当前 Go API 中提供，暂不注册为可运行页面；避免用 mock 或把旧接口当作已迁移契约。表单管理、文书模板、文书打印和健康教育目录由 `menu-manage-basic` 接到已有或新增 REST，不在本模块重复实现。
+
+`documentClassification/index.vue` 在本模块也有旧动态路由。文书中心没有分类目录契约，该路径继续进入基础管理迁移状态页，不复用文书模板页，也不调用推断分类接口。
