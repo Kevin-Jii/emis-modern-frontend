@@ -4,8 +4,9 @@ import {useRoute} from 'vue-router';
 import NurseSchedulingPage from './NurseSchedulingPage.vue';
 import OrganizationConfigPage from './OrganizationConfigPage.vue';
 import PersonnelShiftMaintenancePage from './PersonnelShiftMaintenancePage.vue';
+import PersonnelMaintainBlockedPage from './PersonnelMaintainBlockedPage.vue';
 import PersonnelMaintainUnavailablePage from './PersonnelMaintainUnavailablePage.vue';
-import {personnelMaintainPageContracts} from './personnel-maintain-contract';
+import {personnelMaintainBlockedPage, personnelMaintainPageContracts} from './personnel-maintain-contract';
 
 const route = useRoute();
 const currentComponent = computed(() => {
@@ -19,6 +20,7 @@ const currentComponent = computed(() => {
   if (page?.key === 'maintain-basic-info') return OrganizationConfigPage;
   if (page?.key === 'maintain-scheduling') return NurseSchedulingPage;
   if (page?.key === 'maintain-shift-maintenance') return PersonnelShiftMaintenancePage;
+  if (page && personnelMaintainBlockedPage(page.key)) return PersonnelMaintainBlockedPage;
   return PersonnelMaintainUnavailablePage;
 });
 </script>

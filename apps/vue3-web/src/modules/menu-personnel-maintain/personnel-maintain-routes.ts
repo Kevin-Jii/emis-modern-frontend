@@ -2,8 +2,9 @@ import type {Component} from 'vue';
 import NurseSchedulingPage from './NurseSchedulingPage.vue';
 import OrganizationConfigPage from './OrganizationConfigPage.vue';
 import PersonnelShiftMaintenancePage from './PersonnelShiftMaintenancePage.vue';
+import PersonnelMaintainBlockedPage from './PersonnelMaintainBlockedPage.vue';
 import PersonnelMaintainUnavailablePage from './PersonnelMaintainUnavailablePage.vue';
-import {personnelMaintainPageContracts} from './personnel-maintain-contract';
+import {personnelMaintainBlockedPage, personnelMaintainPageContracts} from './personnel-maintain-contract';
 
 /**
  * Maps both the reviewed navigation paths and the legacy dynamic-menu keys.
@@ -18,7 +19,9 @@ export const personnelMaintainRouteEntries: Record<string, Component> = Object.f
         ? NurseSchedulingPage
         : page.key === 'maintain-shift-maintenance'
           ? PersonnelShiftMaintenancePage
-          : PersonnelMaintainUnavailablePage;
+          : personnelMaintainBlockedPage(page.key)
+            ? PersonnelMaintainBlockedPage
+            : PersonnelMaintainUnavailablePage;
     return [
       [page.routePath, component],
       [`/${page.legacyRouteName}`, component],

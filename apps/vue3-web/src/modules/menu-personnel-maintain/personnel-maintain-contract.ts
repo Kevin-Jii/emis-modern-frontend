@@ -20,6 +20,17 @@ export type PersonnelMaintainPageContract = {
   apiModules: string[];
 };
 
+export type PersonnelMaintainBlockedPageContract = {
+  key: 'maintain-incident' | 'maintain-standards';
+  title: string;
+  routePath: string;
+  permissionModule: string;
+  status: 'BLOCKED_NO_LOCAL_CONTRACT';
+  summary: string;
+  missingArtifacts: string[];
+  rejectedReuse: string[];
+};
+
 export const PERSONNEL_MAINTAIN_MODULE = {
   moduleCode: 'menu_personnel_maintain',
   title: '人员维护',
@@ -158,3 +169,52 @@ export const personnelMaintainApiContracts: PersonnelMaintainApiContract[] = ([
   inferredRestPath,
   status
 }));
+
+export const personnelMaintainBlockedPages: PersonnelMaintainBlockedPageContract[] = [
+  {
+    key: 'maintain-incident',
+    title: '不良事件',
+    routePath: '/personnel/incidents',
+    permissionModule: 'PERSONNEL_INCIDENT',
+    status: 'BLOCKED_NO_LOCAL_CONTRACT',
+    summary: '旧版只登记了菜单、路由和权限模块。当前仓库没有不良事件表、领域模型、已审查 REST 路径或旧接口包装，因此不能诚实实现列表或写操作。',
+    missingArtifacts: [
+      'migrations 中没有 personnel_incidents 或同等业务表',
+      'internal/model 没有不良事件领域模型，也没有 PERSONNEL_INCIDENT 权限常量',
+      'internal/personnelapi 与 internal/personnelstore 没有不良事件 handler 或持久化',
+      'docs/openapi.yaml 没有不良事件路径',
+      'personnel-maintain-contract.ts 中 maintain-incident 的 apiModules 为空'
+    ],
+    rejectedReuse: [
+      'personnel_staff_profiles 只保存人员档案，不能充当不良事件记录',
+      'quality_indicator_reports/rules 属于质量指标配置，不是事件上报台账',
+      'mass_casualty_events 属于群伤事件，字段和权限都与人员不良事件不同',
+      'emergency_coordination_events 属于急诊协同事件流，不能改写成人员维护 CRUD'
+    ]
+  },
+  {
+    key: 'maintain-standards',
+    title: '人员标准',
+    routePath: '/personnel/standards',
+    permissionModule: 'PERSONNEL_STANDARD',
+    status: 'BLOCKED_NO_LOCAL_CONTRACT',
+    summary: '旧版只登记了菜单、路由和权限模块。当前仓库没有人员标准表、领域模型、已审查 REST 路径或旧接口包装，因此不能把人员档案字段直接当成标准维护页。',
+    missingArtifacts: [
+      'migrations 中没有 personnel_standards 或同等业务表',
+      'internal/model 没有人员标准领域模型，也没有 PERSONNEL_STANDARD 权限常量',
+      'internal/personnelapi 与 internal/personnelstore 没有人员标准 handler 或持久化',
+      'docs/openapi.yaml 没有人员标准路径',
+      'personnel-maintain-contract.ts 中 maintain-standards 的 apiModules 为空'
+    ],
+    rejectedReuse: [
+      'personnel_staff_profiles 的 hierarchy/education/position 是人员档案字段，不是可独立维护的标准目录',
+      'project_dictionary_types/items 没有已确认的人员标准字典类型',
+      'base_data_models/records 没有人员标准模型定义',
+      'quality_indicator_rules 描述质量指标口径，不是人员资质或编制标准'
+    ]
+  }
+];
+
+export function personnelMaintainBlockedPage(key: string) {
+  return personnelMaintainBlockedPages.find((page) => page.key === key);
+}
