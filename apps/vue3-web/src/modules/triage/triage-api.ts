@@ -65,9 +65,11 @@ export type TriageTimeoutReminder = {
   emgFkCodName?: string;
   cstDspCodNameNew?: string;
   arvChlCodName?: string;
+  grnChl?: string;
   grnChlName?: string;
   preUsrNam?: string;
   doctorName?: string;
+  version?: number;
   outtime: number;
   timeoutMinutes: number;
 };

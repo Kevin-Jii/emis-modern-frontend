@@ -14,6 +14,7 @@ import {
 import {Pagination, type PaginationModel} from '@emis/ui-vue';
 import type {AuthUser} from '@emis/shared-store';
 import PatientDetailDrawer from '../patient-detail/PatientDetailDrawer.vue';
+import {patientGreenChannelFlag, patientListVersion} from '../patient-detail/patient-detail-write-api';
 
 type PatientRow = Record<string, unknown> & {
   emgSeq?: string | number;
@@ -146,6 +147,8 @@ const errorMessage = ref('');
 const fieldError = ref('');
 const selectedEmgSeq = ref<string | number>('');
 const selectedPatientName = ref('');
+const selectedPatientVersion = ref(0);
+const selectedGreenChannel = ref('');
 const detailOpen = ref(false);
 let requestSequence = 0;
 
@@ -376,6 +379,8 @@ function handleRowClick(row: PatientRow) {
 function openPatientDetail(row: PatientRow) {
   selectedEmgSeq.value = row.emgSeq ?? '';
   selectedPatientName.value = String(row.cstNam || '');
+  selectedPatientVersion.value = patientListVersion(row);
+  selectedGreenChannel.value = patientGreenChannelFlag(row);
   if (selectedEmgSeq.value) detailOpen.value = true;
 }
 
@@ -519,6 +524,10 @@ onMounted(() => {
       :access-token="accessToken"
       :emg-seq="selectedEmgSeq"
       :patient-name="selectedPatientName"
+      :patient-version="selectedPatientVersion"
+      :green-channel="selectedGreenChannel"
+      :user="user"
+      @changed="loadPatients"
     />
   </section>
 </template>

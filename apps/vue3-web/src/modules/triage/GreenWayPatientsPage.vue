@@ -11,6 +11,7 @@ import {
 import type {PaginationModel} from '@emis/ui-vue';
 import type {AuthUser} from '@emis/shared-store';
 import PatientDetailDrawer from '../patient-detail/PatientDetailDrawer.vue';
+import {patientGreenChannelFlag, patientListVersion} from '../patient-detail/patient-detail-write-api';
 import RegistrationListFrame from '../registration/RegistrationListFrame.vue';
 
 type PatientRow = Record<string, unknown> & {
@@ -56,6 +57,8 @@ const loading = ref(false);
 const errorMessage = ref('');
 const selectedEmgSeq = ref<string | number>('');
 const selectedPatientName = ref('');
+const selectedPatientVersion = ref(0);
+const selectedGreenChannel = ref('');
 const detailOpen = ref(false);
 let requestSequence = 0;
 
@@ -188,6 +191,8 @@ function readValue(row: PatientRow, key: string) {
 function openPatientDetail(row: PatientRow) {
   selectedEmgSeq.value = row.emgSeq ?? '';
   selectedPatientName.value = String(row.cstNam || '');
+  selectedPatientVersion.value = patientListVersion(row);
+  selectedGreenChannel.value = patientGreenChannelFlag(row);
   if (selectedEmgSeq.value) detailOpen.value = true;
 }
 
@@ -231,7 +236,7 @@ onMounted(() => {
       class="greenway-scope-alert"
       type="info"
       :closable="false"
-      title="当前页面提供绿色通道患者只读查询；旧版修改通道信息所需的字段尚未纳入统一患者写接口。"
+      title="绿色通道开关通过患者操作接口提交 version 和 enabled；旧版其它通道字段仍未纳入统一写接口。"
     />
 
     <ElTable :data="rows" border stripe row-key="emgSeq" empty-text="暂无绿色通道患者">
@@ -261,6 +266,10 @@ onMounted(() => {
     :access-token="accessToken"
     :emg-seq="selectedEmgSeq"
     :patient-name="selectedPatientName"
+    :patient-version="selectedPatientVersion"
+    :green-channel="selectedGreenChannel"
+    :user="user"
+    @changed="loadData"
   />
 </template>
 
