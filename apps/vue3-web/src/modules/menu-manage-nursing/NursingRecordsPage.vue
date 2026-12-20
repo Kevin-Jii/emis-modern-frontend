@@ -4,7 +4,11 @@ import {useRoute} from 'vue-router';
 import {ElAlert, ElButton, ElDatePicker, ElEmpty, ElInput, ElMessage, ElMessageBox, ElPagination, ElSkeleton, ElTable, ElTableColumn} from 'element-plus';
 import type {AuthUser} from '@emis/shared-store';
 import NursingPatientContextMenu from './components/NursingPatientContextMenu.vue';
+import NursingRecordCreateDialog from './NursingRecordCreateDialog.vue';
 import {
+  createConditionRecord,
+  createDrugRegistration,
+  createHandoverRecord,
   deleteConditionRecord,
   deleteDrugRegistration,
   deleteHandoverRecord,
@@ -15,6 +19,11 @@ import {
   type NursingApiContext,
   type NursingRecord
 } from './nursing-api';
+import {
+  nursingCreateOccurredAt,
+  nursingCreatePayloadFields,
+  validateNursingCreateForm
+} from './nursing-record-create';
 
 type Props = {projectId: string; apiBaseUrl: string; accessToken?: string; user?: AuthUser | null};
 type RecordMode = 'condition' | 'drug' | 'handover';
@@ -39,6 +48,9 @@ const total = ref(0);
 const isLoading = ref(false);
 const deletingKey = ref<string | null>(null);
 const errorMessage = ref('');
+const createVisible = ref(false);
+const isSaving = ref(false);
+const createTitle = computed(() => `新增${title.value}`);
 
 const columns = computed(() => {
   if (mode.value === 'drug') return [
@@ -99,6 +111,36 @@ async function removeRecord(record: NursingRecord) {
   finally { deletingKey.value = null; }
 }
 
+async function submitCreate(form: Record<string, string>) {
+  if (!emgSeq.value.trim()) { errorMessage.value = '当前页面缺少患者就诊序号 emgSeq，请从患者详情进入。'; return; }
+  const validationError = validateNursingCreateForm(mode.value, form);
+  if (validationError) { errorMessage.value = validationError; return; }
+  if (isSaving.value) return;
+  isSaving.value = true;
+  errorMessage.value = '';
+  const input = {
+    emgSeq: Number(emgSeq.value),
+    patientName: String(route.query.patientName || route.query.cstNam || '').trim() || undefined,
+    vstCad: String(route.query.vstCad || route.query.visitCard || '').trim() || undefined,
+    businessNo: String(route.query.mzh || route.query.businessNo || '').trim() || undefined,
+    occurredAt: nursingCreateOccurredAt(mode.value, form) || undefined,
+    fields: nursingCreatePayloadFields(form)
+  };
+  try {
+    if (mode.value === 'condition') await createConditionRecord(context.value, input);
+    else if (mode.value === 'drug') await createDrugRegistration(context.value, input);
+    else await createHandoverRecord(context.value, input);
+    ElMessage.success(`${title.value}已保存`);
+    createVisible.value = false;
+    query.pageNum = 1;
+    await loadRecords();
+  } catch (error) {
+    errorMessage.value = errorText(error, `${title.value}保存失败`);
+  } finally {
+    isSaving.value = false;
+  }
+}
+
 function searchRecords() { query.pageNum = 1; void loadRecords(); }
 function changePage(page: number) { query.pageNum = page; void loadRecords(); }
 function changePageSize(size: number) { query.pageSize = size; query.pageNum = 1; void loadRecords(); }
@@ -118,6 +160,7 @@ onMounted(loadRecords);
       <ElInput v-else v-model="query.tempno" class="nursing-records-filter" clearable placeholder="表单类型编码（可选）" @keyup.enter="searchRecords" />
       <ElButton type="primary" @click="searchRecords">查询</ElButton>
       <ElButton :loading="isLoading" @click="loadRecords">刷新</ElButton>
+      <ElButton type="primary" :disabled="!emgSeq" @click="createVisible = true">新增</ElButton>
     </div>
     <ElAlert v-if="errorMessage" class="nursing-records-alert" type="error" :closable="false" :title="errorMessage" />
     <section class="nursing-records-table" :aria-busy="isLoading">
@@ -130,6 +173,13 @@ onMounted(loadRecords);
       <ElEmpty v-else :description="emptyDescription" />
     </section>
     <ElPagination v-if="total" v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" :page-sizes="[50, 100]" layout="total, sizes, prev, pager, next" @current-change="changePage" @size-change="changePageSize" />
+    <NursingRecordCreateDialog
+      v-model="createVisible"
+      :mode="mode"
+      :title="createTitle"
+      :saving="isSaving"
+      @submit="submitCreate"
+    />
   </section>
 </template>
 

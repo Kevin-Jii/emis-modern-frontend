@@ -29,6 +29,7 @@ import {
 } from './admission-assessment-form';
 import {
   createAdmissionAssessment,
+  createSystemAssessment,
   getAdmissionAssessment,
   listAdmissionAssessments,
   listSystemAssessments,
@@ -37,6 +38,12 @@ import {
   type NursingRecord
 } from './nursing-api';
 import NursingPatientContextMenu from './components/NursingPatientContextMenu.vue';
+import NursingRecordCreateDialog from './NursingRecordCreateDialog.vue';
+import {
+  nursingCreateOccurredAt,
+  nursingCreatePayloadFields,
+  validateNursingCreateForm
+} from './nursing-record-create';
 
 type Props = {projectId: string; apiBaseUrl: string; accessToken?: string; user?: AuthUser | null};
 const props = defineProps<Props>();
@@ -69,6 +76,7 @@ const assessmentForm = ref<DynamicFormDefinition | null>(null);
 const isFormLoading = ref(false);
 const formErrorMessage = ref('');
 const editorVisible = ref(false);
+const systemCreateVisible = ref(false);
 const detailVisible = ref(false);
 const selectedRecord = ref<NursingRecord>({});
 const editorInitialValues = ref<DynamicFormValues>({});
@@ -263,6 +271,38 @@ async function printAssessment() {
   printWindow.print();
 }
 
+async function submitSystemAssessment(form: Record<string, string>) {
+  const validationError = validateNursingCreateForm('system', form);
+  if (validationError) {
+    ElMessage.error(validationError);
+    return;
+  }
+  if (isSaving.value) return;
+  isSaving.value = true;
+  try {
+    const patientIdValue = Number(patientId.value);
+    const fields = nursingCreatePayloadFields(form);
+    if (!fields.xtpgHs && currentNurseName.value) fields.xtpgHs = currentNurseName.value;
+    await createSystemAssessment(context.value, {
+      emgSeq: Number(emgSeq.value),
+      patientId: Number.isFinite(patientIdValue) && patientIdValue > 0 ? patientIdValue : undefined,
+      vstCad: visitCard.value || undefined,
+      patientName: patientName.value || undefined,
+      businessNo: businessNo.value || undefined,
+      occurredAt: nursingCreateOccurredAt('system', form) || undefined,
+      fields
+    });
+    ElMessage.success('系统评估已保存');
+    systemCreateVisible.value = false;
+    pagination.value = {...pagination.value, currentPage: 1};
+    await loadAssessment();
+  } catch (error) {
+    ElMessage.error(errorText(error, '系统评估保存失败'));
+  } finally {
+    isSaving.value = false;
+  }
+}
+
 async function submitAssessment(values: DynamicFormValues) {
   if (isSaving.value) return;
   isSaving.value = true;
@@ -329,6 +369,13 @@ onMounted(() => {
           :disabled="!assessmentForm"
           @click="openCreate"
         >新增评估单</ElButton>
+        <ElButton
+          v-else
+          type="primary"
+          :icon="Plus"
+          :disabled="!emgSeq"
+          @click="systemCreateVisible = true"
+        >新增系统评估</ElButton>
       </div>
     </div>
     <section class="nursing-assessment-content" :aria-busy="isLoading">
@@ -365,8 +412,7 @@ onMounted(() => {
       <ElEmpty v-else :description="isSystemAssessment ? '暂无系统评估记录' : '当前患者暂无入院评估记录'" />
     </section>
     <footer class="nursing-assessment-footer">
-      <ElTag v-if="isSystemAssessment" type="info" effect="plain">只读迁移版</ElTag>
-      <span v-if="isSystemAssessment">系统评估新增、编辑和签名等待对应业务接口迁移。</span>
+      <span v-if="isSystemAssessment">系统评估编辑和签名仍等待对应业务接口迁移。</span>
       <Pagination
         v-if="total > 0"
         class="assessment-pagination"
@@ -377,6 +423,14 @@ onMounted(() => {
         @turning-size="changeSize"
       />
     </footer>
+
+    <NursingRecordCreateDialog
+      v-model="systemCreateVisible"
+      mode="system"
+      title="新增系统评估"
+      :saving="isSaving"
+      @submit="submitSystemAssessment"
+    />
 
     <EmisDrawer v-model="editorVisible" title="新增入院护理评估单" size="min(1180px, 94vw)" append-to-body destroy-on-close>
       <ElAlert v-if="isSaving" type="info" :closable="false" title="正在保存评估数据，请稍候" />

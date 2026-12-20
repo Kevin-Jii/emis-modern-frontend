@@ -9,24 +9,28 @@
 已实现：
 
 - `NursingManagementPage.vue`：护理管理入口与患者上下文提示。
-- `NursingRecordsPage.vue`：病情护理记录、交接单/告知书和毒麻药品登记，调用项目级护理管理 REST 查询和删除。
-- `NursingAssessmentPage.vue`：入院护理评估和系统评估列表，调用项目级护理管理 REST。
+- `NursingRecordsPage.vue`：病情护理记录、交接单/告知书和毒麻药品登记，调用项目级护理管理 REST 查询、新增和删除。
+- `NursingAssessmentPage.vue`：入院护理评估和系统评估列表，调用项目级护理管理 REST。入院评估和系统评估都可新增；系统评估编辑和签名仍未接入。
 - `NursingThirdLinkPage.vue`：旧版外链没有可验证的固定目标，明确显示阻塞状态，不生成外部跳转。
 
 真实接口契约保存在 `nursing-api.ts`：
 
 ```text
 GET    /api/v1/projects/{projectId}/nursing-management/condition-records
+POST   /api/v1/projects/{projectId}/nursing-management/condition-records
 DELETE /api/v1/projects/{projectId}/nursing-management/condition-records/{recordId}
 GET    /api/v1/projects/{projectId}/nursing-management/handover-records
+POST   /api/v1/projects/{projectId}/nursing-management/handover-records
 DELETE /api/v1/projects/{projectId}/nursing-management/handover-records/{recordId}
 GET    /api/v1/projects/{projectId}/nursing-management/drug-registrations
+POST   /api/v1/projects/{projectId}/nursing-management/drug-registrations
 DELETE /api/v1/projects/{projectId}/nursing-management/drug-registrations/{recordId}
 GET    /api/v1/projects/{projectId}/nursing-management/admission-assessment
 GET    /api/v1/projects/{projectId}/nursing-management/admission-assessments
 POST   /api/v1/projects/{projectId}/nursing-management/admission-assessments
 DELETE /api/v1/projects/{projectId}/nursing-management/admission-assessments/{recordId}
 GET    /api/v1/projects/{projectId}/nursing-management/system-assessments
+POST   /api/v1/projects/{projectId}/nursing-management/system-assessments
 DELETE /api/v1/projects/{projectId}/nursing-management/system-assessments/{recordId}
 ```
 
