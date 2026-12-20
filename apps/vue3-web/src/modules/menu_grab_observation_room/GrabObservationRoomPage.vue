@@ -4,6 +4,7 @@ import {ElAlert, ElButton, ElCheckbox, ElDatePicker, ElInput, ElOption, ElSelect
 import {Pagination, type PaginationModel} from '@emis/ui-vue';
 import type {AuthUser} from '@emis/shared-store';
 import PatientDetailDrawer from '../patient-detail/PatientDetailDrawer.vue';
+import {patientGreenChannelFlag, patientListVersion} from '../patient-detail/patient-detail-write-api';
 import {listGrabPatients, type GrabObservationRoomApiContext, type GrabPatient, type GrabPatientListQuery} from './grab-observation-room-api';
 
 type Props = {projectId: string; apiBaseUrl: string; accessToken?: string; user?: AuthUser | null};
@@ -53,6 +54,8 @@ const loading = ref(false);
 const errorMessage = ref('');
 const selectedEmgSeq = ref<string | number>('');
 const selectedPatientName = ref('');
+const selectedPatientVersion = ref(0);
+const selectedGreenChannel = ref('');
 const detailOpen = ref(false);
 let requestSequence = 0;
 
@@ -137,6 +140,8 @@ function handleRowClick(row: GrabPatient) { selectedEmgSeq.value = row.emgSeq ??
 function openPatientDetail(row: GrabPatient) {
   selectedEmgSeq.value = row.emgSeq ?? '';
   selectedPatientName.value = String(row.cstNam || '');
+  selectedPatientVersion.value = patientListVersion(row);
+  selectedGreenChannel.value = patientGreenChannelFlag(row);
   if (selectedEmgSeq.value) detailOpen.value = true;
 }
 
@@ -193,6 +198,10 @@ onMounted(loadGrabPatients);
       :access-token="accessToken"
       :emg-seq="selectedEmgSeq"
       :patient-name="selectedPatientName"
+      :patient-version="selectedPatientVersion"
+      :green-channel="selectedGreenChannel"
+      :user="user"
+      @changed="loadGrabPatients"
     />
   </section>
 </template>

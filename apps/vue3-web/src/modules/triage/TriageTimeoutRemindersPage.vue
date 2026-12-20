@@ -13,6 +13,7 @@ import {
 import type {PaginationModel} from '@emis/ui-vue';
 import type {AuthUser} from '@emis/shared-store';
 import PatientDetailDrawer from '../patient-detail/PatientDetailDrawer.vue';
+import {patientGreenChannelFlag, patientListVersion} from '../patient-detail/patient-detail-write-api';
 import RegistrationListFrame from '../registration/RegistrationListFrame.vue';
 import {
   listTriageTimeoutReminders,
@@ -50,6 +51,8 @@ const loading = ref(false);
 const errorMessage = ref('');
 const selectedEmgSeq = ref<string | number>('');
 const selectedPatientName = ref('');
+const selectedPatientVersion = ref(0);
+const selectedGreenChannel = ref('');
 const detailOpen = ref(false);
 
 const pageConfig = computed<PaginationModel>({
@@ -129,6 +132,8 @@ function openPatientDetail(row: unknown) {
   const reminder = reminderFromRow(row);
   selectedEmgSeq.value = reminder.emgSeq ?? '';
   selectedPatientName.value = String(reminder.cstNam || '');
+  selectedPatientVersion.value = patientListVersion(reminder);
+  selectedGreenChannel.value = patientGreenChannelFlag(reminder);
   if (selectedEmgSeq.value) detailOpen.value = true;
 }
 
@@ -215,6 +220,10 @@ onMounted(() => {
     :access-token="accessToken"
     :emg-seq="selectedEmgSeq"
     :patient-name="selectedPatientName"
+    :patient-version="selectedPatientVersion"
+    :green-channel="selectedGreenChannel"
+    :user="user"
+    @changed="loadData"
   />
 </template>
 

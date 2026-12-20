@@ -22,6 +22,7 @@ import {
 import {BedCardList, Pagination, WorkstationPatientOperations} from '@emis/ui-vue';
 import type {ObservationPatient, ObservationRoomApiContext} from './observation-room-api';
 import PatientDetailDrawer from '../patient-detail/PatientDetailDrawer.vue';
+import {patientGreenChannelFlag, patientListVersion} from '../patient-detail/patient-detail-write-api';
 import {
   bedGradeLabel,
   bedIsOccupied,
@@ -68,11 +69,15 @@ const {
 const sectionTitle = computed(() => section.value === 'beds' ? '床位卡' : section.value === 'patients' ? '留观患者' : '待分配患者');
 const selectedPatientEmgSeq = ref<string | number>('');
 const selectedPatientName = ref('');
+const selectedPatientVersion = ref(0);
+const selectedGreenChannel = ref('');
 const detailOpen = ref(false);
 
 function openPatientDetail(row: ObservationPatient) {
   selectedPatientEmgSeq.value = row.emgSeq ?? '';
   selectedPatientName.value = String(row.cstNam || '');
+  selectedPatientVersion.value = patientListVersion(row);
+  selectedGreenChannel.value = patientGreenChannelFlag(row);
   if (selectedPatientEmgSeq.value) detailOpen.value = true;
 }
 
@@ -300,6 +305,10 @@ onMounted(() => {
       :access-token="accessToken"
       :emg-seq="selectedPatientEmgSeq"
       :patient-name="selectedPatientName"
+      :patient-version="selectedPatientVersion"
+      :green-channel="selectedGreenChannel"
+      :user="user"
+      @changed="loadPatients"
     />
   </section>
 </template>

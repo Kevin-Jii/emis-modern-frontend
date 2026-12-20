@@ -2,6 +2,10 @@
 import {computed, ref, watch} from 'vue';
 import {ElAlert, ElButton, ElTable, ElTableColumn, ElTabPane, ElTabs} from 'element-plus';
 import {EmisDrawer} from '@emis/ui-vue';
+import type {AuthUser} from '@emis/shared-store';
+import PatientConsultationPanel from './PatientConsultationPanel.vue';
+import PatientHealthEducationPanel from './PatientHealthEducationPanel.vue';
+import PatientOperationActions from './PatientOperationActions.vue';
 import {
   PatientDetailApiError,
   listPatientConsultations,
@@ -22,10 +26,14 @@ const props = defineProps<{
   accessToken?: string;
   emgSeq: string | number;
   patientName?: string;
+  patientVersion?: number;
+  greenChannel?: string;
+  user?: AuthUser | null;
 }>();
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean];
+  changed: [];
 }>();
 
 const activeTab = ref('history');
@@ -38,6 +46,8 @@ const examRows = ref<PatientDetailRow[]>([]);
 const outcomeRows = ref<PatientDetailRow[]>([]);
 const consultationRows = ref<PatientDetailRow[]>([]);
 const educationRows = ref<PatientDetailRow[]>([]);
+const currentVersion = ref(props.patientVersion || 0);
+const currentGreenChannel = ref(props.greenChannel || '');
 
 const apiContext = computed<PatientDetailApiContext>(() => ({
   apiBaseUrl: props.apiBaseUrl,
@@ -85,14 +95,31 @@ async function loadDetail() {
   isLoading.value = false;
 }
 
-watch(() => [props.modelValue, props.emgSeq, props.projectId], () => {
+function handlePatientUpdated(patient: PatientDetailRow) {
+  const nextVersion = Number(patient.version);
+  if (Number.isInteger(nextVersion) && nextVersion > 0) currentVersion.value = nextVersion;
+  if (patient.grnChl !== undefined && patient.grnChl !== null) currentGreenChannel.value = String(patient.grnChl);
+  emit('changed');
+}
+
+watch(() => [props.modelValue, props.emgSeq, props.projectId, props.patientVersion, props.greenChannel], () => {
+  currentVersion.value = props.patientVersion || 0;
+  currentGreenChannel.value = props.greenChannel || '';
   void loadDetail();
 });
 </script>
 
 <template>
-  <EmisDrawer :model-value="modelValue" :title="title" size="720px" @update:model-value="emit('update:modelValue', $event)">
-    <p class="detail-meta">就诊序号 {{ emgSeq }}。各页签数据来自患者操作接口，失败时显示真实错误。</p>
+  <EmisDrawer :model-value="modelValue" :title="title" size="760px" @update:model-value="emit('update:modelValue', $event)">
+    <p class="detail-meta">就诊序号 {{ emgSeq }}。查询和写操作都走患者操作接口，失败时显示真实错误。</p>
+    <PatientOperationActions
+      :context="apiContext"
+      :emg-seq="emgSeq"
+      :patient-version="currentVersion"
+      :green-channel="currentGreenChannel"
+      :user="user"
+      @updated="handlePatientUpdated"
+    />
     <ElAlert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
     <div v-if="isLoading" class="detail-state" role="status">正在加载患者详情</div>
     <ElTabs v-else v-model="activeTab">
@@ -134,16 +161,10 @@ watch(() => [props.modelValue, props.emgSeq, props.projectId], () => {
         </ElTable>
       </ElTabPane>
       <ElTabPane label="会诊" name="consultations">
-        <ElTable :data="consultationRows" stripe border empty-text="暂无会诊记录">
-          <ElTableColumn label="会诊" min-width="180"><template #default="scope">{{ cell(scope.row, ['title', 'consultName', 'remark']) }}</template></ElTableColumn>
-          <ElTableColumn label="状态" min-width="90"><template #default="scope">{{ cell(scope.row, ['status']) }}</template></ElTableColumn>
-        </ElTable>
+        <PatientConsultationPanel :context="apiContext" :emg-seq="emgSeq" :rows="consultationRows" @reload="loadDetail" />
       </ElTabPane>
       <ElTabPane label="健康宣教" name="education">
-        <ElTable :data="educationRows" stripe border empty-text="暂无健康宣教">
-          <ElTableColumn label="内容" min-width="200"><template #default="scope">{{ cell(scope.row, ['title', 'content', 'educationName']) }}</template></ElTableColumn>
-          <ElTableColumn label="时间" min-width="150"><template #default="scope">{{ cell(scope.row, ['createdAt', 'educationTime']) }}</template></ElTableColumn>
-        </ElTable>
+        <PatientHealthEducationPanel :context="apiContext" :emg-seq="emgSeq" :rows="educationRows" @reload="loadDetail" />
       </ElTabPane>
     </ElTabs>
     <template #footer>
