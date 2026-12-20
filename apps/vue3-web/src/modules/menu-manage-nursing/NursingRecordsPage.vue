@@ -292,7 +292,7 @@ onMounted(loadRecords);
 .nursing-records-toolbar :deep(.el-range-input) { font-size: 12px; }
 .nursing-records-toolbar__actions { display: flex; gap: 8px; margin-left: auto; }
 .nursing-records-filter { width: min(190px, 100%); }
-.nursing-records-alert { max-width: 100%; margin: 14px 22px 0; overflow-wrap: anywhere; }
+.nursing-records-alert { box-sizing: border-box; width: calc(100% - 44px); max-width: calc(100% - 44px); margin: 14px 22px 0; overflow-wrap: anywhere; }
 .nursing-records-table { min-height: 300px; padding: 0 22px 14px; overflow: auto; }
 .nursing-records-table :deep(.el-table) { margin-top: 14px; }
 .nursing-records-table :deep(.el-skeleton) { padding-top: 20px; }
@@ -303,7 +303,7 @@ onMounted(loadRecords);
   .nursing-records-header :deep(.el-button),
   .nursing-records-toolbar :deep(.el-date-editor),
   .nursing-records-filter { width: 100%; }
-  .nursing-records-alert { margin-right: 12px; margin-left: 12px; }
+  .nursing-records-alert { width: calc(100% - 24px); max-width: calc(100% - 24px); margin-right: 12px; margin-left: 12px; }
   .nursing-records-toolbar__actions { width: 100%; margin-left: 0; }
   .nursing-records-toolbar__actions :deep(.el-button) { flex: 1; }
 }
