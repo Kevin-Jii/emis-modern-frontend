@@ -61,6 +61,34 @@ export function nursingCreateHint(mode: NursingCreateMode) {
   return '评估情况必填。';
 }
 
+export function nursingFormFromRecord(mode: NursingCreateMode, record: Record<string, unknown>) {
+  const form = emptyNursingCreateForm(mode);
+  const aliases: Record<string, string[]> = {
+    sbpupNbr: ['sbpUpNbr'],
+    sbpdownNbr: ['sbpDownNbr'],
+    ypmc: ['orderName'],
+    ypNum: ['drugQuan']
+  };
+  for (const field of createFields[mode]) {
+    const candidates = [record[field.key], ...(aliases[field.key] || []).map(key => record[key])];
+    const value = candidates.find(item => item !== undefined && item !== null && String(item).trim() !== '');
+    if (value !== undefined) form[field.key] = String(value);
+  }
+  return form;
+}
+
+export function nursingRecordId(mode: NursingCreateMode, record: Record<string, unknown>) {
+  if (mode === 'drug') return record.drugId ?? record.recordId ?? record.id;
+  if (mode === 'condition') return record.bqhiSeq ?? record.hljldSeq ?? record.recordId ?? record.id;
+  if (mode === 'system') return record.xtpgSeq ?? record.recordId ?? record.id;
+  return record.seqno ?? record.nrsConsentId ?? record.recordId ?? record.id;
+}
+
+export function nursingRecordVersion(record: Record<string, unknown>) {
+  const value = Number(record.version);
+  return Number.isInteger(value) && value > 0 ? value : 0;
+}
+
 export function emptyNursingCreateForm(mode: NursingCreateMode, now = new Date()) {
   const stamp = formatNursingDateTime(now);
   const form: Record<string, string> = {};
@@ -97,6 +125,14 @@ export function nursingCreatePayloadFields(form: Record<string, string>) {
   for (const [key, value] of Object.entries(form)) {
     const text = String(value || '').trim();
     if (text) fields[key] = text;
+  }
+  return fields;
+}
+
+export function nursingUpdatePayloadFields(form: Record<string, string>) {
+  const fields: Record<string, string> = {};
+  for (const [key, value] of Object.entries(form)) {
+    fields[key] = String(value || '').trim();
   }
   return fields;
 }

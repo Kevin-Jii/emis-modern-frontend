@@ -13,6 +13,9 @@ import {
   deleteConditionRecord,
   deleteDrugRegistration,
   deleteHandoverRecord,
+  updateConditionRecord,
+  updateDrugRegistration,
+  updateHandoverRecord,
   listConditionRecords,
   listDrugRegistrations,
   listHandoverRecords,
@@ -23,6 +26,9 @@ import {
 import {
   nursingCreateOccurredAt,
   nursingCreatePayloadFields,
+  nursingRecordId,
+  nursingRecordVersion,
+  nursingUpdatePayloadFields,
   validateNursingCreateForm
 } from './nursing-record-create';
 
@@ -41,9 +47,9 @@ const mode = computed<RecordMode>(() => {
 });
 const title = computed(() => ({condition: '病情护理记录单', drug: '毒麻药品登记', handover: '交接单与告知书'}[mode.value]));
 const description = computed(() => ({
-  condition: '按时间记录生命体征和护理观察',
-  drug: '登记毒麻药品的处方、执行和核对信息',
-  handover: '查看并新增当前患者的交接单与告知书'
+  condition: '按时间记录生命体征和护理观察，支持新增、编辑和删除',
+  drug: '登记毒麻药品的处方、执行和核对信息，支持新增、编辑和删除',
+  handover: '维护当前患者的交接单与告知书，支持新增、编辑和删除'
 }[mode.value]));
 const emptyDescription = computed(() => ({condition: '暂无病情护理记录', drug: '暂无毒麻药品登记', handover: '暂无交接单或告知书记录'}[mode.value]));
 const emgSeq = computed(() => String(route.query.emgSeq || '').trim());
@@ -65,7 +71,8 @@ const errorMessage = ref('');
 const createError = ref('');
 const createVisible = ref(false);
 const isSaving = ref(false);
-const createTitle = computed(() => `新增${title.value}`);
+const editingRecord = ref<NursingRecord | null>(null);
+const createTitle = computed(() => editingRecord.value ? `编辑${title.value}` : `新增${title.value}`);
 
 const columns = computed(() => {
   if (mode.value === 'drug') return [
@@ -95,6 +102,13 @@ function openNurseWorkstation() {
 }
 
 function openCreate() {
+  editingRecord.value = null;
+  createError.value = '';
+  createVisible.value = true;
+}
+
+function openEdit(record: NursingRecord) {
+  editingRecord.value = record;
   createError.value = '';
   createVisible.value = true;
 }
@@ -140,7 +154,6 @@ async function submitCreate(form: Record<string, string>) {
   const validationError = validateNursingCreateForm(mode.value, form);
   if (validationError) { createError.value = validationError; return; }
   if (isSaving.value) return;
-  isSaving.value = true;
   createError.value = '';
   const input = {
     emgSeq: Number(emgSeq.value),
@@ -148,14 +161,31 @@ async function submitCreate(form: Record<string, string>) {
     vstCad: String(route.query.vstCad || route.query.visitCard || '').trim() || undefined,
     businessNo: String(route.query.mzh || route.query.businessNo || '').trim() || undefined,
     occurredAt: nursingCreateOccurredAt(mode.value, form) || undefined,
-    fields: nursingCreatePayloadFields(form)
+    fields: editingRecord.value ? nursingUpdatePayloadFields(form) : nursingCreatePayloadFields(form)
   };
+  if (editingRecord.value) {
+    const recordId = nursingRecordId(mode.value, editingRecord.value);
+    const version = nursingRecordVersion(editingRecord.value);
+    if (recordId === undefined || recordId === null || !version) {
+      createError.value = '记录缺少主键或 version，未发送更新请求。';
+      return;
+    }
+  }
+  isSaving.value = true;
   try {
-    if (mode.value === 'condition') await createConditionRecord(context.value, input);
+    if (editingRecord.value) {
+      const recordId = nursingRecordId(mode.value, editingRecord.value);
+      const version = nursingRecordVersion(editingRecord.value);
+      const updateInput = {...input, version};
+      if (mode.value === 'condition') await updateConditionRecord(context.value, recordId, updateInput);
+      else if (mode.value === 'drug') await updateDrugRegistration(context.value, recordId, updateInput);
+      else await updateHandoverRecord(context.value, recordId, updateInput);
+    } else if (mode.value === 'condition') await createConditionRecord(context.value, input);
     else if (mode.value === 'drug') await createDrugRegistration(context.value, input);
     else await createHandoverRecord(context.value, input);
     ElMessage.success(`${title.value}已保存`);
     createVisible.value = false;
+    editingRecord.value = null;
     query.pageNum = 1;
     await loadRecords();
   } catch (error) {
@@ -208,7 +238,12 @@ onMounted(loadRecords);
         <ElTable v-else-if="rows.length" :data="rows" :row-key="rowKey" border stripe>
           <ElTableColumn type="index" label="#" width="52" />
           <ElTableColumn v-for="column in columns" :key="column.key" :label="column.label" :min-width="column.minWidth" show-overflow-tooltip><template #default="{row}">{{ valueOf(row, column.key) }}</template></ElTableColumn>
-          <ElTableColumn label="操作" width="84" fixed="right"><template #default="{row}"><ElButton link type="danger" :loading="deletingKey === rowKey(row)" @click="removeRecord(row)">删除</ElButton></template></ElTableColumn>
+          <ElTableColumn label="操作" width="128" fixed="right">
+            <template #default="{row}">
+              <ElButton link type="primary" @click="openEdit(row)">编辑</ElButton>
+              <ElButton link type="danger" :loading="deletingKey === rowKey(row)" @click="removeRecord(row)">删除</ElButton>
+            </template>
+          </ElTableColumn>
         </ElTable>
         <ElEmpty v-else :description="emptyDescription">
           <ElButton type="primary" :icon="Plus" @click="openCreate">新增{{ title }}</ElButton>
@@ -223,13 +258,14 @@ onMounted(loadRecords);
       :title="createTitle"
       :saving="isSaving"
       :error="createError"
+      :initial-values="editingRecord"
       @submit="submitCreate"
     />
   </section>
 </template>
 
 <style scoped>
-.nursing-records-page { display: grid; min-height: 100%; grid-template-rows: auto auto minmax(0, 1fr); background: #fff; color: #172b36; }
+.nursing-records-page { display: grid; min-width: 0; min-height: 100%; grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; background: #fff; color: #172b36; }
 .nursing-records-header {
   display: flex;
   align-items: center;
@@ -250,19 +286,25 @@ onMounted(loadRecords);
 }
 .nursing-records-missing strong { color: #294752; font-size: 15px; }
 .nursing-records-missing span { max-width: 420px; font-size: 12px; line-height: 1.6; }
-.nursing-records-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 22px; border-bottom: 1px solid #dbe4e8; background: #f6f9fa; }
+.nursing-records-toolbar { display: flex; min-width: 0; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 22px; border-bottom: 1px solid #dbe4e8; background: #f6f9fa; }
+.nursing-records-toolbar :deep(.el-date-editor) { max-width: 100%; }
+.nursing-records-toolbar :deep(.el-range-editor) { padding: 0 8px; }
+.nursing-records-toolbar :deep(.el-range-input) { font-size: 12px; }
 .nursing-records-toolbar__actions { display: flex; gap: 8px; margin-left: auto; }
-.nursing-records-filter { width: 190px; }
-.nursing-records-alert { margin: 14px 22px 0; }
+.nursing-records-filter { width: min(190px, 100%); }
+.nursing-records-alert { box-sizing: border-box; width: calc(100% - 44px); max-width: calc(100% - 44px); margin: 14px 22px 0; overflow-wrap: anywhere; }
 .nursing-records-table { min-height: 300px; padding: 0 22px 14px; overflow: auto; }
 .nursing-records-table :deep(.el-table) { margin-top: 14px; }
 .nursing-records-table :deep(.el-skeleton) { padding-top: 20px; }
 .nursing-records-page > :deep(.el-pagination) { padding: 12px 22px 18px; }
-@media (max-width: 700px) {
-  .nursing-records-header, .nursing-records-toolbar, .nursing-records-table { padding-right: 16px; padding-left: 16px; }
+@media (max-width: 900px) {
+  .nursing-records-header, .nursing-records-toolbar, .nursing-records-table { padding-right: 12px; padding-left: 12px; }
   .nursing-records-header { align-items: stretch; flex-direction: column; }
-  .nursing-records-alert { margin-right: 16px; margin-left: 16px; }
-  .nursing-records-filter { width: min(100%, 220px); }
-  .nursing-records-toolbar__actions { margin-left: 0; }
+  .nursing-records-header :deep(.el-button),
+  .nursing-records-toolbar :deep(.el-date-editor),
+  .nursing-records-filter { width: 100%; }
+  .nursing-records-alert { width: calc(100% - 24px); max-width: calc(100% - 24px); margin-right: 12px; margin-left: 12px; }
+  .nursing-records-toolbar__actions { width: 100%; margin-left: 0; }
+  .nursing-records-toolbar__actions :deep(.el-button) { flex: 1; }
 }
 </style>
