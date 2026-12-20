@@ -89,6 +89,8 @@ const {
   detail,
   selectedEncounter,
   selectedEvents,
+  timelineLoading,
+  timelineError,
   availableTransitions,
   loadDetail,
   openDetail,
@@ -370,8 +372,10 @@ onMounted(() => {
         </section>
 
         <section class="detail-section">
-          <div class="detail-section-heading"><h2>操作记录</h2><span>{{ selectedEvents.length }} 条</span></div>
-          <ElTimeline v-if="selectedEvents.length" class="patient-timeline">
+          <div class="detail-section-heading"><h2>就诊时间轴</h2><span>{{ timelineLoading ? '加载中' : `${selectedEvents.length} 条` }}</span></div>
+          <ElSkeleton v-if="timelineLoading" animated :rows="4" />
+          <ElAlert v-else-if="timelineError" type="error" :title="timelineError" show-icon :closable="false" />
+          <ElTimeline v-else-if="selectedEvents.length" class="patient-timeline">
             <ElTimelineItem v-for="event in selectedEvents" :key="event.eventId" :timestamp="formatDateTime(event.occurredAt)" placement="top" :type="event.eventType === 'STATUS_CHANGED' ? 'primary' : 'info'">
               <article class="timeline-event">
                 <div><strong>{{ eventTitle(event) }}</strong><span>{{ event.actorName || '系统' }}</span></div>
@@ -384,7 +388,7 @@ onMounted(() => {
               </article>
             </ElTimelineItem>
           </ElTimeline>
-          <ElEmpty v-else :image-size="58" description="暂无操作记录" />
+          <ElEmpty v-else :image-size="58" description="暂无就诊时间轴事件" />
         </section>
       </div>
     </EmisDrawer>

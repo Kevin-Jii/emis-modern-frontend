@@ -208,3 +208,13 @@ export function transitionFirstAidEncounter(
     method: 'POST', body: input
   });
 }
+
+export async function listFirstAidEncounterEvents(
+  context: FirstAidPatientApiContext,
+  encounterId: number
+) {
+  const data = await requestJson<FirstAidEncounterEvent[] | null>(
+    context, `/first-aid/encounters/${encounterId}/events`
+  );
+  return Array.isArray(data) ? data : [];
+}
