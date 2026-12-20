@@ -6,6 +6,7 @@ import type {AuthUser} from '@emis/shared-store';
 import PatientConsultationPanel from './PatientConsultationPanel.vue';
 import PatientHealthEducationPanel from './PatientHealthEducationPanel.vue';
 import PatientOperationActions from './PatientOperationActions.vue';
+import PatientOutcomePanel from './PatientOutcomePanel.vue';
 import {
   PatientDetailApiError,
   listPatientConsultations,
@@ -102,6 +103,11 @@ function handlePatientUpdated(patient: PatientDetailRow) {
   emit('changed');
 }
 
+function handleOutcomeCreated() {
+  if (currentVersion.value > 0) currentVersion.value += 1;
+  emit('changed');
+}
+
 watch(() => [props.modelValue, props.emgSeq, props.projectId, props.patientVersion, props.greenChannel], () => {
   currentVersion.value = props.patientVersion || 0;
   currentGreenChannel.value = props.greenChannel || '';
@@ -154,11 +160,14 @@ watch(() => [props.modelValue, props.emgSeq, props.projectId, props.patientVersi
         </ElTable>
       </ElTabPane>
       <ElTabPane label="转归" name="outcomes">
-        <ElTable :data="outcomeRows" stripe border empty-text="暂无转归记录">
-          <ElTableColumn label="时间" min-width="150"><template #default="scope">{{ cell(scope.row, ['sqlDat', 'outcomeAt']) }}</template></ElTableColumn>
-          <ElTableColumn label="转归" min-width="120"><template #default="scope">{{ cell(scope.row, ['cstDspCodName', 'cstDspCod']) }}</template></ElTableColumn>
-          <ElTableColumn label="去向" min-width="140"><template #default="scope">{{ cell(scope.row, ['cstHzqxCodName', 'sqlDes', 'remark']) }}</template></ElTableColumn>
-        </ElTable>
+        <PatientOutcomePanel
+          :context="apiContext"
+          :emg-seq="emgSeq"
+          :patient-version="currentVersion"
+          :rows="outcomeRows"
+          @reload="loadDetail"
+          @updated="handleOutcomeCreated"
+        />
       </ElTabPane>
       <ElTabPane label="会诊" name="consultations">
         <PatientConsultationPanel :context="apiContext" :emg-seq="emgSeq" :rows="consultationRows" @reload="loadDetail" />

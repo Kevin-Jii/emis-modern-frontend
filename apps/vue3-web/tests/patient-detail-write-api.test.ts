@@ -3,7 +3,9 @@ import test from 'node:test';
 import {
   createPatientConsultation,
   createPatientHealthEducation,
+  createPatientOutcome,
   createPatientPrintJob,
+  listPatientOutcomeBeds,
   deletePatientHealthEducation,
   signPatient,
   updatePatientGreenChannel
@@ -105,6 +107,73 @@ test('consultation create posts department and timestamps', async () => {
       jbzdDes: '发热'
     });
     assert.equal(JSON.parse(requestBody).cstDepCod, 'EK');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('outcome create posts version and destination code', async () => {
+  const originalFetch = globalThis.fetch;
+  let requestUrl = '';
+  let requestBody = '';
+  globalThis.fetch = (async (input, init) => {
+    requestUrl = String(input);
+    requestBody = String(init?.body || '');
+    return new Response(JSON.stringify({
+      code: 200,
+      data: {sqlSeq: 3, cstDspCod: '5'}
+    }), {status: 201, headers: {'Content-Type': 'application/json'}});
+  }) as typeof fetch;
+  try {
+    await createPatientOutcome(context, 17, {
+      version: 4,
+      sqlDat: '2026-12-21 11:00:00',
+      cstDspCod: '5',
+      ksdm: '',
+      cstHzqxCod: '',
+      emgDepCod: '',
+      bedId: 0,
+      bedVersion: 0,
+      sqlInpatientNum: '',
+      binganhao: '',
+      sqlDes: '',
+      zyCode: '',
+      abnId: '',
+      sqlRemark: '',
+      remark: '',
+      jbzdDes: '',
+      ryzdXy: '',
+      sqlNurNbr: '',
+      receiveNur: '',
+      doctorQm: '',
+      czqkFlag: 0,
+      czqkInfo: '',
+      cstRosc: '',
+      qgcg: ''
+    });
+    assert.match(requestUrl, /\/patients\/17\/outcomes$/);
+    assert.equal(JSON.parse(requestBody).version, 4);
+    assert.equal(JSON.parse(requestBody).cstDspCod, '5');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('outcome beds read room-observation bed list', async () => {
+  const originalFetch = globalThis.fetch;
+  let requestUrl = '';
+  globalThis.fetch = (async (input) => {
+    requestUrl = String(input);
+    return new Response(JSON.stringify({
+      code: 200,
+      data: [{bedid: 8, bedNum: 'L-01', type: '290', version: 3, emgSeq: 0}]
+    }), {status: 200, headers: {'Content-Type': 'application/json'}});
+  }) as typeof fetch;
+  try {
+    const beds = await listPatientOutcomeBeds(context);
+    assert.match(requestUrl, /\/room-observation\/beds\?inBed=2$/);
+    assert.equal(beds[0]?.bedid, 8);
+    assert.equal(beds[0]?.version, 3);
   } finally {
     globalThis.fetch = originalFetch;
   }

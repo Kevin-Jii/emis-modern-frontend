@@ -26,6 +26,42 @@ export type PatientConsultationInput = {
   jbzdDes: string;
 };
 
+export type PatientOutcomeCreateInput = {
+  version: number;
+  sqlDat: string;
+  cstDspCod: string;
+  ksdm: string;
+  cstHzqxCod: string;
+  emgDepCod: string;
+  bedId: number;
+  bedVersion: number;
+  sqlInpatientNum: string;
+  binganhao: string;
+  sqlDes: string;
+  zyCode: string;
+  abnId: string;
+  sqlRemark: string;
+  remark: string;
+  jbzdDes: string;
+  ryzdXy: string;
+  sqlNurNbr: string;
+  receiveNur: string;
+  doctorQm: string;
+  czqkFlag: number;
+  czqkInfo: string;
+  cstRosc: string;
+  qgcg: string;
+};
+
+export type PatientOutcomeBed = {
+  bedid?: string | number;
+  bedId?: string | number;
+  bedNum?: string;
+  type?: string | number;
+  version?: number;
+  emgSeq?: string | number;
+};
+
 export type PatientHealthEducationCatalogNode = {
   id: string;
   label: string;
@@ -194,6 +230,28 @@ export async function signPatient(
     method: 'PUT',
     body: {version: requireVersion(version), signerEmployeeNo: employeeNo}
   });
+}
+
+/** POST /patients/{emgSeq}/outcomes */
+export async function createPatientOutcome(
+  context: PatientDetailApiContext,
+  emgSeq: string | number,
+  input: PatientOutcomeCreateInput
+) {
+  return requestJson<PatientDetailRow>(context, `/patients/${requireEmgSeq(emgSeq)}/outcomes`, {
+    method: 'POST',
+    body: {...input, version: requireVersion(input.version)}
+  });
+}
+
+/** GET /room-observation/beds */
+export async function listPatientOutcomeBeds(context: PatientDetailApiContext) {
+  const data = await requestJson<unknown>(context, '/room-observation/beds', {query: {inBed: '2'}});
+  if (Array.isArray(data)) return data.filter((row): row is PatientOutcomeBed => Boolean(row && typeof row === 'object'));
+  if (data && typeof data === 'object' && Array.isArray((data as {rows?: unknown}).rows)) {
+    return ((data as {rows: unknown[]}).rows).filter((row): row is PatientOutcomeBed => Boolean(row && typeof row === 'object'));
+  }
+  return [];
 }
 
 /** POST /patients/{emgSeq}/print-jobs */
