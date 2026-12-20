@@ -5,6 +5,7 @@ import {
   emptyNursingCreateForm,
   nursingCreateFields,
   nursingCreateHint,
+  nursingFormFromRecord,
   type NursingCreateMode
 } from './nursing-record-create';
 
@@ -14,6 +15,7 @@ const props = defineProps<{
   title: string;
   saving?: boolean;
   error?: string;
+  initialValues?: Record<string, unknown> | null;
 }>();
 
 const emit = defineEmits<{
@@ -23,15 +25,17 @@ const emit = defineEmits<{
 
 const form = reactive<Record<string, string>>({});
 const fields = computed(() => nursingCreateFields(props.mode));
-const hint = computed(() => nursingCreateHint(props.mode));
+const hint = computed(() => props.initialValues ? `正在编辑已保存记录。${nursingCreateHint(props.mode)}` : nursingCreateHint(props.mode));
 
 function resetForm() {
-  const next = emptyNursingCreateForm(props.mode);
+  const next = props.initialValues
+    ? nursingFormFromRecord(props.mode, props.initialValues)
+    : emptyNursingCreateForm(props.mode);
   for (const key of Object.keys(form)) delete form[key];
   Object.assign(form, next);
 }
 
-watch(() => [props.modelValue, props.mode], () => {
+watch(() => [props.modelValue, props.mode, props.initialValues], () => {
   if (props.modelValue) resetForm();
 }, {immediate: true});
 </script>

@@ -4,13 +4,22 @@ import {
   createConditionRecord,
   createDrugRegistration,
   createHandoverRecord,
-  createSystemAssessment
+  createSystemAssessment,
+  updateAdmissionAssessment,
+  updateConditionRecord,
+  updateDrugRegistration,
+  updateHandoverRecord,
+  updateSystemAssessment
 } from '../src/modules/menu-manage-nursing/nursing-api.ts';
 import {
   emptyNursingCreateForm,
   nursingCreateFields,
   nursingCreateHint,
   nursingCreatePayloadFields,
+  nursingFormFromRecord,
+  nursingRecordId,
+  nursingRecordVersion,
+  nursingUpdatePayloadFields,
   validateNursingCreateForm
 } from '../src/modules/menu-manage-nursing/nursing-record-create.ts';
 
@@ -56,6 +65,49 @@ test('nursing create posts to existing management resources', async () => {
     assert.match(requests[2].url, /\/nursing-management\/drug-registrations$/);
     assert.match(requests[3].url, /\/nursing-management\/system-assessments$/);
     assert.equal(JSON.parse(requests[0].body).emgSeq, 17);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('nursing edit form restores stored aliases and keeps versioned ids', () => {
+  const form = nursingFormFromRecord('condition', {sbpUpNbr: '120', sbpDownNbr: '80', tmpNbr: '36.6'});
+  assert.equal(form.sbpupNbr, '120');
+  assert.equal(form.sbpdownNbr, '80');
+  assert.equal(nursingRecordId('condition', {bqhiSeq: 18, recordId: 9}), 18);
+  assert.equal(nursingRecordVersion({version: 3}), 3);
+  assert.equal(nursingRecordVersion({}), 0);
+  assert.deepEqual(nursingUpdatePayloadFields({ypmc: ' 吗啡 ', ypgg: ''}), {ypmc: '吗啡', ypgg: ''});
+});
+
+test('nursing update puts versioned records to existing management resources', async () => {
+  const originalFetch = globalThis.fetch;
+  const requests: Array<{url: string; method: string; body: string}> = [];
+  globalThis.fetch = (async (input, init) => {
+    requests.push({
+      url: String(input),
+      method: String(init?.method || ''),
+      body: String(init?.body || '')
+    });
+    return new Response(JSON.stringify({code: 200, data: {recordId: 9, version: 3}}), {
+      status: 200,
+      headers: {'Content-Type': 'application/json'}
+    });
+  }) as typeof fetch;
+  try {
+    await updateConditionRecord(context, 18, {emgSeq: 17, version: 2, fields: {tmpNbr: '36.7'}});
+    await updateHandoverRecord(context, 19, {emgSeq: 17, version: 2, fields: {tempname: '住院交接单'}});
+    await updateDrugRegistration(context, 20, {emgSeq: 17, version: 2, fields: {ypmc: '吗啡'}});
+    await updateSystemAssessment(context, 21, {emgSeq: 17, version: 2, fields: {xtpgJlhz: '病情平稳'}});
+    await updateAdmissionAssessment(context, 22, {emgSeq: 17, version: 2, fields: {diagnosis: '发热'}});
+    assert.deepEqual(requests.map(item => item.method), ['PUT', 'PUT', 'PUT', 'PUT', 'PUT']);
+    assert.match(requests[0].url, /\/nursing-management\/condition-records\/18$/);
+    assert.match(requests[4].url, /\/nursing-management\/admission-assessments\/22$/);
+    assert.equal(JSON.parse(requests[0].body).version, 2);
+    await assert.rejects(
+      () => updateConditionRecord(context, 18, {emgSeq: 17, fields: {tmpNbr: '36.7'}}),
+      /version/
+    );
   } finally {
     globalThis.fetch = originalFetch;
   }
