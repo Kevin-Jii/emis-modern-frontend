@@ -254,6 +254,18 @@ export async function listPatientOutcomeBeds(context: PatientDetailApiContext) {
   return [];
 }
 
+/** DELETE /patients/{emgSeq} */
+export async function deletePatient(
+  context: PatientDetailApiContext,
+  emgSeq: string | number,
+  version: number
+) {
+  await requestJson<void>(context, `/patients/${requireEmgSeq(emgSeq)}`, {
+    method: 'DELETE',
+    query: {version: requireVersion(version)}
+  });
+}
+
 /** POST /patients/{emgSeq}/print-jobs */
 export async function createPatientPrintJob(
   context: PatientDetailApiContext,
