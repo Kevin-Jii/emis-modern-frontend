@@ -62,6 +62,7 @@ const DiseaseDictionaryPage = defineAsyncComponent(() => import('./modules/knowl
 const SurgeryDictionaryPage = defineAsyncComponent(() => import('./modules/knowledge-dictionary/SurgeryDictionaryPage.vue'));
 const MedicationManagePage = defineAsyncComponent(() => import('./modules/medication-manage/MedicationManagePage.vue'));
 const BasicManageBedPage = defineAsyncComponent(() => import('./modules/menu-manage-basic/BasicManageBedPage.vue'));
+const KnowledgeBaseManagePage = defineAsyncComponent(() => import('./modules/knowledge-base-manage/KnowledgeBaseManagePage.vue'));
 const GradeformsRatingPage = defineAsyncComponent(() => import('./modules/gradeforms/RatingListPage.vue'));
 const GradeformsBradenPage = defineAsyncComponent(() => import('./modules/gradeforms/BradenListPage.vue'));
 const GradeformsSysAssessPage = defineAsyncComponent(() => import('./modules/gradeforms/SysAssessPage.vue'));
@@ -139,6 +140,7 @@ const componentRegistry: Record<string, Component> = {
   'surgery-dictionary': SurgeryDictionaryPage,
   'medication-manage': MedicationManagePage,
   'basic-manage-bed': BasicManageBedPage,
+  'knowledge-base-manage': KnowledgeBaseManagePage,
   'views/menu-data-list/index.vue': MenuDataListPage,
   'views/menu-quota-quality/index.vue': MenuQuotaQualityPage,
   'views/menu-grab-observation-room/grab-patient-list/index.vue': GrabObservationRoomPage,
@@ -216,6 +218,7 @@ export const applicationComponentOptions = [
   {key: 'surgery-dictionary', label: '手术字典', permissionModule: ''},
   {key: 'medication-manage', label: '药品管理', permissionModule: ''},
   {key: 'basic-manage-bed', label: '床位管理', permissionModule: 'MENU_ROOM_OBSERVATION'},
+  {key: 'knowledge-base-manage', label: '知识库', permissionModule: ''},
   {key: 'doctor-patient-directory', label: '医生患者列表', permissionModule: 'PATIENT'},
   {key: 'doctor-order-entry', label: '开设医嘱', permissionModule: 'DOCTOR_ORDER'},
   {key: 'doctor-workstation', label: '医生工作站', permissionModule: 'DOCTOR_ORDER'},

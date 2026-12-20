@@ -246,6 +246,7 @@ description: 五个前端应用的菜单配置入口、访问路径、Vue Router
 | `surgery-dictionary` | 手术字典 | `modules/knowledge-dictionary/SurgeryDictionaryPage.vue` |
 | `medication-manage` | 药品管理 | `modules/medication-manage/MedicationManagePage.vue` |
 | `basic-manage-bed` | 床位管理 | `modules/menu-manage-basic/BasicManageBedPage.vue` |
+| `knowledge-base-manage` | 知识库 | `modules/knowledge-base-manage/KnowledgeBaseManagePage.vue` |
 | `doctor-patient-directory` | 医生患者列表 | `modules/workstation-patient-directory/DoctorPatientDirectoryPage.vue` |
 | `doctor-order-entry` | 开设医嘱 | `apps/doctor-remote/src/DoctorOrderEntryPage.vue` |
 | `doctor-workstation` | 医生工作站 | `apps/doctor-remote/src/DoctorWorkstationPage.vue` |
