@@ -122,7 +122,7 @@ watch(() => [props.modelValue, props.emgSeq, props.projectId, props.patientVersi
 </script>
 
 <template>
-  <EmisDrawer :model-value="modelValue" :title="title" size="760px" @update:model-value="emit('update:modelValue', $event)">
+  <EmisDrawer :model-value="modelValue" :title="title" size="min(960px, 94vw)" @update:model-value="emit('update:modelValue', $event)">
     <p class="detail-meta">就诊序号 {{ emgSeq }}。查询和写操作都走患者操作接口，失败时显示真实错误。</p>
     <PatientOperationActions
       :context="apiContext"
