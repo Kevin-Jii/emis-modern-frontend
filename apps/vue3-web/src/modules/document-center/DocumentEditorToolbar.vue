@@ -303,12 +303,12 @@ function openDateDialog() {
 </template>
 
 <style scoped>
-.document-editor-toolbar { display: flex; min-height: 50px; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border-bottom: 1px solid #dfe5ea; background: #fff; }
+.document-editor-toolbar { display: flex; min-height: 42px; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 10px; border-bottom: 1px solid var(--emr-border, #dfe5ea); background: var(--emr-surface, #fff); overflow-x: auto; scrollbar-width: thin; }
 .document-format-groups, .document-format-group, .document-save-actions { display: flex; align-items: center; }
-.document-format-groups { min-width: 0; flex: 1; flex-wrap: wrap; gap: 5px; }
+.document-format-groups { min-width: 0; flex: 1; flex-wrap: nowrap; gap: 5px; }
 .document-mutation-tools { display: contents; margin: 0; padding: 0; border: 0; }
 .document-mutation-tools:disabled > .document-format-group { opacity: .55; }
-.document-format-group { gap: 2px; padding-right: 5px; border-right: 1px solid #e1e7ea; }
+.document-format-group { gap: 2px; padding-right: 5px; border-right: 1px solid var(--emr-border, #e1e7ea); flex: 0 0 auto; }
 .document-format-group:last-child { border-right: 0; }
 .document-format-selects :deep(.el-select:nth-child(1)) { width: 92px; }
 .document-format-selects :deep(.el-select:nth-child(2)) { width: 116px; }
@@ -341,7 +341,7 @@ function openDateDialog() {
 .table-insert-panel :deep(.el-input-number) { width: 132px; }
 .table-insert-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .table-insert-actions :deep(.el-button + .el-button) { margin-left: 0; }
-@media (max-width: 1100px) { .document-editor-toolbar { align-items: flex-start; flex-direction: column; }.document-save-actions { width: 100%; justify-content: flex-end; } }
+@media (max-width: 1100px) { .document-save-actions { justify-content: flex-end; } }
 </style>
 
 <style>

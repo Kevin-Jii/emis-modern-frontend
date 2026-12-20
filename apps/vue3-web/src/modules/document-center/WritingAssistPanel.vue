@@ -12,7 +12,8 @@ const props = withDefaults(defineProps<{
   locked?: boolean;
   canSign?: boolean;
   signing?: boolean;
-}>(), {emptyPlaceholders: 0, autosaveText: '', locked: false, canSign: false, signing: false});
+  section?: 'qc' | 'phrases' | 'all';
+}>(), {emptyPlaceholders: 0, autosaveText: '', locked: false, canSign: false, signing: false, section: 'all'});
 const emit = defineEmits<{
   'insert-phrase': [text: string];
   'focus-field': [key: string];
@@ -60,9 +61,9 @@ function removePhrase(phrase: Phrase) {
 
 <template>
   <div class="writing-assist">
-    <div class="inspector-heading"><strong>书写辅助</strong><span>{{ autosaveText || '自动保存草稿' }}</span></div>
+    <div v-if="section === 'all'" class="inspector-heading"><strong>书写辅助</strong><span>{{ autosaveText || '自动保存草稿' }}</span></div>
 
-    <section class="assist-block">
+    <section v-if="section !== 'phrases'" class="assist-block">
       <h3>质控清单 <ElTag v-if="qcCount" size="small" type="warning">{{ qcCount }} 项待处理</ElTag><ElTag v-else size="small" type="success">已通过</ElTag></h3>
       <button v-for="issue in missing" :key="`m-${issue.key}`" type="button" class="qc-row" @click="emit('focus-field', issue.key)">
         必填未填：{{ issue.label }}
@@ -74,7 +75,7 @@ function removePhrase(phrase: Phrase) {
       <p v-if="!qcCount" class="qc-note">必填字段已填齐，可以定稿签名。</p>
     </section>
 
-    <section class="assist-block">
+    <section v-if="section !== 'qc'" class="assist-block">
       <h3>快捷短语</h3>
       <ElInput v-model="keyword" clearable placeholder="搜索短语（个人 / 科室）" />
       <div class="phrase-list">
@@ -93,7 +94,7 @@ function removePhrase(phrase: Phrase) {
       </div>
     </section>
 
-    <section class="assist-block assist-actions">
+    <section v-if="section === 'all'" class="assist-block assist-actions">
       <ElButton type="primary" :disabled="!canSign || locked" :loading="signing" @click="emit('sign')">定稿签名</ElButton>
       <ElButton :disabled="locked" @click="emit('void')">作废</ElButton>
       <ElButton :icon="CopyDocument" @click="emit('copy')">复制为新文书</ElButton>
@@ -106,14 +107,14 @@ function removePhrase(phrase: Phrase) {
 <style scoped>
 .writing-assist { display: grid; gap: 14px; }
 .inspector-heading strong, .inspector-heading span { display: block; }
-.inspector-heading span { margin-top: 4px; color: #82919b; font-size: 11px; }
-.assist-block h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; color: #354b56; font-size: 13px; }
-.qc-row { display: block; width: 100%; padding: 6px 8px; border: 0; color: #9a5b13; background: #fdf6ec; text-align: left; font-size: 12px; cursor: pointer; }
+.inspector-heading span { margin-top: 4px; color: var(--emr-muted); font-size: 11px; }
+.assist-block h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; color: var(--emr-text); font-size: 13px; }
+.qc-row { display: block; width: 100%; padding: 6px 8px; border: 0; color: var(--emr-warning); background: var(--emr-warning-bg); text-align: left; font-size: 12px; cursor: pointer; }
 .qc-row + .qc-row { margin-top: 4px; }
-.qc-note { margin: 6px 0 0; color: #82919b; font-size: 12px; line-height: 1.5; }
+.qc-note { margin: 6px 0 0; color: var(--emr-muted); font-size: 12px; line-height: 1.5; }
 .phrase-list { display: grid; gap: 4px; margin-top: 8px; max-height: 180px; overflow: auto; }
 .phrase-row { display: flex; align-items: center; gap: 4px; }
-.phrase-main { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border: 1px solid #e5eaee; background: #fff; color: #354b56; font-size: 12px; text-align: left; cursor: pointer; }
+.phrase-main { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border: 1px solid var(--emr-border); background: var(--emr-surface); color: var(--emr-text); font-size: 12px; text-align: left; cursor: pointer; }
 .phrase-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .phrase-main:disabled { opacity: .55; cursor: not-allowed; }
 .phrase-add { display: flex; gap: 8px; margin-top: 8px; }

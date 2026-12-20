@@ -1,4 +1,5 @@
 import {upgradeDocumentTextBoxElements} from './document-text-box';
+import {replaceFieldPlaceholdersInHtml} from './document-field-node';
 
 export type DocumentProtectedSourceKind =
   | 'exam'
@@ -41,7 +42,8 @@ const EDITABLE_SELECTOR = [
 const TEMPLATE_INLINE_CONTROL_SELECTOR = [
   '[data-fillable-underline]',
   '[data-document-checkbox]',
-  '[data-document-radio]'
+  '[data-document-radio]',
+  '[data-field-key]'
 ].join(',');
 const CLINICAL_INLINE_CONTROL_SELECTOR = [
   '[data-document-textbox]',
@@ -281,6 +283,7 @@ function markEditable(element: Element) {
 }
 
 function templateInlineControlKind(element: Element) {
+  if (element.matches('[data-field-key]')) return 'field';
   if (element.matches('[data-fillable-underline]')) return 'fillable-underline';
   if (element.matches('[data-document-checkbox]')) return 'checkbox';
   if (element.matches('[data-document-radio]')) return 'radio';
@@ -294,6 +297,7 @@ function markTemplateInlineControl(element: Element, templateId: string, path: s
   const fallbackId = nextProtectedId('template', `${templateId}:${path}:${kind}`);
   element.setAttribute(TEMPLATE_CONTROL_ID_ATTRIBUTE, currentId ? safeIdentifier(currentId, fallbackId) : fallbackId);
   if (kind === 'fillable-underline') element.setAttribute('contenteditable', 'true');
+  if (kind === 'field') element.setAttribute('contenteditable', 'false');
   return true;
 }
 
@@ -431,7 +435,7 @@ function protectTemplateTree(container: Element, templateId: string, path = 'roo
 
 function composeResolvedTemplateBodyHtml(source: string, options: ComposeDocumentTemplateBodyOptions = {}) {
   const templateId = safeIdentifier(options.templateId, 'template');
-  const upgraded = protectLegacyImportedContentHtml(source);
+  const upgraded = protectLegacyImportedContentHtml(replaceFieldPlaceholdersInHtml(source));
   const body = parsedBody(upgraded);
   if (!body) {
     return `<div data-document-composed-template="true" data-document-composition-version="${COMPOSITION_VERSION}" data-document-template-id="${escapeHtmlAttribute(templateId)}" class="document-composed-template">${upgraded}</div><p data-document-editable="true" class="document-clinical-tail"></p>`;
@@ -457,8 +461,9 @@ export function upgradeComposedDocumentTemplateHtml(source: string) {
   if (!root) return source;
   const upgradedHeadings = upgradeProtectedHeadingRows(root);
   const addedTail = ensureClinicalDocumentTail(body, root);
-  if (!upgradedHeadings && !addedTail) return source;
-  return body.innerHTML;
+  const converted = replaceFieldPlaceholdersInHtml(body.innerHTML);
+  if (!upgradedHeadings && !addedTail && converted === body.innerHTML) return source;
+  return converted;
 }
 
 export function isLegacyWholePageDocumentHtml(source: string) {

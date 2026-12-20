@@ -53,7 +53,7 @@ const needsOptions = (type: DocumentFieldType) => type === 'select' || type === 
 <template>
   <section class="field-designer">
     <header>
-      <div><strong>结构化字段</strong><span>临床填写后双写 fieldValues，正文用 {{ '{{field.字段编码}}' }} 占位</span></div>
+      <div><strong>结构化字段</strong><span>临床填写后双写 fieldValues，正文以 field.字段编码 形式占位并回填为蓝字数据元</span></div>
       <ElButton size="small" :icon="Plus" @click="addField">新增字段</ElButton>
     </header>
     <p v-if="!fields.length" class="field-designer-empty">暂无结构化字段。新增后可在正文中插入占位，打印时由服务端按字段值组合。</p>

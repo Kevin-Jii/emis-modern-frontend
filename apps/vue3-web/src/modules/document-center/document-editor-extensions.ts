@@ -17,6 +17,7 @@ import {
   type DocumentProtectedSourceKind,
   type ProtectedImportHtmlOptions
 } from './document-protected-content';
+import {DOCUMENT_FIELD_NODE, DocumentFieldNode} from './document-field-node';
 import {
   DOCUMENT_TEXT_BOX_CONTENT_STYLE,
   DOCUMENT_TEXT_BOX_FIELD_NODE,
@@ -237,6 +238,9 @@ function fixedTemplateFillableShell(node: ProseMirrorNode, controlId: string) {
 }
 
 function fixedTemplateNodeShell(node: ProseMirrorNode): Record<string, unknown> {
+  if (node.type.name === DOCUMENT_FIELD_NODE) {
+    return {type: node.type.name, fieldKey: String(node.attrs.fieldKey || '')};
+  }
   const choiceControlId = templateChoiceControlId(node);
   if (choiceControlId) return fixedTemplateChoiceShell(node, choiceControlId);
   const fillableControlMark = node.isText ? fillableUnderlineControlMark(node) : undefined;
@@ -289,13 +293,16 @@ function protectedNodeSnapshots(documentNode: ProseMirrorNode, protectTemplateFi
   return snapshots;
 }
 
-function templateSkeletonNode(node: ProseMirrorNode, root = false): Record<string, unknown> | undefined {
+function templateSkeletonNode(node: ProseMirrorNode, root = false, inEditable = false): Record<string, unknown> | undefined {
   if (node.type.name === DOCUMENT_PROTECTED_NODE || node.type.name === DOCUMENT_PROTECTED_INLINE_NODE) {
     if (node.attrs.protection !== 'template') return undefined;
     return {type: node.type.name, protectedId: String(node.attrs.protectedId || '')};
   }
   if (node.type.name === DOCUMENT_TEXT_BOX_FIELD_NODE) {
     return {type: node.type.name, placeholder: String(node.attrs.placeholder || DOCUMENT_TEXT_BOX_HINT)};
+  }
+  if (node.type.name === DOCUMENT_FIELD_NODE) {
+    return inEditable ? undefined : {type: node.type.name, fieldKey: String(node.attrs.fieldKey || '')};
   }
   const choiceControlId = templateChoiceControlId(node);
   if (choiceControlId) return {type: node.type.name, controlId: choiceControlId};
@@ -313,9 +320,12 @@ function templateSkeletonNode(node: ProseMirrorNode, root = false): Record<strin
     const value = node.attrs[name];
     if (value !== undefined && value !== null && value !== '') attrs[name] = value;
   });
+  const childInEditable = inEditable
+    || String(node.attrs.documentEditable || '') === 'true'
+    || String(node.attrs.documentContentSlot || '') === 'true';
   const children: Record<string, unknown>[] = [];
   node.forEach(child => {
-    const snapshot = templateSkeletonNode(child);
+    const snapshot = templateSkeletonNode(child, false, childInEditable);
     if (!snapshot) return;
     const previous = children[children.length - 1];
     if (snapshot.type === FILLABLE_UNDERLINE_MARK
@@ -395,6 +405,28 @@ function templateChoiceOwnerAt(documentNode: ProseMirrorNode, position: number) 
 }
 
 function clinicalEditOwnerAt(documentNode: ProseMirrorNode, position: number) {
+  const clamped = Math.max(0, Math.min(position, documentNode.content.size));
+  const direct = documentNode.nodeAt(clamped);
+  if (direct?.type.name === DOCUMENT_FIELD_NODE) {
+    // Template-embedded fields are backfilled in place (own owner, even
+    // inside a protected block); clinically inserted fields belong to the
+    // surrounding editable region so insert/delete stay ordinary edits.
+    const resolvedField = documentNode.resolve(clamped);
+    for (let depth = resolvedField.depth; depth >= 1; depth -= 1) {
+      const ancestor = resolvedField.node(depth);
+      if (String(ancestor.attrs.documentEditable || '') === 'true'
+        || String(ancestor.attrs.documentContentSlot || '') === 'true') {
+        return `editable:${resolvedField.before(depth)}`;
+      }
+      if (ancestor.type.name === DOCUMENT_PROTECTED_NODE
+        || ancestor.type.name === DOCUMENT_PROTECTED_INLINE_NODE
+        || String(ancestor.attrs.composedTemplate || '').trim()
+        || String(ancestor.attrs.templateRoot || '').trim()) {
+        return `field:${String(direct.attrs.fieldKey || '')}`;
+      }
+    }
+    return `field:${String(direct.attrs.fieldKey || '')}`;
+  }
   const templateControlOwner = templateChoiceOwnerAt(documentNode, position)
     || templateFillableOwnerAt(documentNode, position);
   if (templateControlOwner) return templateControlOwner;
@@ -450,6 +482,24 @@ function templateTransactionChangesStayEditable(transaction: Transaction, state:
     && oldEndOwner === newEndOwner;
 }
 
+function protectedCompareKey(node: ProseMirrorNode): string {
+  const normalize = (value: unknown): unknown => {
+    if (!value || typeof value !== 'object') return value;
+    if (Array.isArray(value)) return value.map(normalize);
+    const row = {...(value as Record<string, unknown>)};
+    if (row.type === DOCUMENT_FIELD_NODE && row.attrs && typeof row.attrs === 'object') {
+      const attrs = {...(row.attrs as Record<string, unknown>)};
+      delete attrs.display;
+      delete attrs.label;
+      delete attrs.fieldType;
+      row.attrs = attrs;
+    }
+    if (Array.isArray(row.content)) row.content = row.content.map(normalize);
+    return row;
+  };
+  return JSON.stringify(normalize(node.toJSON()));
+}
+
 export function documentTransactionPreservesProtectedContent(
   transaction: Transaction,
   state: EditorState,
@@ -466,7 +516,8 @@ export function documentTransactionPreservesProtectedContent(
     if (!nextEntry || entry.id !== nextEntry.id || entry.kind !== nextEntry.kind) return false;
     if (entry.parentShell !== nextEntry.parentShell || entry.shell !== nextEntry.shell) return false;
     if (entry.kind === 'note' || entry.shell) return true;
-    return Boolean(entry.node && nextEntry.node && entry.node.eq(nextEntry.node));
+    return Boolean(entry.node && nextEntry.node
+      && protectedCompareKey(entry.node) === protectedCompareKey(nextEntry.node));
   });
   if (!protectedContentMatches) return false;
   if (protectTemplateFields && templateSkeleton(state.doc) !== templateSkeleton(transaction.doc)) return false;
@@ -1381,6 +1432,7 @@ export function createDocumentFormattingExtensions(options: DocumentFormattingEx
     DocumentProtectedContentGuard.configure({protectTemplateFields: options.protectTemplateFields === true}),
     DocumentCheckboxNode,
     DocumentRadioNode,
+    DocumentFieldNode,
     DocumentImageNode,
     PeriodontalChartNode,
     MenstrualHistoryNode

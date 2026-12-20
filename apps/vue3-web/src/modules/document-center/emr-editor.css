@@ -1,0 +1,147 @@
+/* EMR editor shell tokens + field-node / revision-trace styles.
+   Chrome follows light/dark; the A4 paper stays white in both themes so
+   what the clinician sees matches the printed page. */
+.emr-shell {
+  --emr-bg: #eef1f4;
+  --emr-surface: #ffffff;
+  --emr-surface-muted: #f6f8fa;
+  --emr-border: #dde4ea;
+  --emr-border-strong: #c9d4dd;
+  --emr-text: #22303c;
+  --emr-muted: #71818d;
+  --emr-accent: #0c68d6;
+  --emr-accent-soft: #edf5fd;
+  --emr-field: #0c68d6;
+  --emr-field-empty-bg: #e8f1fc;
+  --emr-field-selected-bg: #cfe4fb;
+  --emr-success: #2e7d52;
+  --emr-warning: #9a5b13;
+  --emr-warning-bg: #fdf6ec;
+  --emr-danger: #b23a3a;
+  --emr-paper: #ffffff;
+  --emr-paper-text: #273845;
+  --emr-shadow: 0 2px 10px rgb(35 54 66 / 14%);
+  --emr-radius: 8px;
+  color: var(--emr-text);
+}
+@media (prefers-color-scheme: dark) {
+  .emr-shell {
+    --emr-bg: #161b20;
+    --emr-surface: #1f262d;
+    --emr-surface-muted: #242e36;
+    --emr-border: #333f49;
+    --emr-border-strong: #43525e;
+    --emr-text: #e3eaef;
+    --emr-muted: #93a5b1;
+    --emr-accent: #5ea8f2;
+    --emr-accent-soft: #1d3049;
+    --emr-field-empty-bg: #dbeafe;
+    --emr-field-selected-bg: #bcd8fb;
+    --emr-warning-bg: #3a2d17;
+    --emr-shadow: 0 2px 12px rgb(0 0 0 / 45%);
+  }
+}
+:root[data-theme='dark'] .emr-shell,
+.dark .emr-shell {
+  --emr-bg: #161b20;
+  --emr-surface: #1f262d;
+  --emr-surface-muted: #242e36;
+  --emr-border: #333f49;
+  --emr-border-strong: #43525e;
+  --emr-text: #e3eaef;
+  --emr-muted: #93a5b1;
+  --emr-accent: #5ea8f2;
+  --emr-accent-soft: #1d3049;
+  --emr-warning-bg: #3a2d17;
+  --emr-shadow: 0 2px 12px rgb(0 0 0 / 45%);
+}
+
+/* Inline structured field node (body + readonly + version views). */
+.emr-field {
+  color: var(--emr-field, #0c68d6);
+  border-bottom: 1px dashed rgb(12 104 214 / 45%);
+  padding: 0 2px;
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.emr-field.is-empty {
+  background: var(--emr-field-empty-bg, #e8f1fc);
+  font-weight: 550;
+}
+.emr-field.is-filled { background: transparent; }
+.emr-field:hover { background: var(--emr-field-empty-bg, #e8f1fc); }
+.ProseMirror .emr-field.ProseMirror-selectednode,
+.emr-field.is-active {
+  background: var(--emr-field-selected-bg, #cfe4fb);
+  outline: 1.5px solid var(--emr-field, #0c68d6);
+  outline-offset: 0;
+}
+
+/* Revision traces. */
+.emr-revision-ins {
+  color: #1d6b41;
+  background: #e2f4e8;
+  text-decoration: underline;
+  text-decoration-color: rgb(29 107 65 / 55%);
+}
+.emr-revision-del {
+  color: #a33b3b;
+  background: #fbe9e9;
+  text-decoration: line-through;
+  text-decoration-color: rgb(163 59 59 / 65%);
+}
+
+/* Compact command bar + panels shared bits. */
+.emr-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border: 1px solid var(--emr-border);
+  border-radius: 999px;
+  color: var(--emr-muted);
+  background: var(--emr-surface-muted);
+  font-size: 11px;
+  line-height: 1.7;
+  white-space: nowrap;
+}
+.emr-chip.is-dirty { color: var(--emr-warning); border-color: currentColor; background: var(--emr-warning-bg); }
+.emr-chip.is-locked { color: var(--emr-success); }
+.emr-tabbar {
+  display: flex;
+  gap: 2px;
+  padding: 6px 8px 0;
+  border-bottom: 1px solid var(--emr-border);
+}
+.emr-tabbar button {
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--emr-muted);
+  background: transparent;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.emr-tabbar button:hover { color: var(--emr-text); }
+.emr-tabbar button.active {
+  color: var(--emr-accent);
+  border-bottom-color: var(--emr-accent);
+  font-weight: 600;
+}
+.emr-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--emr-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.emr-icon-button:hover { color: var(--emr-accent); background: var(--emr-accent-soft); }
+.emr-icon-button svg { width: 15px; height: 15px; }

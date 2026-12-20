@@ -3,9 +3,10 @@ import {computed, ref} from 'vue';
 import {useRoute, useRouter} from 'vue-router';
 import {EditorContent} from '@tiptap/vue-3';
 import {EmisDrawer} from '@emis/ui-vue';
-import {ElAlert, ElButton, ElCheckbox, ElCheckboxGroup, ElEmpty, ElInput, ElOption, ElSelect, ElSkeleton} from 'element-plus';
+import {ElAlert, ElButton, ElCheckbox, ElCheckboxGroup, ElEmpty, ElInput, ElMessage, ElOption, ElSelect, ElSkeleton} from 'element-plus';
 import {Back, Calendar, Check, Clock, Delete, Document, EditPen, Files, Grid, Lock, Plus, Printer, Refresh, Search, View} from '@element-plus/icons-vue';
-import type {DocumentCenterContext} from './document-center-api';
+import type {DocumentCenterContext, DocumentRenderOptions} from './document-center-api';
+import './emr-editor.css';
 import DocumentEditorToolbar from './DocumentEditorToolbar.vue';
 import DocumentKnowledgeImportDialog from './DocumentKnowledgeImportDialog.vue';
 import DocumentReadonlyView from './DocumentReadonlyView.vue';
@@ -31,6 +32,13 @@ import TemplateFieldDesigner from './TemplateFieldDesigner.vue';
 import WritingAssistPanel from './WritingAssistPanel.vue';
 import DocumentVersionDrawer from './DocumentVersionDrawer.vue';
 import {useStructuredDocument} from './composables/useStructuredDocument';
+import DataElementPanel from './DataElementPanel.vue';
+import DocumentOutlinePanel from './DocumentOutlinePanel.vue';
+import EmrCommandBar from './EmrCommandBar.vue';
+import FieldJsonDialog from './FieldJsonDialog.vue';
+import FieldPopover from './FieldPopover.vue';
+import type {DocumentFieldDef} from './document-schema';
+import type {DocumentFieldOption} from './document-center-api';
 
 const props = defineProps<Props>();
 const route = useRoute();
@@ -121,7 +129,8 @@ const structured = useStructuredDocument({
   editor: documentEditor.editor,
   persistCurrentDocument: documentEditor.persistCurrentDocument,
   loadDocuments: documentEditor.loadDocuments,
-  serviceError
+  serviceError,
+  onDocumentReplaced: () => documentEditor.mountEditor(documentEditor.documentDraft.contentHtml)
 });
 function insertFieldPlaceholder(placeholder: string) {
   designer.templateEditor.value?.chain().focus().insertContent(placeholder).run();
@@ -169,7 +178,71 @@ const {scoreDialogVisible, scoreInsertTarget, scoreLoading, scoreError, scoreImp
 const {importDrawerVisible, importLoading, importError, importKind, importItems, selectedImportIds, importDrawerTitle,
   openPatientImport, insertSelectedPatientData} = patient;
 const {renderJobs, isRendering, pdfUrl, previewJobId, previewJob, loadRenderJobs, saveCurrentDocument, renderCurrentDocument,
-  printCurrentTemplate, previewPdf, printPdf} = print;
+  printCurrentDocument, printCurrentTemplate, previewPdf, printPdf} = print;
+
+// --- EMR editor shell state ---
+const leftTab = ref<'documents' | 'elements' | 'outline'>('documents');
+const rightTab = ref<'fields' | 'qc' | 'phrases' | 'props'>('fields');
+const leftOpen = ref(true);
+const rightOpen = ref(true);
+const editorZoom = ref(1);
+const fieldJsonVisible = ref(false);
+const fieldPopover = ref<{
+  field: DocumentFieldDef;
+  anchor: {left: number; top: number; bottom: number};
+  options: DocumentFieldOption[];
+  searching: boolean;
+} | null>(null);
+
+async function refreshPopoverOptions(keyword = '') {
+  const popover = fieldPopover.value;
+  if (!popover) return;
+  popover.searching = true;
+  try {
+    const options = await structured.searchFieldOptions(popover.field, keyword);
+    if (fieldPopover.value?.field.key === popover.field.key) popover.options = options;
+  } finally {
+    if (fieldPopover.value) fieldPopover.value.searching = false;
+  }
+}
+function openFieldPopover(field: DocumentFieldDef, anchor: {left: number; top: number; bottom: number}) {
+  structured.activeFieldKey.value = field.key;
+  fieldPopover.value = {field, anchor, options: structured.localOptions(field), searching: false};
+  void refreshPopoverOptions();
+}
+function onEditorFieldClick(event: MouseEvent) {
+  const target = (event.target as Element | null)?.closest?.('[data-field-key]') as HTMLElement | null;
+  if (!target || !target.closest('.ProseMirror')) return;
+  const key = target.getAttribute('data-field-key') || '';
+  const field = structured.fieldByKey(key);
+  if (!field) return;
+  structured.focusField(key);
+  const rect = target.getBoundingClientRect();
+  openFieldPopover(field, {left: rect.left, top: rect.top, bottom: rect.bottom});
+}
+function onPopoverUpdate(value: unknown) {
+  if (!fieldPopover.value) return;
+  structured.setFieldValue(fieldPopover.value.field.key, value);
+}
+function locateOutline(position: number) {
+  editor.value?.chain().focus().setTextSelection(position).scrollIntoView().run();
+}
+function applyFieldJson(text: string) {
+  try {
+    const result = structured.importFieldValuesJson(text);
+    fieldJsonVisible.value = false;
+    ElMessage.success(`已应用 ${result.applied} 个数据元${result.unknownKeys.length ? `，忽略未知 key：${result.unknownKeys.join('、')}` : ''}`);
+  } catch (error) {
+    ElMessage.warning(error instanceof Error ? error.message : 'JSON 应用失败');
+  }
+}
+function printWithOptions(options: DocumentRenderOptions) {
+  void printCurrentDocument(options);
+}
+const editorGridStyle = computed(() => ({
+  gridTemplateColumns: `${leftOpen.value ? '248px' : '0px'} minmax(420px, 1fr) ${rightOpen.value ? '292px' : '0px'}`
+}));
+
 </script>
 
 <template>
@@ -207,22 +280,67 @@ const {renderJobs, isRendering, pdfUrl, previewJobId, previewJob, loadRenderJobs
       <ElAlert v-if="serviceError" class="document-platform-alert" type="warning" :closable="false" show-icon :title="serviceError" />
       <ElSkeleton v-if="isLoading && !templates.length && !documents.length" class="document-platform-skeleton" :rows="8" animated />
       <section v-else-if="activeView === 'workspace'" class="platform-view workspace-view"><div class="summary-strip"><div><span>模板总数</span><strong>{{ templates.length }}</strong><small>项目级模板</small></div><div><span>已发布模板</span><strong>{{ publishedTemplates }}</strong><small>可用于新建文书</small></div><div><span>近期文书</span><strong>{{ documents.length }}</strong><small>按项目隔离</small></div><div><span>可打印文书</span><strong>{{ readyDocuments }}</strong><small>已有 PDF 产物</small></div></div><div class="workspace-grid"><section class="platform-panel"><div class="panel-heading"><div><h2>最近文书</h2><span>编辑、渲染和归档都由文书服务记录。</span></div><ElButton text @click="setView('editor')">进入编辑器</ElButton></div><ElEmpty v-if="!documents.length" description="文书服务尚未返回记录" /><div v-else class="document-list"><button v-for="row in documents.slice(0, 8)" :key="row.id" class="document-row" type="button" @click="selectDocument(row)"><span class="document-row-icon"><Document /></span><span class="document-row-copy"><strong>{{ row.title || '未命名文书' }}</strong><small>{{ row.patientName || '未关联患者' }} · {{ row.templateCode }} · {{ formatDate(row.updatedAt) }}</small></span><span class="status-badge" :class="statusClass(row.status)">{{ statusLabel(row.status) }}</span></button></div></section><section class="platform-panel"><div class="panel-heading"><div><h2>模板目录</h2><span>独立维护打印 HTML 与 CSS。</span></div><ElButton text @click="setView('templates')">管理模板</ElButton></div><ElEmpty v-if="!templates.length" description="模板服务尚未返回模板" /><div v-else class="template-list"><button v-for="template in templates.slice(0, 6)" :key="template.id" type="button" class="template-row" @click="setTemplateDraft(template); setView('templates')"><span><strong>{{ template.name }}</strong><small>{{ template.code }} · {{ paperLabel(template.paperSize) }}</small></span><span class="status-badge" :class="statusClass(template.status)">{{ statusLabel(template.status) }}</span></button></div></section></div></section>
-      <section v-else-if="activeView === 'editor'" class="platform-view editor-view">
-        <aside class="editor-document-list">
-          <div class="section-toolbar"><strong>文书列表</strong><ElButton text :icon="Plus" aria-label="新建文书" title="新建文书" @click="startNewDocument" /></div>
-          <ElInput v-model="documentKeyword" clearable placeholder="搜索文书" :prefix-icon="Search" @keyup.enter="loadDocuments" />
-          <div class="editor-list-scroll">
-            <ElEmpty v-if="!documents.length && !hasUnsavedDocument" description="暂无文书记录" />
-            <button v-if="hasUnsavedDocument" type="button" class="editor-document-row active unsaved" @click="focusUnsavedDocument">
-              <strong>{{ draftDocumentLabel }}</strong><span>{{ documentDraft.patientName || '未关联患者' }}</span><small>未保存 · {{ selectedDocumentTemplate?.name || '模板草稿' }}</small>
-            </button>
-            <div v-for="row in documents" :key="row.id" class="editor-document-row" :class="{active: selectedDocumentId === row.id}">
-              <button type="button" class="editor-document-select" @click="selectDocument(row)"><strong>{{ row.title || '未命名文书' }}</strong><span>{{ row.patientName || '未关联患者' }}</span><small>{{ formatDate(row.updatedAt) }}</small></button>
-              <ElButton text class="editor-readonly-button" :icon="View" title="只读查看" aria-label="只读查看" @click="openReadonlyDocument(row)" />
+      <section v-else-if="activeView === 'editor'" class="platform-view editor-view emr-shell" :style="editorGridStyle">
+        <aside v-show="leftOpen" class="editor-left-panel">
+          <nav class="emr-tabbar" aria-label="左侧面板">
+            <button type="button" :class="{active: leftTab === 'documents'}" @click="leftTab = 'documents'">文书</button>
+            <button type="button" :class="{active: leftTab === 'elements'}" @click="leftTab = 'elements'">数据元{{ structured.fields.value.length ? ` ${structured.filledCount.value}/${structured.fields.value.length}` : '' }}</button>
+            <button type="button" :class="{active: leftTab === 'outline'}" @click="leftTab = 'outline'">大纲</button>
+          </nav>
+          <template v-if="leftTab === 'documents'">
+            <div class="section-toolbar"><strong>文书列表</strong><ElButton text :icon="Plus" aria-label="新建文书" title="新建文书" @click="startNewDocument" /></div>
+            <ElInput v-model="documentKeyword" clearable placeholder="搜索文书" :prefix-icon="Search" @keyup.enter="loadDocuments" />
+            <div class="editor-list-scroll">
+              <ElEmpty v-if="!documents.length && !hasUnsavedDocument" description="暂无文书记录" />
+              <button v-if="hasUnsavedDocument" type="button" class="editor-document-row active unsaved" @click="focusUnsavedDocument">
+                <strong>{{ draftDocumentLabel }}</strong><span>{{ documentDraft.patientName || '未关联患者' }}</span><small>未保存 · {{ selectedDocumentTemplate?.name || '模板草稿' }}</small>
+              </button>
+              <div v-for="row in documents" :key="row.id" class="editor-document-row" :class="{active: selectedDocumentId === row.id}">
+                <button type="button" class="editor-document-select" @click="selectDocument(row)"><strong>{{ row.title || '未命名文书' }}</strong><span>{{ row.patientName || '未关联患者' }}</span><small>{{ formatDate(row.updatedAt) }}</small></button>
+                <ElButton text class="editor-readonly-button" :icon="View" title="只读查看" aria-label="只读查看" @click="openReadonlyDocument(row)" />
+              </div>
             </div>
-          </div>
+          </template>
+          <DataElementPanel
+            v-else-if="leftTab === 'elements'"
+            :fields="structured.fields.value"
+            :sections="structured.sections.value"
+            :model-value="structured.fieldValues.value"
+            :readonly="structured.locked.value"
+            :active-key="structured.activeFieldKey.value"
+            @insert="structured.insertField"
+            @focus="structured.focusField"
+          />
+          <DocumentOutlinePanel v-else :editor="editor" :revision="editorToolbarRevision" @locate="locateOutline" />
         </aside>
         <section class="editor-canvas-panel">
+          <EmrCommandBar
+            :title="documentDraft.title || draftDocumentLabel"
+            :status-label="statusLabel(documentDraft.status || 'DRAFT')"
+            :is-dirty="isDirty"
+            :is-saving="isSaving"
+            :is-rendering="isRendering"
+            :autosave-text="structured.autosaveText.value"
+            :locked="structured.locked.value"
+            :can-sign="structured.canSign.value"
+            :signing="structured.signing.value"
+            :revising="structured.revising.value"
+            :version="documentDraft.version"
+            :zoom="editorZoom"
+            :left-open="leftOpen"
+            :right-open="rightOpen"
+            @save="saveCurrentDocument"
+            @sign="structured.signCurrentDocument"
+            @revise="structured.reviseCurrentDocument"
+            @void="structured.voidCurrentDocument"
+            @copy="structured.copyAsNewDocument"
+            @versions="structured.versionDrawerVisible.value = true"
+            @json="fieldJsonVisible = true"
+            @print="printWithOptions"
+            @update:zoom="editorZoom = $event"
+            @toggle-left="leftOpen = !leftOpen"
+            @toggle-right="rightOpen = !rightOpen"
+          />
           <DocumentEditorToolbar
             :editor="editor"
             :revision="editorToolbarRevision"
@@ -232,6 +350,7 @@ const {renderJobs, isRendering, pdfUrl, previewJobId, previewJob, loadRenderJobs
             :is-rendering="isRendering"
             :can-save="Boolean(documentDraft.templateId)"
             :can-render="Boolean(documentDraft.templateId)"
+            :show-actions="false"
             @save="saveCurrentDocument"
             @render="renderCurrentDocument"
             @insert-table="insertDocumentTable"
@@ -248,8 +367,8 @@ const {renderJobs, isRendering, pdfUrl, previewJobId, previewJob, loadRenderJobs
             @open-knowledge="openKnowledgeImport"
             @open-score="openScoreImport"
           />
-          <div class="editor-host" @contextmenu="openDocumentContextMenu" @keydown="openDocumentKeyboardContextMenu">
-            <div class="document-editor-stage">
+          <div class="editor-host" @contextmenu="openDocumentContextMenu" @keydown="openDocumentKeyboardContextMenu" @click="onEditorFieldClick">
+            <div class="document-editor-stage" :style="{zoom: editorZoom}">
               <div
                 class="document-page-deck"
                 :class="`is-${(selectedDocumentTemplate?.paperSize || 'A4').toLowerCase()}`"
@@ -270,18 +389,17 @@ const {renderJobs, isRendering, pdfUrl, previewJobId, previewJob, loadRenderJobs
             </div>
           </div>
         </section>
-        <aside class="editor-inspector">
-          <div class="inspector-section">
-            <div class="inspector-heading"><strong>文书属性</strong><span>保存到项目文书库</span></div>
-            <label>文书标题<ElInput v-model="documentDraft.title" placeholder="例如：入院护理评估单" @update:model-value="markDocumentDirty" /></label>
-            <label>患者姓名<ElInput v-model="documentDraft.patientName" placeholder="可选" @update:model-value="markDocumentDirty" /></label>
-            <label>就诊号<ElInput v-model="documentDraft.visitNo" placeholder="可选" @update:model-value="markDocumentDirty" /></label>
-            <label>使用模板<ElSelect :model-value="documentDraft.templateId" :loading="templateSwitching" :disabled="templateSwitching || isSaving || isRendering" placeholder="选择模板" @change="applyTemplateSelection"><ElOption v-for="template in documentTemplateOptions" :key="template.id" :label="template.name + ' v' + template.version" :value="template.id" /></ElSelect></label>
-          </div>
-          <div class="inspector-section inspector-note"><Lock /><span>模板变量由模板中心统一维护；临床端仅填写开放字段和新增正文。</span></div>
-          <div v-if="structured.fields.value.length" class="inspector-section">
-            <div class="inspector-heading"><strong>结构化字段</strong><span>与正文双写，打印按字段值组合</span></div>
+        <aside v-show="rightOpen" class="editor-inspector">
+          <nav class="emr-tabbar" aria-label="右侧面板">
+            <button type="button" :class="{active: rightTab === 'fields'}" @click="rightTab = 'fields'">字段</button>
+            <button type="button" :class="{active: rightTab === 'qc'}" @click="rightTab = 'qc'">质控{{ structured.qc.value.missing.length + structured.qc.value.invalid.length ? ` ${structured.qc.value.missing.length + structured.qc.value.invalid.length}` : '' }}</button>
+            <button type="button" :class="{active: rightTab === 'phrases'}" @click="rightTab = 'phrases'">短语</button>
+            <button type="button" :class="{active: rightTab === 'props'}" @click="rightTab = 'props'">属性</button>
+          </nav>
+          <div v-if="rightTab === 'fields'" class="inspector-section">
+            <div class="inspector-heading"><strong>结构化字段</strong><span>正文蓝字与此处双向同步</span></div>
             <StructuredFieldsPanel
+              v-if="structured.fields.value.length"
               :fields="structured.fields.value"
               :sections="structured.sections.value"
               :model-value="structured.fieldValues.value"
@@ -289,9 +407,11 @@ const {renderJobs, isRendering, pdfUrl, previewJobId, previewJob, loadRenderJobs
               :readonly="structured.locked.value"
               @update:model-value="structured.onFieldValuesChange"
             />
+            <ElEmpty v-else description="当前模板未定义结构化字段（表单式模板在此填写，段落式模板在正文蓝字处填写）" :image-size="56" />
           </div>
-          <div class="inspector-section">
+          <div v-else-if="rightTab === 'qc'" class="inspector-section">
             <WritingAssistPanel
+              section="qc"
               :missing="structured.qc.value.missing"
               :invalid="structured.qc.value.invalid"
               :empty-placeholders="structured.emptyPlaceholders.value"
@@ -307,7 +427,47 @@ const {renderJobs, isRendering, pdfUrl, previewJobId, previewJob, loadRenderJobs
               @versions="structured.versionDrawerVisible.value = true"
             />
           </div>
+          <div v-else-if="rightTab === 'phrases'" class="inspector-section">
+            <WritingAssistPanel
+              section="phrases"
+              :missing="[]"
+              :invalid="[]"
+              :locked="structured.locked.value"
+              @insert-phrase="structured.insertPhrase"
+              @focus-field="structured.focusField"
+              @sign="structured.signCurrentDocument"
+              @void="structured.voidCurrentDocument"
+              @copy="structured.copyAsNewDocument"
+              @versions="structured.versionDrawerVisible.value = true"
+            />
+          </div>
+          <div v-else class="inspector-section">
+            <div class="inspector-heading"><strong>文书属性</strong><span>保存到项目文书库</span></div>
+            <label>文书标题<ElInput v-model="documentDraft.title" placeholder="例如：入院护理评估单" @update:model-value="markDocumentDirty" /></label>
+            <label>患者姓名<ElInput v-model="documentDraft.patientName" placeholder="可选" @update:model-value="markDocumentDirty" /></label>
+            <label>就诊号<ElInput v-model="documentDraft.visitNo" placeholder="可选" @update:model-value="markDocumentDirty" /></label>
+            <label>使用模板<ElSelect :model-value="documentDraft.templateId" :loading="templateSwitching" :disabled="templateSwitching || isSaving || isRendering" placeholder="选择模板" @change="applyTemplateSelection"><ElOption v-for="template in documentTemplateOptions" :key="template.id" :label="template.name + ' v' + template.version" :value="template.id" /></ElSelect></label>
+            <div class="inspector-note"><Lock /><span>模板变量由模板中心统一维护；临床端填写数据元（正文蓝字 / 字段面板）和新增正文。</span></div>
+          </div>
         </aside>
+        <FieldPopover
+          v-if="fieldPopover"
+          :field="fieldPopover.field"
+          :value="structured.fieldValues.value[fieldPopover.field.key]"
+          :options="fieldPopover.options"
+          :anchor="fieldPopover.anchor"
+          :readonly="structured.locked.value || Boolean(fieldPopover.field.readonly)"
+          :searching="fieldPopover.searching"
+          @update="onPopoverUpdate"
+          @close="fieldPopover = null"
+          @search="refreshPopoverOptions"
+        />
+        <FieldJsonDialog
+          v-model="fieldJsonVisible"
+          :json="structured.exportFieldValuesJson()"
+          :readonly="structured.locked.value"
+          @apply="applyFieldJson"
+        />
       </section>
       <section v-else-if="activeView === 'templates'" class="platform-view template-view">
         <DocumentTemplateMaintenanceLayout
@@ -678,4 +838,15 @@ const {renderJobs, isRendering, pdfUrl, previewJobId, previewJob, loadRenderJobs
 .editor-template-shell :deep(.document-protected-block.ProseMirror-selectednode), .editor-template-shell :deep(.is-document-selection-highlight), .template-visual-host :deep(.is-document-selection-highlight) { background: #dff7f8 !important; outline: 2px solid #178da3; outline-offset: 2px; box-shadow: 0 0 0 1px rgb(255 255 255 / 85%); }
 @media (max-width: 980px) { .template-maintenance-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }.template-description-field { grid-column: 1 / -1; } }
 @media (max-width: 620px) { .template-maintenance-form { grid-template-columns: 1fr; }.template-description-field { grid-column: auto; } }
+
+/* EMR modern shell overrides */
+.editor-view { gap: 0; padding: 0; min-height: calc(100vh - 58px); background: var(--emr-bg); transition: grid-template-columns .18s ease; }
+.editor-left-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-right: 1px solid var(--emr-border); background: var(--emr-surface); }
+.editor-left-panel > .el-input { width: calc(100% - 20px); margin: 10px; }
+.editor-canvas-panel { display: flex; flex-direction: column; min-width: 0; border: 0; background: transparent; }
+.editor-inspector { border: 0; border-left: 1px solid var(--emr-border); background: var(--emr-surface); }
+.editor-host { flex: 1; background: var(--emr-bg); }
+.document-paper { background: var(--emr-paper); }
+.editor-template-shell { color: var(--emr-paper-text); }
+@media (max-width: 980px) { .editor-view { grid-template-columns: minmax(0, 1fr) !important; } .editor-left-panel, .editor-inspector { display: none; } }
 </style>

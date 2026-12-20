@@ -116,8 +116,8 @@ function listValue(field: DocumentFieldDef): string[] {
 
 <style scoped>
 .structured-fields { display: grid; gap: 14px; }
-.structured-section h3 { margin: 0 0 8px; color: #354b56; font-size: 13px; }
-.structured-field { display: grid; gap: 6px; margin-bottom: 10px; color: #566774; font-size: 12px; }
+.structured-section h3 { margin: 0 0 8px; color: var(--emr-text); font-size: 13px; }
+.structured-field { display: grid; gap: 6px; margin-bottom: 10px; color: var(--emr-muted); font-size: 12px; }
 .structured-field :deep(.el-input-number), .structured-field :deep(.el-date-editor), .structured-field :deep(.el-select) { width: 100%; }
-.required-mark { margin-left: 2px; color: #c45656; font-style: normal; }
+.required-mark { margin-left: 2px; color: var(--emr-danger); font-style: normal; }
 </style>

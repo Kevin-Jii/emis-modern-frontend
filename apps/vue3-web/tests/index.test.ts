@@ -5,6 +5,7 @@ import './notification-maintenance.test.ts';
 import './document-async-component.test.ts';
 import './document-editor-extensions.test.ts';
 import './document-rendering.test.ts';
+import './document-field-node.test.ts';
 import './observation-room-api.test.ts';
 import './knowledge-import.test.ts';
 import './score-import.test.ts';
