@@ -5,6 +5,7 @@ import {
   createPatientHealthEducation,
   createPatientOutcome,
   createPatientPrintJob,
+  deletePatient,
   listPatientOutcomeBeds,
   deletePatientHealthEducation,
   signPatient,
@@ -174,6 +175,24 @@ test('outcome beds read room-observation bed list', async () => {
     assert.match(requestUrl, /\/room-observation\/beds\?inBed=2$/);
     assert.equal(beds[0]?.bedid, 8);
     assert.equal(beds[0]?.version, 3);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('patient delete requires version query', async () => {
+  const originalFetch = globalThis.fetch;
+  let requestUrl = '';
+  let requestMethod = '';
+  globalThis.fetch = (async (input, init) => {
+    requestUrl = String(input);
+    requestMethod = String(init?.method || '');
+    return new Response(null, {status: 204});
+  }) as typeof fetch;
+  try {
+    await deletePatient(context, 17, 4);
+    assert.equal(requestMethod, 'DELETE');
+    assert.match(requestUrl, /\/patients\/17\?version=4$/);
   } finally {
     globalThis.fetch = originalFetch;
   }

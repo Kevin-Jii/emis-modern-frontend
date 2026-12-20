@@ -108,6 +108,11 @@ function handleOutcomeCreated() {
   emit('changed');
 }
 
+function handlePatientDeleted() {
+  emit('changed');
+  emit('update:modelValue', false);
+}
+
 watch(() => [props.modelValue, props.emgSeq, props.projectId, props.patientVersion, props.greenChannel], () => {
   currentVersion.value = props.patientVersion || 0;
   currentGreenChannel.value = props.greenChannel || '';
@@ -125,6 +130,7 @@ watch(() => [props.modelValue, props.emgSeq, props.projectId, props.patientVersi
       :green-channel="currentGreenChannel"
       :user="user"
       @updated="handlePatientUpdated"
+      @deleted="handlePatientDeleted"
     />
     <ElAlert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
     <div v-if="isLoading" class="detail-state" role="status">正在加载患者详情</div>

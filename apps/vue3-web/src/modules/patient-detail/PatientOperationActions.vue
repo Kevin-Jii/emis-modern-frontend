@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import {computed, ref, watch} from 'vue';
-import {ElButton, ElInput, ElMessage} from 'element-plus';
+import {ElButton, ElInput, ElMessage, ElMessageBox} from 'element-plus';
 import type {AuthUser} from '@emis/shared-store';
 import type {PatientDetailApiContext, PatientDetailRow} from './patient-detail-api';
 import {
   createPatientPrintJob,
+  deletePatient,
   signPatient,
   updatePatientGreenChannel
 } from './patient-detail-write-api';
@@ -19,6 +20,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   updated: [patient: PatientDetailRow];
+  deleted: [];
 }>();
 
 const signerEmployeeNo = ref('');
@@ -80,6 +82,32 @@ async function submitSignature() {
   }
 }
 
+async function confirmDeletePatient() {
+  if (!versionReady.value) {
+    ElMessage.error('当前患者缺少 version，无法删除');
+    return;
+  }
+  try {
+    await ElMessageBox.confirm('删除后该就诊记录会从患者列表移除，并释放已分配床位。', '删除患者', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消'
+    });
+  } catch {
+    return;
+  }
+  busyAction.value = 'delete';
+  try {
+    await deletePatient(props.context, props.emgSeq, currentVersion.value);
+    ElMessage.success('患者就诊记录已删除');
+    emit('deleted');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '删除患者失败');
+  } finally {
+    busyAction.value = '';
+  }
+}
+
 async function createPrintJob(type: 'WRISTBAND' | 'MEDICAL_ORDER') {
   busyAction.value = type;
   printMessage.value = '';
@@ -107,7 +135,7 @@ watch(() => [props.patientVersion, props.greenChannel, props.user, props.emgSeq]
 
 <template>
   <section class="operation-actions">
-    <p v-if="!versionReady" class="operation-hint">当前列表未返回患者 version，绿色通道和审签保持不可用。</p>
+    <p v-if="!versionReady" class="operation-hint">当前列表未返回患者 version，绿色通道、审签和删除保持不可用。</p>
     <div class="operation-row">
       <ElButton :disabled="!versionReady" :loading="busyAction === 'green-channel'" @click="toggleGreenChannel">
         {{ greenChannelEnabled ? '关闭绿色通道' : '开启绿色通道' }}
@@ -118,6 +146,7 @@ watch(() => [props.patientVersion, props.greenChannel, props.user, props.emgSeq]
     <div class="operation-row">
       <ElButton :loading="busyAction === 'WRISTBAND'" @click="createPrintJob('WRISTBAND')">生成腕带打印任务</ElButton>
       <ElButton :loading="busyAction === 'MEDICAL_ORDER'" @click="createPrintJob('MEDICAL_ORDER')">生成医嘱打印任务</ElButton>
+      <ElButton type="danger" :disabled="!versionReady" :loading="busyAction === 'delete'" @click="confirmDeletePatient">删除患者</ElButton>
     </div>
     <p v-if="printMessage" class="operation-hint">{{ printMessage }}</p>
   </section>
