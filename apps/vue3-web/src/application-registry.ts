@@ -10,12 +10,15 @@ import {
   Files,
   FirstAidKit,
   Grid,
+  Guide,
   List,
   Memo,
   Monitor,
   Operation,
   Setting,
+  Switch,
   Tickets,
+  Timer,
   User,
   UserFilled
 } from '@element-plus/icons-vue';
@@ -63,6 +66,7 @@ const SurgeryDictionaryPage = defineAsyncComponent(() => import('./modules/knowl
 const MedicationManagePage = defineAsyncComponent(() => import('./modules/medication-manage/MedicationManagePage.vue'));
 const BasicManageBedPage = defineAsyncComponent(() => import('./modules/menu-manage-basic/BasicManageBedPage.vue'));
 const KnowledgeBaseManagePage = defineAsyncComponent(() => import('./modules/knowledge-base-manage/KnowledgeBaseManagePage.vue'));
+const EmergencyCoordinationPage = defineAsyncComponent(() => import('./modules/emergency-coordination/EmergencyCoordinationPage.vue'));
 const GradeformsRatingPage = defineAsyncComponent(() => import('./modules/gradeforms/RatingListPage.vue'));
 const GradeformsBradenPage = defineAsyncComponent(() => import('./modules/gradeforms/BradenListPage.vue'));
 const GradeformsSysAssessPage = defineAsyncComponent(() => import('./modules/gradeforms/SysAssessPage.vue'));
@@ -119,6 +123,10 @@ const iconRegistry: Record<string, Component> = {
   files: Files,
   'first-aid-kit': FirstAidKit,
   grid: Grid,
+  route: Guide,
+  timer: Timer,
+  activity: Monitor,
+  switch: Switch,
   list: List,
   memo: Memo,
   monitor: Monitor,
@@ -141,6 +149,12 @@ const componentRegistry: Record<string, Component> = {
   'medication-manage': MedicationManagePage,
   'basic-manage-bed': BasicManageBedPage,
   'knowledge-base-manage': KnowledgeBaseManagePage,
+  'emergency-patient-flow': EmergencyCoordinationPage,
+  'emergency-triage-queue': EmergencyCoordinationPage,
+  'emergency-green-pathway': EmergencyCoordinationPage,
+  'emergency-critical-value': EmergencyCoordinationPage,
+  'emergency-resuscitation': EmergencyCoordinationPage,
+  'emergency-disposition': EmergencyCoordinationPage,
   'views/menu-data-list/index.vue': MenuDataListPage,
   'views/menu-quota-quality/index.vue': MenuQuotaQualityPage,
   'views/menu-grab-observation-room/grab-patient-list/index.vue': GrabObservationRoomPage,
@@ -219,6 +233,12 @@ export const applicationComponentOptions = [
   {key: 'medication-manage', label: '药品管理', permissionModule: ''},
   {key: 'basic-manage-bed', label: '床位管理', permissionModule: 'MENU_ROOM_OBSERVATION'},
   {key: 'knowledge-base-manage', label: '知识库', permissionModule: ''},
+  {key: 'emergency-patient-flow', label: '患者流转中心', permissionModule: 'EMERGENCY_FLOW'},
+  {key: 'emergency-triage-queue', label: '候诊叫号与二次分诊', permissionModule: 'EMERGENCY_TRIAGE_QUEUE'},
+  {key: 'emergency-green-pathway', label: '绿色通道路径', permissionModule: 'EMERGENCY_PATHWAY'},
+  {key: 'emergency-critical-value', label: '危急值闭环', permissionModule: 'EMERGENCY_CRITICAL_VALUE'},
+  {key: 'emergency-resuscitation', label: '抢救事件与复苏记录', permissionModule: 'EMERGENCY_RESUSCITATION'},
+  {key: 'emergency-disposition', label: '转归与床位协同', permissionModule: 'EMERGENCY_DISPOSITION'},
   {key: 'doctor-patient-directory', label: '医生患者列表', permissionModule: 'PATIENT'},
   {key: 'doctor-order-entry', label: '开设医嘱', permissionModule: 'DOCTOR_ORDER'},
   {key: 'doctor-workstation', label: '医生工作站', permissionModule: 'DOCTOR_ORDER'},

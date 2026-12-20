@@ -23,3 +23,4 @@ import './menu-quota-quality-api.test.ts';
 import './knowledge-dictionary-api.test.ts';
 import './medication-api.test.ts';
 import './knowledge-base-manage-api.test.ts';
+import './emergency-coordination-api.test.ts';
