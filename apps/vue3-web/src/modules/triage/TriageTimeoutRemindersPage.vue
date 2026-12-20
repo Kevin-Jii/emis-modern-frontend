@@ -187,7 +187,7 @@ onMounted(() => {
       title="提醒列表按项目级超时规则实时计算。当前没有可保存的确认字段或确认接口，页面保持只读查询；实时推送不可用，请手动刷新。"
     />
 
-    <ElTable :data="rows" border stripe row-key="emgSeq" empty-text="暂无候诊超时患者">
+    <ElTable :data="rows" border stripe row-key="emgSeq" :empty-text="errorMessage ? '列表加载失败，请查看上方错误信息' : '暂无候诊超时患者'">
       <ElTableColumn type="index" label="#" width="52" />
       <ElTableColumn label="等级" width="66" align="center">
         <template #default="{row}"><span class="grade-dot" :class="rowGrade(row)" :title="row.emgDepCodName || row.emgDepCod" /></template>
