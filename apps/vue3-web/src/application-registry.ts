@@ -58,6 +58,8 @@ const ObservationRoomPage = defineAsyncComponent(() => import('./modules/menu_ro
 const MenuDataListPage = defineAsyncComponent(() => import('./modules/menu-data-list/MenuDataListPage.vue'));
 const MenuQuotaQualityPage = defineAsyncComponent(() => import('./modules/menu_quota_quality/MenuQuotaQualityPage.vue'));
 const GrabObservationRoomPage = defineAsyncComponent(() => import('./modules/menu_grab_observation_room/GrabObservationRoomPage.vue'));
+const DiseaseDictionaryPage = defineAsyncComponent(() => import('./modules/knowledge-dictionary/DiseaseDictionaryPage.vue'));
+const SurgeryDictionaryPage = defineAsyncComponent(() => import('./modules/knowledge-dictionary/SurgeryDictionaryPage.vue'));
 const GradeformsRatingPage = defineAsyncComponent(() => import('./modules/gradeforms/RatingListPage.vue'));
 const GradeformsBradenPage = defineAsyncComponent(() => import('./modules/gradeforms/BradenListPage.vue'));
 const GradeformsSysAssessPage = defineAsyncComponent(() => import('./modules/gradeforms/SysAssessPage.vue'));
@@ -131,6 +133,8 @@ const componentRegistry: Record<string, Component> = {
   'menu-data-list': MenuDataListPage,
   'quota-quality': MenuQuotaQualityPage,
   'grab-observation-room': GrabObservationRoomPage,
+  'disease-dictionary': DiseaseDictionaryPage,
+  'surgery-dictionary': SurgeryDictionaryPage,
   'views/menu-data-list/index.vue': MenuDataListPage,
   'views/menu-quota-quality/index.vue': MenuQuotaQualityPage,
   'views/menu-grab-observation-room/grab-patient-list/index.vue': GrabObservationRoomPage,
@@ -198,6 +202,8 @@ export const applicationComponentOptions = [
   {key: 'menu-data-list', label: '数据列表', permissionModule: 'MENU_DATA_LIST'},
   {key: 'quota-quality', label: '指标质量', permissionModule: 'MENU_QUOTA_QUALITY'},
   {key: 'grab-observation-room', label: '抢救留观患者', permissionModule: 'PATIENT'},
+  {key: 'disease-dictionary', label: '疾病字典', permissionModule: ''},
+  {key: 'surgery-dictionary', label: '手术字典', permissionModule: ''},
   {key: 'doctor-patient-directory', label: '医生患者列表', permissionModule: 'PATIENT'},
   {key: 'doctor-order-entry', label: '开设医嘱', permissionModule: 'DOCTOR_ORDER'},
   {key: 'doctor-workstation', label: '医生工作站', permissionModule: 'DOCTOR_ORDER'},

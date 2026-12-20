@@ -20,3 +20,4 @@ import './timeline-maintenance-api.test.ts';
 import './grab-observation-room-api.test.ts';
 import './menu-data-list-api.test.ts';
 import './menu-quota-quality-api.test.ts';
+import './knowledge-dictionary-api.test.ts';
