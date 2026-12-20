@@ -151,7 +151,7 @@ onMounted(() => {
 <template>
   <RegistrationListFrame
     title="候诊超时提醒"
-    description="查询已超过当前项目分诊等级阈值且尚未转归的患者。"
+    description="查询已超过当前项目分诊等级阈值且尚未转归的患者。列表按当前规则实时计算，可打开详情抽屉查看患者操作。"
     :loading="loading"
     :error-message="errorMessage"
     :page-config="pageConfig"
@@ -184,7 +184,7 @@ onMounted(() => {
       class="timeout-reminder-scope-alert"
       type="info"
       :closable="false"
-      title="提醒列表按项目级超时规则实时计算；确认提醒和 WebSocket 推送尚未接入，当前页面提供只读查询。"
+      title="提醒列表按项目级超时规则实时计算。当前没有可保存的确认字段或确认接口，页面保持只读查询；实时推送不可用，请手动刷新。"
     />
 
     <ElTable :data="rows" border stripe row-key="emgSeq" empty-text="暂无候诊超时患者">

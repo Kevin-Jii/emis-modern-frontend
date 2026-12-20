@@ -45,7 +45,7 @@ description: "从 emis-Unified-go 同步的后端专题文档。"
 | ---: | --- | --- | --- | --- | --- | --- |
 | 1 | 公共字典、用户、患者 | `API_READY` | 项目业务字典、人员目录、真实项目角色、患者列表和字段元数据已实现；平台管理资源保持独立 | 20 个业务字典、1 个人员检索和 4 个患者列表包装已迁移；角色包装、患者详情和写操作仍为 legacy | MPI、HIS、正式身份提供方 | 迁移剩余资源、移除旧模拟登录页并补齐患者服务分层 |
 | 2 | 挂号表单 | `FRONTEND_MIGRATED` | 5 类登记资源、犬伤注射批量子资源和流调子资源已实现；service/repository 分层与事务内审计已接入 | 16 个包装函数已切换 REST，院区 Adapter 和 version 已接入 | MPI、HIS | 权限/时间策略数据库集成测试、注释覆盖和默认/非默认院区页面验证 |
-| 3 | 预检分诊 | `FRONTEND_MIGRATED` | 分诊超时规则、群伤事件/协调/人员/统计、设备租借/归还/维修已实现；群伤急诊建档具备 MPI/HIS 类型契约 | 分诊规则、群伤和设备租借页面已切换 REST；人员写操作使用 memberId/version，外部未配置时显示真实失败 | MPI、HIS、LIS、实时消息 | 群伤急诊建档外部联调、候诊/超时患者列表、提醒确认、WebSocket、隔离 MySQL 行为测试和院区页面验证 |
+| 3 | 预检分诊 | `FRONTEND_MIGRATED` | 分诊超时规则、候诊超时提醒只读列表、群伤事件/协调/人员/统计、设备租借/归还/维修已实现；群伤急诊建档具备 MPI/HIS 类型契约 | 预检患者列表、分诊规则、群伤事件/人员/协调/统计、绿色通道、候诊超时提醒和设备租借页面已注册到预检分诊应用并切换 REST；人员写操作使用 memberId/version，外部未配置时显示真实失败 | MPI、HIS、LIS、实时消息 | 群伤急诊建档外部联调、提醒确认缺少本地持久化契约、WebSocket、隔离 MySQL 行为测试和院区页面验证 |
 | 4 | 抢救留观与床位 | `FRONTEND_MIGRATED` | `internal/roomapi` 已注册床位、在床患者、待分配、换床 REST；项目隔离、version 和审计已接入 | Vue 3 `observation-room` 床位卡已接入真实 REST | HIS | 隔离 MySQL 行为测试、真实院区换床验收后才能标 `VERIFIED` |
 | 5 | 医生医嘱与费用 | `FRONTEND_MIGRATED` | 在床患者、共享医嘱 CRUD/停止/撤销和共享费用撤销 REST 已实现；项目/行级隔离、version 和事务审计已接入 | 医嘱管理、医嘱撤销、费用撤销三个 Vue 页面已接入真实 REST | HIS、LIS、PACS 和打印仅用于历史/实时同步及外部检查检验、打印 | 生产 Adapter 和真实院区数据联调；本地核心流程已完成 |
 | 6 | 护士执行与交接 | `WAITING_EXTERNAL` | 通用在床患者和 10 类 records 已实现；输液贴新增 HIS 列表、排序和 PrintService 预览/打印专用 REST | 17 个菜单使用通用工作台；输液贴使用独立 Vue 3 页面，旧 Vue 2 同步切换新 REST | 输液贴等待真实 HIS 与 PrintService Adapter；LIS 和其他历史同步仍待接入 | 配置生产 Adapter、验证真实处方字段和打印模板、补隔离 MySQL 行为测试 |
@@ -73,7 +73,7 @@ description: "从 emis-Unified-go 同步的后端专题文档。"
 - 登记 handler 已统一通过 `internal/registration.Service`；登记、注射和流调写操作与 `audit_logs` 同事务提交，审计失败不再留下未审计的业务变更。
 - 两组预检患者列表 API 已切换 REST；患者查询 Adapter 隔离 legacy 认证字段，`006_patient_twice_triage.sql` 补齐院区页面使用的二次分诊筛选。
 - 绿色通道患者列表已切换为项目级只读 REST，固定使用 `grnChl=1` 查询并复用 `PATIENT` 权限；旧通道信息编辑字段尚未纳入统一患者写接口，页面明确保持只读。
-- 候诊超时提醒已切换为项目级只读 REST，按患者收治时间、分诊等级和 `triage_timeout_rules` 计算未转归超时患者；确认提醒和 WebSocket 推送仍等待患者状态写接口与实时消息基础设施。
+- 候诊超时提醒已切换为项目级只读 REST，按患者收治时间、分诊等级和 `triage_timeout_rules` 计算未转归超时患者。提醒确认缺少本地持久化契约：`patients` 与 `triage_timeout_rules` 没有确认字段，迁移中也没有确认表；审签、转归、二次分诊和患者状态写接口都不能代替确认。WebSocket 推送仍缺少实时消息基础设施。
 - 项目业务字典使用 `project_dictionary_types/items` 投影，20 个公共及业务模块 Vue 包装函数已切换批量 GET；认证平台 `/dictionaries` 页面已提供按类型维护字典数据的入口，字典类型和字典项写入会在同一事务中同步全局表及项目投影，避免读写分裂。
 - 项目人员目录只返回非敏感选择器字段；人员检索已迁移 GET，角色兼容接口改读真实项目角色，旧免密接口不再返回开发密码。
 - 分诊超时规则使用 `triage_timeout_rules` 项目唯一资源；预检和分诊室页面不再复制规则，PUT 使用版本条件批量更新并与审计日志同事务提交。
@@ -113,5 +113,6 @@ description: "从 emis-Unified-go 同步的后端专题文档。"
 - 2026-12-21 工作站患者详情：护士和医生患者列表的详情、双击行和患者一览打开已有 `PatientDetailDrawer`，继续走患者详情 REST，不新增模拟数据。
 - 2026-12-21 基础管理：表单管理、文书模板和文书打印接到已有动态表单与文书中心 REST，迁移 `099_basic_manage_form_template_print.sql` 注册系统设置菜单。物资、打印机配置、仪器、检查检验项目等仍无项目级契约，继续显示迁移状态页。模块保持 `IMPLEMENTING`。
 - 2026-12-21 人员维护不良事件与人员标准：审查后确认没有本地表、领域模型、权限常量和 REST。页面保持迁移阻塞状态，不发明 CRUD，不写 mock 医疗数据。完整证据见人员维护模块 README 与后端 `docs/backend-migration-status.md`。
+- 2026-12-20 候诊超时提醒确认：审查后确认没有提醒确认列、确认表或确认 REST。提醒页保持只读查询，不提供确认按钮，也不把审签或转归写成确认。WebSocket 推送继续因缺少实时消息基础设施而不可用。
 - 本轮完成门槛保持不变：旧 Vue 页面与新调用对应；Go handler、权限、OpenAPI、迁移和测试同步；数据来自真实数据库或明确配置；缺少外部契约时返回明确错误，不使用 mock。
 
