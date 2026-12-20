@@ -108,5 +108,6 @@ description: "从 emis-Unified-go 同步的后端专题文档。"
 - `menu-room-preTriage` 继续按已有真实契约拆分迁移：绿色通道、超时提醒、群伤事件和预检患者列表复用现有项目级 REST；预检登记、患者详情、交接、叫号等仍未迁移，不能标记为完成。
 - `menu-basic-manage`、`menu-manage-basic`、`menu-grab-observation-room`、`menu-manage-nursing`、人员维护和工作站模块仍属于部分迁移或明确阻塞，不得按“存在页面文件”计为全部完成。
 - 2026-12-21 登记编辑：Go 已提供详情、字典、床位、保存和转归 REST；Vue 3 `register-edit` 页面改为真实表单。字典和科室在平台表存在时读取真实目录，急诊独立库缺表时返回空列表并由页面展示真实空状态。模块仍缺隔离 MySQL 验收，不得标 `VERIFIED`。
+- 2026-12-21 护理记录新增：病情护理记录、交接单、毒麻药品登记和系统评估接入 `POST /nursing-management/*`，写入既有护理记录表，并按当前列表字段校验必填内容。
 - 本轮完成门槛保持不变：旧 Vue 页面与新调用对应；Go handler、权限、OpenAPI、迁移和测试同步；数据来自真实数据库或明确配置；缺少外部契约时返回明确错误，不使用 mock。
 
