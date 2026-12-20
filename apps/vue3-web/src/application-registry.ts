@@ -56,6 +56,12 @@ const DynamicFormDesignerPage = defineAsyncComponent(() => import('./modules/dyn
 const NotificationMaintenancePage = defineAsyncComponent(() => import('./modules/notification-maintenance/NotificationMaintenancePage.vue'));
 const TimelineMaintenancePage = defineAsyncComponent(() => import('./modules/timeline-maintenance/TimelineMaintenancePage.vue'));
 const PreTriageRegistrationPage = defineAsyncComponent(() => import('./modules/pre-triage/PreTriageRegistrationPage.vue'));
+const PreTriagePatientsPage = defineAsyncComponent(() => import('./modules/patient-list/PatientListPage.vue'));
+const MassCasualtyEventsPage = defineAsyncComponent(() => import('./modules/triage/MassCasualtyEventsPage.vue'));
+const TriageTimeoutRulesPage = defineAsyncComponent(() => import('./modules/triage/TriageTimeoutRulesPage.vue'));
+const GreenWayPatientsPage = defineAsyncComponent(() => import('./modules/triage/GreenWayPatientsPage.vue'));
+const TriageTimeoutRemindersPage = defineAsyncComponent(() => import('./modules/triage/TriageTimeoutRemindersPage.vue'));
+const EquipmentLeasePage = defineAsyncComponent(() => import('./modules/equipment/EquipmentLeasePage.vue'));
 const RegisterEditPage = defineAsyncComponent(() => import('./modules/menu_register_edit/RegisterEditPage.vue'));
 const ObservationRoomPage = defineAsyncComponent(() => import('./modules/menu_room_observation/ObservationRoomPage.vue'));
 const MenuDataListPage = defineAsyncComponent(() => import('./modules/menu-data-list/MenuDataListPage.vue'));
@@ -190,6 +196,12 @@ const componentRegistry: Record<string, Component> = {
   'views/menu-personnel-maintain/maintain-shift-docchange/index.vue': ShiftDocumentChangePage,
   'views/menu-personnel-maintain/maintain-shift-maintenance/index.vue': PersonnelShiftMaintenancePage,
   'pre-triage-registration': PreTriageRegistrationPage,
+  'pre-triage-patients': PreTriagePatientsPage,
+  'mass-casualty-events': MassCasualtyEventsPage,
+  'triage-timeout-rules': TriageTimeoutRulesPage,
+  'green-way-patients': GreenWayPatientsPage,
+  'triage-timeout-reminders': TriageTimeoutRemindersPage,
+  'equipment-lease': EquipmentLeasePage,
   'register-edit': RegisterEditPage,
   'views/menu-register-edit/index.vue': RegisterEditPage,
   'views/menu-basic-manage/basic-manage-dictionary/index.vue': BasicManageDictionaryPage,
@@ -268,6 +280,12 @@ export const applicationComponentOptions = [
   {key: 'personnel-shift-change', label: '护士交接班', permissionModule: 'PERSONNEL_SHIFT_CHANGE'},
   {key: 'personnel-shift-document', label: '排班文书变更', permissionModule: 'PERSONNEL_SHIFT_DOCUMENT_CHANGE'},
   {key: 'pre-triage-registration', label: '预检登记', permissionModule: 'PRE_TRIAGE'},
+  {key: 'pre-triage-patients', label: '预检患者列表', permissionModule: 'PATIENT'},
+  {key: 'mass-casualty-events', label: '群伤事件', permissionModule: 'PRE_TRIAGE_INJURY'},
+  {key: 'triage-timeout-rules', label: '分诊分级', permissionModule: 'PRE_TRIAGE_REMINDER'},
+  {key: 'green-way-patients', label: '绿色通道', permissionModule: 'PATIENT'},
+  {key: 'triage-timeout-reminders', label: '候诊超时提醒', permissionModule: 'PRE_TRIAGE_REMINDER'},
+  {key: 'equipment-lease', label: '设备租借维修', permissionModule: 'PRE_TRIAGE_LEASE'},
   {key: 'register-edit', label: '登记编辑', permissionModule: 'REGISTRATION_EDIT'}
 ];
 
