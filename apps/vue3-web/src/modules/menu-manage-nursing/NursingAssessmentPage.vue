@@ -613,16 +613,16 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.nursing-assessment-page { display: grid; min-height: 100%; grid-template-rows: auto auto minmax(320px, 1fr) auto; background: #fff; color: #172b36; }
-.nursing-assessment-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 22px; border-bottom: 1px solid #dbe4e8; background: #fff; }
+.nursing-assessment-page { display: grid; min-width: 0; min-height: 100%; grid-template-rows: auto auto minmax(320px, 1fr) auto; overflow: hidden; background: #fff; color: #172b36; }
+.nursing-assessment-header { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 22px; border-bottom: 1px solid #dbe4e8; background: #fff; }
 .nursing-assessment-header h1 { margin: 0; color: #1f3641; font-size: 17px; }
-.nursing-assessment-header p { margin: 4px 0 0; color: #6b7c84; font-size: 12px; }
-.nursing-assessment-header__actions { display: flex; gap: 8px; }
+.nursing-assessment-header p { margin: 4px 0 0; color: #6b7c84; font-size: 12px; overflow-wrap: anywhere; }
+.nursing-assessment-header__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .nursing-assessment-missing { display: grid; justify-items: center; gap: 8px; padding: 72px 24px; color: #687981; text-align: center; }
 .nursing-assessment-missing strong { color: #294752; font-size: 15px; }
 .nursing-assessment-missing span { max-width: 420px; font-size: 12px; line-height: 1.6; }
-.nursing-assessment-alert { margin-bottom: 12px; }
-.nursing-assessment-content { min-height: 0; padding: 12px 22px 0; overflow: hidden; }
+.nursing-assessment-alert { max-width: 100%; margin-bottom: 12px; overflow-wrap: anywhere; }
+.nursing-assessment-content { min-width: 0; min-height: 0; padding: 12px 22px 0; overflow: auto; }
 .nursing-assessment-content :deep(.el-skeleton) { padding-top: 8px; }
 .nursing-assessment-footer { display: flex; min-height: 58px; align-items: center; gap: 10px; padding: 8px 22px; border-top: 1px solid #dbe4e8; color: #657983; background: #fff; font-size: 12px; }
 .assessment-pagination { margin-left: auto; }
@@ -633,11 +633,12 @@ onMounted(() => {
 .assessment-print-meta span { min-width: 0; padding: 8px 10px; border-right: 1px solid #cbd7dd; border-bottom: 1px solid #cbd7dd; overflow-wrap: anywhere; }
 .assessment-print-signature { display: flex; justify-content: flex-end; gap: 56px; margin-top: 28px; color: #354b56; font-size: 12px; }
 .assessment-drawer-actions { display: flex; justify-content: flex-end; gap: 8px; }
-@media (max-width: 700px) {
-  .nursing-assessment-header { align-items: stretch; flex-direction: column; padding: 12px 16px; }
-  .nursing-assessment-header__actions { justify-content: flex-end; }
-  .nursing-assessment-content { padding-right: 16px; padding-left: 16px; overflow: auto; }
-  .nursing-assessment-footer { align-items: stretch; flex-direction: column; padding-right: 16px; padding-left: 16px; }
+@media (max-width: 900px) {
+  .nursing-assessment-header { align-items: stretch; flex-direction: column; padding: 12px 12px; }
+  .nursing-assessment-header__actions { justify-content: stretch; }
+  .nursing-assessment-header__actions :deep(.el-button) { flex: 1; }
+  .nursing-assessment-content { padding-right: 12px; padding-left: 12px; overflow: auto; }
+  .nursing-assessment-footer { align-items: stretch; flex-direction: column; padding-right: 12px; padding-left: 12px; }
   .assessment-pagination { max-width: 100%; margin-left: 0; overflow-x: auto; }
   .assessment-detail-paper { padding: 12px; border: 0; box-shadow: none; }
   .assessment-print-meta { grid-template-columns: minmax(0, 1fr); }
