@@ -17,7 +17,6 @@ import {
   ElTableColumn
 } from 'element-plus';
 import {ArrowDown, DataAnalysis, Delete, Edit, Search} from '@element-plus/icons-vue';
-import EmisDialog from './EmisDialog.vue';
 import Pagination, {type PaginationModel} from './Pagination.vue';
 import WorkstationPatientOperations from './WorkstationPatientOperations.vue';
 import {
@@ -66,8 +65,6 @@ const errorMessage = ref('');
 const dictionaryMessage = ref('');
 const dictionaries = ref<WorkstationPatientDictionaries>({});
 const selectedEmgSeq = ref<string | number>('');
-const overviewPatient = ref<WorkstationPatientDirectoryRow>();
-const overviewVisible = ref(false);
 const operationsRef = ref<InstanceType<typeof WorkstationPatientOperations>>();
 let requestSequence = 0;
 
@@ -77,8 +74,8 @@ const patientColumns = computed(() => controller.value.patientColumns());
 const outcomeOptions = computed(() => controller.value.outcomeOptions(dictionaries.value));
 const firstDiagnosisOptions = computed(() => controller.value.firstDiagnosisOptions(dictionaries.value));
 const departmentOptions = computed(() => controller.value.departmentOptions(dictionaries.value));
-const operationWidth = computed(() => Math.max(96, ...rows.value.map(row => (
-  visibleDirectActions(row).length * 72 + (visibleMoreActions(row).length ? 62 : 0) + 16
+const operationWidth = computed(() => Math.max(128, ...rows.value.map(row => (
+  visibleDirectActions(row).length * 72 + (visibleMoreActions(row).length ? 62 : 0) + 56
 ))));
 const pageConfig = computed<PaginationModel>({
   get: () => ({total: total.value, currentPage: filters.pageNum, pageSize: filters.pageSize}),
@@ -87,32 +84,6 @@ const pageConfig = computed<PaginationModel>({
     filters.pageSize = value.pageSize;
   }
 });
-const overviewGroups = computed(() => overviewPatient.value ? [
-  {
-    title: '基本信息',
-    fields: [
-      ['cstNam', '姓名'], ['cstSexCodName', '性别'], ['age', '年龄'], ['bthDat', '出生年月'],
-      ['pheNbr', '电话号码'], ['vstCad', '就诊卡号'], ['mzh', '门诊号码'], ['binganhao', '病历号']
-    ]
-  },
-  {
-    title: '急诊信息',
-    fields: [
-      ['emgDat', '预检日期'], ['emgDepCodName', '分诊等级'], ['cstDspCodName', '首诊'],
-      ['emgFkCodName', '分科'], ['cstDspCodNameNew', '转归'], ['sqlDat', '转归时间'],
-      ['preDgnCod', features.value.directory.preliminaryDiagnosisLabel], ['hisYsZd', '医生诊断']
-    ]
-  },
-  {
-    title: '床位与人员',
-    fields: [
-      ['rqDate', '入抢时间'], ['lqBedNam', '抢床'], ['fssBedNam', '复苏床'], ['rgDate', '入观时间'],
-      ['lgBedNam', '留观床'], ['cyBed', '出床'], ['preUsrNam', '分诊护士'], ['doctorName', '负责医生'],
-      ['modUsrNam', '修改人'], ['shenqianrName', '审签人']
-    ]
-  }
-] : []);
-
 async function loadPatients() {
   const sequence = ++requestSequence;
   loading.value = true;
@@ -180,11 +151,15 @@ function rowClassName({row}: {row: WorkstationPatientDirectoryRow}) {
   return String(row.emgSeq) === String(selectedEmgSeq.value) ? 'is-selected-patient' : '';
 }
 
+function openPatientDetail(patient: WorkstationPatientDirectoryRow) {
+  if (!patient.emgSeq) return;
+  emit('action', {action: 'patient-overview', patient});
+}
+
 function triggerAction(action: WorkstationPatientDirectoryAction, patient: WorkstationPatientDirectoryRow) {
   if (action.disabled) return;
   if (action.key === 'patient-overview') {
-    overviewPatient.value = patient;
-    overviewVisible.value = true;
+    openPatientDetail(patient);
     return;
   }
   if (action.key === 'order-entry' || action.key === 'document-management' || action.key === 'nursing-management') {
@@ -215,10 +190,6 @@ function directActionIcon(key: WorkstationPatientDirectoryActionKey) {
   if (key === 'edit-information') return Edit;
   if (key === 'delete-patient') return Delete;
   return undefined;
-}
-
-function detailValue(key: string) {
-  return overviewPatient.value ? controller.value.readValue(overviewPatient.value, key) || '未记录' : '未记录';
 }
 
 watch(() => [
@@ -335,6 +306,7 @@ watch(() => [
         :empty-text="errorMessage ? '患者列表请求失败' : '暂无患者记录'"
         :row-class-name="rowClassName"
         @row-click="selectPatient"
+        @row-dblclick="openPatientDetail"
       >
         <ElTableColumn type="index" label=" " width="50" align="center" :index="rowNumber" />
         <ElTableColumn label=" " width="32" align="center">
@@ -357,6 +329,7 @@ watch(() => [
         <ElTableColumn fixed="right" label="操作" :width="operationWidth">
           <template #default="{row}">
             <div class="patient-row-actions" @click.stop>
+              <ElButton link size="small" type="primary" @click="openPatientDetail(row)">详情</ElButton>
               <span
                 v-for="action in visibleDirectActions(row)"
                 :key="action.key"
@@ -410,21 +383,6 @@ watch(() => [
         @turning-size="changePageSize"
       />
     </footer>
-
-    <EmisDialog v-model="overviewVisible" title="患者一览" width="min(920px, calc(100vw - 32px))" append-to-body destroy-on-close>
-      <div v-if="overviewPatient" class="patient-overview">
-        <section v-for="group in overviewGroups" :key="group.title">
-          <h3>{{ group.title }}</h3>
-          <dl>
-            <div v-for="field in group.fields" :key="field[0]">
-              <dt>{{ field[1] }}</dt>
-              <dd>{{ detailValue(field[0]) }}</dd>
-            </div>
-          </dl>
-        </section>
-      </div>
-      <template #footer><ElButton @click="overviewVisible = false">关闭</ElButton></template>
-    </EmisDialog>
 
     <WorkstationPatientOperations
       ref="operationsRef"
@@ -491,24 +449,15 @@ watch(() => [
 :global(.el-dropdown-menu__item.is-danger-action) { color: #c45656; }
 
 .patient-directory-pagination { display: flex; min-height: 44px; flex: 0 0 44px; align-items: center; justify-content: flex-end; padding: 2px 12px; border-top: 1px solid #dfe5ea; background: #fff; }
-.patient-overview { display: grid; gap: 18px; }
-.patient-overview section + section { padding-top: 16px; border-top: 1px solid #e5eaee; }
-.patient-overview h3 { margin: 0 0 10px; color: #294752; font-size: 14px; letter-spacing: 0; }
-.patient-overview dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; border-top: 1px solid #e5eaee; border-left: 1px solid #e5eaee; }
-.patient-overview dl div { min-width: 0; min-height: 60px; padding: 8px 10px; border-right: 1px solid #e5eaee; border-bottom: 1px solid #e5eaee; }
-.patient-overview dt { color: #7b8992; font-size: 11px; }
-.patient-overview dd { margin: 5px 0 0; overflow-wrap: anywhere; color: #273a44; font-size: 12px; }
 
 @media (max-width: 900px) {
   .filter-field, .filter-date, .filter-short { width: calc(50% - 5px); min-width: calc(50% - 5px); max-width: none; flex-basis: calc(50% - 5px); }
   .filter-checks { width: 100%; flex-basis: 100%; }
   .patient-directory-pagination { justify-content: flex-start; overflow-x: auto; }
-  .patient-overview dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 560px) {
   .filter-field, .filter-date, .filter-short { width: 100%; min-width: 100%; flex-basis: 100%; }
   .filter-actions { width: 100%; justify-content: flex-end; }
-  .patient-overview dl { grid-template-columns: 1fr; }
 }
 </style>
