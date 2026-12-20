@@ -33,3 +33,5 @@ import './nursing-sheet-routes.test.ts';
 import './workstation-patient-detail.test.ts';
 import './patient-list-statistics-api.test.ts';
 import './mass-casualty-related-api.test.ts';
+import './basic-management-routes.test.ts';
+

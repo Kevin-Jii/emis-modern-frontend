@@ -5,6 +5,18 @@ import DiseaseDictionaryPage from '../knowledge-dictionary/DiseaseDictionaryPage
 import MedicationManagePage from '../medication-manage/MedicationManagePage.vue';
 import BasicManageBedPage from './BasicManageBedPage.vue';
 import BasicManagementUnavailablePage from './BasicManagementUnavailablePage.vue';
+import DynamicFormWorkspacePage from '../dynamic-form/DynamicFormWorkspacePage.vue';
+import DocumentPlatformPage from '../document-center/DocumentPlatformPage.vue';
+import DocumentTemplateDesignerPage from '../document-center/DocumentTemplateDesignerPage.vue';
+import {
+  basicManagementFormPaths,
+  basicManagementPrintPaths,
+  basicManagementTemplateDesignerPaths,
+  basicManagementTemplateManagePaths,
+  unavailableBasicManagementPaths
+} from './basic-management-paths';
+
+export {basicManagementCanonicalPath} from './basic-management-paths';
 
 const devicePaths = [
   '/basic-device-manage',
@@ -14,45 +26,6 @@ const devicePaths = [
   '/views/menu-manage-basic/basic-device-manage/index.vue',
   '/src/views/menu-manage-basic/basic-device-manage/index.vue'
 ];
-
-const unavailableComponentPaths = [
-  'basic-database-connection/index.vue',
-  'basic-doc-print/index.vue',
-  'basic-Instrument-maintenance/index.vue',
-  'basic-Instrument-nursing/index.vue',
-  'basic-manage-education/index.vue',
-  'basic-manage-form/index.vue',
-  'basic-manage-group/index.vue',
-  'basic-manage-handover/index.vue',
-  'basic-manage-import/index.vue',
-  'basic-manage-impression/index.vue',
-  'basic-manage-material/index.vue',
-  'basic-manage-meal/index.vue',
-  'basic-manage-nurse-medical/index.vue',
-  'basic-manage-order/index.vue',
-  'basic-manage-printer/index.vue',
-  'basic-manage-project/index.vue',
-  'basic-manage-project/addEdit/index.vue',
-  'basic-manage-project/addEditPosition/index.vue',
-  'basic-manage-project/jcInspectTab/index.vue',
-  'basic-manage-project/jyInspectTab/index.vue',
-  'basic-manage-rules/index.vue',
-  'basic-manage-standard/index.vue',
-  'basic-manage-templates/templates-common/index.vue',
-  'basic-manage-templates/templates-design/index.vue',
-  'basic-manage-templates/templates-design/design-editor/index.vue',
-  'basic-manage-templates/templates-design/design-list/index.vue',
-  'basic-manage-templates/templates-manage/index.vue',
-  'basic-manage-templates/templates-manage/index-outside-syzyy.vue',
-  'basic-manage-templates/templates-manage/index-yuhuan.vue',
-  'documentClassification/index.vue'
-];
-
-const unavailablePaths = unavailableComponentPaths.flatMap(componentPath => [
-  `/menu-manage-basic/${componentPath}`,
-  `/views/menu-manage-basic/${componentPath}`,
-  `/src/views/menu-manage-basic/${componentPath}`
-]);
 
 const bedPaths = [
   '/basic-manage-bed',
@@ -90,5 +63,9 @@ export const basicManagementRouteEntries: Record<string, Component> = Object.fro
   ...diseasePaths.map(path => [path, DiseaseDictionaryPage]),
   ...bedPaths.map(path => [path, BasicManageBedPage]),
   ...medicationPaths.map(path => [path, MedicationManagePage]),
-  ...unavailablePaths.map(path => [path, BasicManagementUnavailablePage])
+  ...basicManagementFormPaths.map(path => [path, DynamicFormWorkspacePage]),
+  ...basicManagementTemplateManagePaths.map(path => [path, DocumentPlatformPage]),
+  ...basicManagementTemplateDesignerPaths.map(path => [path, DocumentTemplateDesignerPage]),
+  ...basicManagementPrintPaths.map(path => [path, DocumentPlatformPage]),
+  ...unavailableBasicManagementPaths.map(path => [path, BasicManagementUnavailablePage])
 ]);

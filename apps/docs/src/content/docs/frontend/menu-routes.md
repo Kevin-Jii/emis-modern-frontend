@@ -199,6 +199,10 @@ description: 五个前端应用的菜单配置入口、访问路径、Vue Router
 | 应用配置 | `settings-applications` | `/application-center/config` | `application-center-config` |
 | 业务字典 | `settings-dictionaries` | `/basic-manage-dictionary` | `basic-dictionary` |
 | 设备维护 | `settings-devices` | `/basic-device-manage` | `basic-device` |
+| 表单管理 | `settings-basic-forms` | `/basic-manage-form` | `dynamic-form-designer` |
+| 文书模板 | `settings-basic-templates` | `/basic-manage-templates` | `document-platform` |
+| 模板设计器 | `settings-basic-template-designer` | `/basic-manage-templates/designer` | `document-template-designer` |
+| 文书打印 | `settings-basic-doc-print` | `/basic-doc-print` | `document-platform` |
 | 人员维护 | `settings-personnel` | `/personnel/basic-information` | `personnel-maintenance` |
 | 动态表单 | `settings-dynamic-forms` | `/system/dynamic-forms` | `dynamic-form-designer` |
 | 时间轴维护 | `settings-timelines` | `/system/timelines` | `timeline-maintenance` |
@@ -291,7 +295,7 @@ description: 五个前端应用的菜单配置入口、访问路径、Vue Router
 
 | 模块 | 规范路径或入口 | 兼容映射文件 | 规则/主要别名 |
 | --- | --- | --- | --- |
-| 基础管理 | `/basic-device-manage` | `modules/menu-manage-basic/basic-management-routes.ts` | 同时接受 `basicDeviceManage`、旧 route name 和三种组件路径前缀 |
+| 基础管理 | `/basic-device-manage` | `modules/menu-manage-basic/basic-management-routes.ts` | 同时接受 `basicDeviceManage`、旧 route name 和三种组件路径前缀；表单、文书模板和文书打印别名归一到 `/basic-manage-form`、`/basic-manage-templates`、`/basic-doc-print` |
 | 人员维护 | `/personnel/*` | `modules/menu-personnel-maintain/personnel-maintain-routes.ts` | 每页接受规范路径、`legacyRouteName`、`/{componentPath}`、`/src/{componentPath}` |
 | 护士工作站 | `/nurse/*` | `modules/menu_workstation_nurse/nurse-workstation-routes.ts` | 每页接受规范路径、旧 route name 和三种组件路径形式；另保留 `/nurse`、`/nurse/detail` |
 | 护理管理 | `/nursingManage` | `modules/menu-manage-nursing/nursing-management-routes.ts` | 院区变体的病情记录、评估、毒麻登记复用已迁移页；血液、病重、压疮和专科交接单进入状态页。宿主通过 `resolveNursingCompatibility` 解析旧路径 |

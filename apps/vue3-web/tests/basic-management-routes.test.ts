@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  basicManagementCanonicalPath,
+  basicManagementFormPaths,
+  basicManagementPrintPaths,
+  basicManagementTemplateDesignerPaths,
+  basicManagementTemplateManagePaths,
+  unavailableBasicManagementPaths
+} from '../src/modules/menu-manage-basic/basic-management-paths.ts';
+import {viewForPath} from '../src/modules/document-center/composables/document-platform-shared.ts';
+
+test('form, template and print aliases resolve to migrated basic management pages', () => {
+  assert.equal(basicManagementCanonicalPath('/basic-manage-form'), '/basic-manage-form');
+  assert.equal(basicManagementCanonicalPath('/menu-manage-basic/basic-manage-form/index.vue'), '/basic-manage-form');
+  assert.equal(basicManagementCanonicalPath('/src/views/menu-basic-manage/basic-manage-form/index.vue'), '/basic-manage-form');
+  assert.ok(basicManagementFormPaths.includes('/basic-manage-form'));
+
+  assert.equal(basicManagementCanonicalPath('/basic-manage-templates'), '/basic-manage-templates');
+  assert.equal(
+    basicManagementCanonicalPath('/views/menu-manage-basic/basic-manage-templates/templates-manage/index.vue'),
+    '/basic-manage-templates'
+  );
+  assert.ok(basicManagementTemplateManagePaths.includes('/basic-manage-templates'));
+
+  assert.equal(basicManagementCanonicalPath('/basic-manage-templates/designer'), '/basic-manage-templates/designer');
+  assert.equal(
+    basicManagementCanonicalPath('/menu-manage-basic/basic-manage-templates/templates-design/design-editor/index.vue'),
+    '/basic-manage-templates/designer'
+  );
+  assert.ok(basicManagementTemplateDesignerPaths.includes('/basic-manage-templates/designer'));
+
+  assert.equal(basicManagementCanonicalPath('/basic-doc-print'), '/basic-doc-print');
+  assert.equal(basicManagementCanonicalPath('/menu-manage-basic/basic-doc-print/index.vue'), '/basic-doc-print');
+  assert.ok(basicManagementPrintPaths.includes('/basic-doc-print'));
+});
+
+test('pages without a verified backend contract stay on the migration status page', () => {
+  assert.equal(basicManagementCanonicalPath('/menu-manage-basic/basic-manage-material/index.vue'), undefined);
+  assert.ok(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-manage-material/index.vue'));
+  assert.ok(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-manage-printer/index.vue'));
+  assert.equal(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-manage-form/index.vue'), false);
+  assert.equal(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-doc-print/index.vue'), false);
+  assert.equal(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-manage-bed/index.vue'), false);
+  assert.equal(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-manage-dictionary/index.vue'), false);
+  assert.equal(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-manage-disease/index.vue'), false);
+  assert.equal(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-manage-medical/index.vue'), false);
+});
+
+test('document platform view follows basic management template and print paths', () => {
+  assert.equal(viewForPath('/basic-manage-templates'), 'templates');
+  assert.equal(viewForPath('/basic-manage-templates/designer'), 'template-designer');
+  assert.equal(viewForPath('/menu-manage-basic/basic-manage-templates/templates-design/design-editor/index.vue'), 'template-designer');
+  assert.equal(viewForPath('/basic-doc-print'), 'rendering');
+  assert.equal(viewForPath('/documents/print-jobs'), 'rendering');
+  assert.equal(viewForPath('/documents/templates'), 'templates');
+});
