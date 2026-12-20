@@ -1,17 +1,26 @@
 <script setup lang="ts">
+import {isDocumentClassificationPath} from './basic-management-paths';
+
 const currentPath = window.location.pathname;
+const isDocumentClassification = isDocumentClassificationPath(currentPath);
 </script>
 
 <template>
   <section class="basic-management-unavailable">
     <div class="basic-management-unavailable-content">
       <span class="basic-management-unavailable-kicker">基础管理 / 迁移状态</span>
-      <h1>该基础管理页面尚未接入当前后端</h1>
-      <p>旧版页面和接口契约已完成登记，但当前 Go 服务尚未提供对应的项目级 REST handler。页面暂不发送未经确认的请求，也不会展示模拟数据。</p>
+      <h1>{{ isDocumentClassification ? '文书分类尚未接入当前后端' : '该基础管理页面尚未接入当前后端' }}</h1>
+      <p v-if="isDocumentClassification">
+        旧版 `documentClassification` 是独立于文书模板维护的页面。当前文书中心只提供模板、文书记录和打印任务 REST。模板上的 `templateType` 是模板属性，模板维护页的类型筛选也不是分类目录。没有分类表、分类 REST 或可验证的旧接口契约，因此本页不发送推断请求，也不展示模拟数据。
+      </p>
+      <p v-else>旧版页面和接口契约已完成登记，但当前 Go 服务尚未提供对应的项目级 REST handler。页面暂不发送未经确认的请求，也不会展示模拟数据。</p>
       <dl>
         <div><dt>当前路径</dt><dd>{{ currentPath }}</dd></div>
         <div><dt>模块</dt><dd>menu_manage_basic</dd></div>
-        <div><dt>后续条件</dt><dd>补齐对应 basic-management REST 资源、项目隔离和权限测试</dd></div>
+        <div v-if="isDocumentClassification"><dt>已核对契约</dt><dd>`/document-center/templates`、`/documents`、`/render-jobs`；`document_templates.template_type`</dd></div>
+        <div v-if="isDocumentClassification"><dt>缺失契约</dt><dd>文书分类表、分类目录 REST、分类维护权限和 OpenAPI 路径</dd></div>
+        <div v-else><dt>后续条件</dt><dd>补齐对应 basic-management REST 资源、项目隔离和权限测试</dd></div>
+        <div v-if="isDocumentClassification"><dt>后续条件</dt><dd>先补齐可验证的文书分类表、字段、项目隔离、权限和 OpenAPI，再接入真实页面</dd></div>
       </dl>
     </div>
   </section>
