@@ -78,11 +78,23 @@ export const basicManagementPrintPaths = printComponentPaths.flatMap(componentPa
   '/menu_manage_basic_basic_doc_print'
 ]));
 
-export const unavailableBasicManagementPaths = unavailableBasicManagementComponentPaths.flatMap(componentPath => [
-  `/menu-manage-basic/${componentPath}`,
-  `/views/menu-manage-basic/${componentPath}`,
-  `/src/views/menu-manage-basic/${componentPath}`
+const documentClassificationComponentPath = 'documentClassification/index.vue';
+
+export const documentClassificationUnavailablePaths = aliasesForBasicManagementComponent(documentClassificationComponentPath, [
+  '/documentClassification',
+  '/document-classification',
+  '/menu_manage_basic_documentclassification',
+  '/menu_basic_manage_documentclassification'
 ]);
+
+export const unavailableBasicManagementPaths = [
+  ...unavailableBasicManagementComponentPaths.flatMap(componentPath => [
+    `/menu-manage-basic/${componentPath}`,
+    `/views/menu-manage-basic/${componentPath}`,
+    `/src/views/menu-manage-basic/${componentPath}`
+  ]),
+  ...documentClassificationUnavailablePaths
+];
 
 const canonicalPathByAlias = new Map<string, string>([
   ...basicManagementFormPaths.map(path => [path, '/basic-manage-form'] as const),
@@ -93,4 +105,13 @@ const canonicalPathByAlias = new Map<string, string>([
 
 export function basicManagementCanonicalPath(path: string) {
   return canonicalPathByAlias.get(path);
+}
+
+export function isUnavailableBasicManagementPath(path: string) {
+  const normalized = path.replace(/\/+$/, '') || path;
+  return unavailableBasicManagementPaths.includes(path) || unavailableBasicManagementPaths.includes(normalized);
+}
+
+export function isDocumentClassificationPath(path: string) {
+  return /document[-_]?classification/i.test(path);
 }

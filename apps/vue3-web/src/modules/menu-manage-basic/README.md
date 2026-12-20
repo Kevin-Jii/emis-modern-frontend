@@ -22,3 +22,4 @@
 
 - 其余旧基础管理页面没有可验证的项目级 REST 或真实业务表契约；这些路径显示迁移状态页，不发送 inferred URL 请求，也不展示 mock 数据。
 - 打印机配置、物资、仪器、检查检验项目、医嘱套餐、交接班模板、数据库连接等页面继续保持状态页。
+- `documentClassification` 继续显示迁移状态页。旧路由把文书分类和文书模板维护登记为不同页面。文书中心 REST 只有 `/document-center/templates`、`/documents` 和 `/render-jobs`。`document_templates.template_type` 是模板属性，模板维护页按类型筛选也不是分类目录。没有分类表、分类 REST 或 OpenAPI 路径，因此不把该页接到文书模板页，也不新增推断分类 CRUD。宿主通过 `resolveBasicManagementCompatibility` 打开该状态页。
