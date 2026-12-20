@@ -10,12 +10,15 @@ import {
   Files,
   FirstAidKit,
   Grid,
+  Guide,
   List,
   Memo,
   Monitor,
   Operation,
   Setting,
+  Switch,
   Tickets,
+  Timer,
   User,
   UserFilled
 } from '@element-plus/icons-vue';
@@ -45,13 +48,39 @@ const BasicManageDictionaryPage = defineAsyncComponent(() => import('./modules/m
 const PersonnelMaintainPage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/PersonnelMaintainPage.vue'));
 const NurseSchedulingPage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/NurseSchedulingPage.vue'));
 const PersonnelShiftMaintenancePage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/PersonnelShiftMaintenancePage.vue'));
+const DoctorHandoverPage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/DoctorHandoverPage.vue'));
+const NurseShiftChangePage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/NurseShiftChangePage.vue'));
+const PersonnelMeetingHandoverPage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/PersonnelMeetingHandoverPage.vue'));
+const ShiftDocumentChangePage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/ShiftDocumentChangePage.vue'));
 const ApplicationCenterConfigPage = defineAsyncComponent(() => import('./modules/application-center/ApplicationCenterConfigPage.vue'));
 const DynamicFormDesignerPage = defineAsyncComponent(() => import('./modules/dynamic-form/DynamicFormWorkspacePage.vue'));
 const NotificationMaintenancePage = defineAsyncComponent(() => import('./modules/notification-maintenance/NotificationMaintenancePage.vue'));
 const TimelineMaintenancePage = defineAsyncComponent(() => import('./modules/timeline-maintenance/TimelineMaintenancePage.vue'));
 const PreTriageRegistrationPage = defineAsyncComponent(() => import('./modules/pre-triage/PreTriageRegistrationPage.vue'));
+const PreTriagePatientsPage = defineAsyncComponent(() => import('./modules/patient-list/PatientListPage.vue'));
+const MassCasualtyEventsPage = defineAsyncComponent(() => import('./modules/triage/MassCasualtyEventsPage.vue'));
+const TriageTimeoutRulesPage = defineAsyncComponent(() => import('./modules/triage/TriageTimeoutRulesPage.vue'));
+const GreenWayPatientsPage = defineAsyncComponent(() => import('./modules/triage/GreenWayPatientsPage.vue'));
+const TriageTimeoutRemindersPage = defineAsyncComponent(() => import('./modules/triage/TriageTimeoutRemindersPage.vue'));
+const EquipmentLeasePage = defineAsyncComponent(() => import('./modules/equipment/EquipmentLeasePage.vue'));
 const RegisterEditPage = defineAsyncComponent(() => import('./modules/menu_register_edit/RegisterEditPage.vue'));
 const ObservationRoomPage = defineAsyncComponent(() => import('./modules/menu_room_observation/ObservationRoomPage.vue'));
+const MenuDataListPage = defineAsyncComponent(() => import('./modules/menu-data-list/MenuDataListPage.vue'));
+const MenuQuotaQualityPage = defineAsyncComponent(() => import('./modules/menu_quota_quality/MenuQuotaQualityPage.vue'));
+const GrabObservationRoomPage = defineAsyncComponent(() => import('./modules/menu_grab_observation_room/GrabObservationRoomPage.vue'));
+const DiseaseDictionaryPage = defineAsyncComponent(() => import('./modules/knowledge-dictionary/DiseaseDictionaryPage.vue'));
+const SurgeryDictionaryPage = defineAsyncComponent(() => import('./modules/knowledge-dictionary/SurgeryDictionaryPage.vue'));
+const MedicationManagePage = defineAsyncComponent(() => import('./modules/medication-manage/MedicationManagePage.vue'));
+const BasicManageBedPage = defineAsyncComponent(() => import('./modules/menu-manage-basic/BasicManageBedPage.vue'));
+const KnowledgeBaseManagePage = defineAsyncComponent(() => import('./modules/knowledge-base-manage/KnowledgeBaseManagePage.vue'));
+const EmergencyCoordinationPage = defineAsyncComponent(() => import('./modules/emergency-coordination/EmergencyCoordinationPage.vue'));
+const EmergencyHomepagePage = defineAsyncComponent(() => import('./modules/emergency-homepage/EmergencyHomepagePage.vue'));
+const RegistrationDogInjectionPage = defineAsyncComponent(() => import('./modules/registration/DogInjectionPage.vue'));
+const RegistrationDogOutpatientPage = defineAsyncComponent(() => import('./modules/registration/DogOutpatientPage.vue'));
+const RegistrationGeneralPatientsPage = defineAsyncComponent(() => import('./modules/registration/GeneralPatientsPage.vue'));
+const RegistrationFeverPage = defineAsyncComponent(() => import('./modules/registration/FeverRegistrationPage.vue'));
+const RegistrationInfectiousPage = defineAsyncComponent(() => import('./modules/registration/InfectiousRegistrationPage.vue'));
+const ConsultationRegistrationPage = defineAsyncComponent(() => import('./modules/not_menu_consultation_reg/ConsultationRegistrationPage.vue'));
 const GradeformsRatingPage = defineAsyncComponent(() => import('./modules/gradeforms/RatingListPage.vue'));
 const GradeformsBradenPage = defineAsyncComponent(() => import('./modules/gradeforms/BradenListPage.vue'));
 const GradeformsSysAssessPage = defineAsyncComponent(() => import('./modules/gradeforms/SysAssessPage.vue'));
@@ -108,6 +137,10 @@ const iconRegistry: Record<string, Component> = {
   files: Files,
   'first-aid-kit': FirstAidKit,
   grid: Grid,
+  route: Guide,
+  timer: Timer,
+  activity: Monitor,
+  switch: Switch,
   list: List,
   memo: Memo,
   monitor: Monitor,
@@ -122,6 +155,23 @@ const componentRegistry: Record<string, Component> = {
   'application-center-config': ApplicationCenterConfigPage,
   'basic-device': BasicDeviceManagePage,
   'basic-dictionary': BasicManageDictionaryPage,
+  'menu-data-list': MenuDataListPage,
+  'quota-quality': MenuQuotaQualityPage,
+  'grab-observation-room': GrabObservationRoomPage,
+  'disease-dictionary': DiseaseDictionaryPage,
+  'surgery-dictionary': SurgeryDictionaryPage,
+  'medication-manage': MedicationManagePage,
+  'basic-manage-bed': BasicManageBedPage,
+  'knowledge-base-manage': KnowledgeBaseManagePage,
+  'emergency-patient-flow': EmergencyCoordinationPage,
+  'emergency-triage-queue': EmergencyCoordinationPage,
+  'emergency-green-pathway': EmergencyCoordinationPage,
+  'emergency-critical-value': EmergencyCoordinationPage,
+  'emergency-resuscitation': EmergencyCoordinationPage,
+  'emergency-disposition': EmergencyCoordinationPage,
+  'views/menu-data-list/index.vue': MenuDataListPage,
+  'views/menu-quota-quality/index.vue': MenuQuotaQualityPage,
+  'views/menu-grab-observation-room/grab-patient-list/index.vue': GrabObservationRoomPage,
   'doctor-patient-directory': DoctorPatientDirectoryPage,
   'doctor-order-entry': DoctorOrderEntryPage,
   'doctor-workstation': DoctorWorkstationPage,
@@ -142,9 +192,41 @@ const componentRegistry: Record<string, Component> = {
   'personnel-maintenance': PersonnelMaintainPage,
   'personnel-schedule': NurseSchedulingPage,
   'personnel-shift-maintenance': PersonnelShiftMaintenancePage,
+  'personnel-doctor-handover': DoctorHandoverPage,
+  'personnel-meeting-handover': PersonnelMeetingHandoverPage,
+  'personnel-shift-change': NurseShiftChangePage,
+  'personnel-shift-document': ShiftDocumentChangePage,
+  'views/menu-personnel-maintain/maintain-basic-info/index.vue': PersonnelMaintainPage,
+  'views/menu-personnel-maintain/maintain-doctor-handover/index.vue': DoctorHandoverPage,
+  'views/menu-personnel-maintain/maintain-meeting-handover/index.vue': PersonnelMeetingHandoverPage,
+  'views/menu-personnel-maintain/maintain-scheduling/index.vue': NurseSchedulingPage,
+  'views/menu-personnel-maintain/maintain-shift-change/index.vue': NurseShiftChangePage,
+  'views/menu-personnel-maintain/maintain-shift-docchange/index.vue': ShiftDocumentChangePage,
+  'views/menu-personnel-maintain/maintain-shift-maintenance/index.vue': PersonnelShiftMaintenancePage,
   'pre-triage-registration': PreTriageRegistrationPage,
+  'pre-triage-patients': PreTriagePatientsPage,
+  'mass-casualty-events': MassCasualtyEventsPage,
+  'triage-timeout-rules': TriageTimeoutRulesPage,
+  'green-way-patients': GreenWayPatientsPage,
+  'triage-timeout-reminders': TriageTimeoutRemindersPage,
+  'equipment-lease': EquipmentLeasePage,
+  'emergency-homepage': EmergencyHomepagePage,
+  'registration-dog-injection': RegistrationDogInjectionPage,
+  'registration-dog-outpatient': RegistrationDogOutpatientPage,
+  'registration-general-patients': RegistrationGeneralPatientsPage,
+  'registration-fever': RegistrationFeverPage,
+  'registration-infectious': RegistrationInfectiousPage,
+  'consultation-registration': ConsultationRegistrationPage,
   'register-edit': RegisterEditPage,
-  'views/menu-register-edit/index.vue': RegisterEditPage
+  'views/menu-register-edit/index.vue': RegisterEditPage,
+  'views/menu-basic-manage/basic-manage-dictionary/index.vue': BasicManageDictionaryPage,
+  'views/menu-manage-basic/basic-manage-dictionary/index.vue': BasicManageDictionaryPage,
+  'views/menu-basic-manage/basic-manage-disease/index.vue': DiseaseDictionaryPage,
+  'views/menu-manage-basic/basic-manage-disease/index.vue': DiseaseDictionaryPage,
+  'views/menu-basic-manage/basic-manage-medical/index.vue': MedicationManagePage,
+  'views/menu-manage-basic/basic-manage-medical/index.vue': MedicationManagePage,
+  'views/menu-basic-manage/basic-manage-bed/index.vue': BasicManageBedPage,
+  'views/menu-manage-basic/basic-manage-bed/index.vue': BasicManageBedPage
 };
 
 export const applicationIconOptions = [
@@ -170,6 +252,20 @@ export const applicationComponentOptions = [
   {key: 'application-center-config', label: '应用配置', permissionModule: 'APPLICATION_CENTER_CONFIG'},
   {key: 'basic-device', label: '设备维护', permissionModule: 'BASIC_DEVICE'},
   {key: 'basic-dictionary', label: '业务字典', permissionModule: 'MENU_BASIC_MANAGE'},
+  {key: 'menu-data-list', label: '数据列表', permissionModule: 'MENU_DATA_LIST'},
+  {key: 'quota-quality', label: '指标质量', permissionModule: 'MENU_QUOTA_QUALITY'},
+  {key: 'grab-observation-room', label: '抢救留观患者', permissionModule: 'PATIENT'},
+  {key: 'disease-dictionary', label: '疾病字典', permissionModule: ''},
+  {key: 'surgery-dictionary', label: '手术字典', permissionModule: ''},
+  {key: 'medication-manage', label: '药品管理', permissionModule: ''},
+  {key: 'basic-manage-bed', label: '床位管理', permissionModule: 'MENU_ROOM_OBSERVATION'},
+  {key: 'knowledge-base-manage', label: '知识库', permissionModule: ''},
+  {key: 'emergency-patient-flow', label: '患者流转中心', permissionModule: 'EMERGENCY_FLOW'},
+  {key: 'emergency-triage-queue', label: '候诊叫号与二次分诊', permissionModule: 'EMERGENCY_TRIAGE_QUEUE'},
+  {key: 'emergency-green-pathway', label: '绿色通道路径', permissionModule: 'EMERGENCY_PATHWAY'},
+  {key: 'emergency-critical-value', label: '危急值闭环', permissionModule: 'EMERGENCY_CRITICAL_VALUE'},
+  {key: 'emergency-resuscitation', label: '抢救事件与复苏记录', permissionModule: 'EMERGENCY_RESUSCITATION'},
+  {key: 'emergency-disposition', label: '转归与床位协同', permissionModule: 'EMERGENCY_DISPOSITION'},
   {key: 'doctor-patient-directory', label: '医生患者列表', permissionModule: 'PATIENT'},
   {key: 'doctor-order-entry', label: '开设医嘱', permissionModule: 'DOCTOR_ORDER'},
   {key: 'doctor-workstation', label: '医生工作站', permissionModule: 'DOCTOR_ORDER'},
@@ -194,7 +290,24 @@ export const applicationComponentOptions = [
   {key: 'personnel-maintenance', label: '人员维护', permissionModule: 'PERSONNEL_BASIC_INFO'},
   {key: 'personnel-schedule', label: '护士排班', permissionModule: 'PERSONNEL_SCHEDULE'},
   {key: 'personnel-shift-maintenance', label: '班次维护', permissionModule: 'PERSONNEL_SHIFT_MAINTENANCE'},
+  {key: 'personnel-doctor-handover', label: '医生交接', permissionModule: 'PERSONNEL_DOCTOR_HANDOVER'},
+  {key: 'personnel-meeting-handover', label: '会议交接', permissionModule: 'PERSONNEL_MEETING_HANDOVER'},
+  {key: 'personnel-shift-change', label: '护士交接班', permissionModule: 'PERSONNEL_SHIFT_CHANGE'},
+  {key: 'personnel-shift-document', label: '排班文书变更', permissionModule: 'PERSONNEL_SHIFT_DOCUMENT_CHANGE'},
   {key: 'pre-triage-registration', label: '预检登记', permissionModule: 'PRE_TRIAGE'},
+  {key: 'pre-triage-patients', label: '预检患者列表', permissionModule: 'PATIENT'},
+  {key: 'mass-casualty-events', label: '群伤事件', permissionModule: 'PRE_TRIAGE_INJURY'},
+  {key: 'triage-timeout-rules', label: '分诊分级', permissionModule: 'PRE_TRIAGE_REMINDER'},
+  {key: 'green-way-patients', label: '绿色通道', permissionModule: 'PATIENT'},
+  {key: 'triage-timeout-reminders', label: '候诊超时提醒', permissionModule: 'PRE_TRIAGE_REMINDER'},
+  {key: 'equipment-lease', label: '设备租借维修', permissionModule: 'PRE_TRIAGE_LEASE'},
+  {key: 'emergency-homepage', label: '急诊首页', permissionModule: ''},
+  {key: 'registration-dog-injection', label: '犬伤注射登记', permissionModule: 'DOG_VACCINATION'},
+  {key: 'registration-dog-outpatient', label: '犬伤门诊登记', permissionModule: 'DOG_INJURY'},
+  {key: 'registration-general-patients', label: '普通患者登记', permissionModule: 'GENERAL_REGISTRATION'},
+  {key: 'registration-fever', label: '发热患者登记', permissionModule: 'FEVER_REGISTRATION'},
+  {key: 'registration-infectious', label: '传染病登记', permissionModule: 'INFECTIOUS_REGISTRATION'},
+  {key: 'consultation-registration', label: '会诊登记', permissionModule: 'NOT_MENU_CONSULTATION_REG'},
   {key: 'register-edit', label: '登记编辑', permissionModule: 'REGISTRATION_EDIT'}
 ];
 

@@ -22,8 +22,11 @@
 
 - `/personnel/basic-information` 已接入项目级组织人员查询、分配、编辑和移除接口。
 - `/personnel/schedules` 已实现护士周排班页面，调用 `GET /api/v1/projects/{projectId}/personnel/pai-ban-by-date` 与 `PUT /api/v1/projects/{projectId}/personnel/update-pai-ban-by-date`。页面支持周切换、筛选、单人编辑、批量填班、复制上周、并发冲突提示和未保存保护。
-- 其余七个页面继续显示迁移状态，不调用 legacy `.json` 接口，也不展示 mock 业务数据。
+- `/personnel/shift-maintenance` 已接入班次维护 REST。
+- `/personnel/doctor-handover`、`/personnel/shift-changes`、`/personnel/shift-document-changes` 已接入交接班列表、详情、保存、删除；医生交接另接确认接班。
+- `/personnel/meeting-handover` 已接入晨会列表、保存和删除。
+- HIS 导入接口未配置时显示真实错误。不良事件和人员标准仍显示迁移状态，不调用 legacy `.json` 接口，也不展示 mock 业务数据。
 
-`PersonnelMaintainPage.vue` 根据正式路径、旧动态路由名和旧组件路径分发组织配置、护士排班或迁移状态页。`personnel-maintain-routes.ts` 同步提供九个页面的显式组件映射；后端也可以将排班菜单的组件键直接配置为 `personnel-schedule`。
+`PersonnelMaintainPage.vue` 根据正式路径、旧动态路由名和旧组件路径分发已迁移页面或迁移状态页。`personnel-maintain-routes.ts` 同步提供九个页面的显式组件映射。
 
 排班页面只消费后端返回的人员、班次字典、排班记录、权限和版本。后端资源未注册、无权限或发生版本冲突时，页面显示真实错误并停止写操作。

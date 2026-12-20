@@ -41,6 +41,10 @@ test('pages without a verified backend contract stay on the migration status pag
   assert.ok(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-manage-printer/index.vue'));
   assert.equal(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-manage-form/index.vue'), false);
   assert.equal(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-doc-print/index.vue'), false);
+  assert.equal(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-manage-bed/index.vue'), false);
+  assert.equal(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-manage-dictionary/index.vue'), false);
+  assert.equal(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-manage-disease/index.vue'), false);
+  assert.equal(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-manage-medical/index.vue'), false);
 });
 
 test('document platform view follows basic management template and print paths', () => {

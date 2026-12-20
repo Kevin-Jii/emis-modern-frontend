@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed} from 'vue';
 import {useRoute, useRouter} from 'vue-router';
-import {ElMenu, ElMenuItem, ElMessage} from 'element-plus';
+import {ElMessage} from 'element-plus';
 import {nursingSheetNavigation} from '../nursing-sheet-navigation';
 
 const route = useRoute();
@@ -29,17 +29,18 @@ function openNursingSheet(path: string) {
       <strong>{{ patientName || `就诊序号 ${emgSeq}` }}</strong>
       <small v-if="patientName">{{ visitCard || emgSeq }}</small>
     </div>
-    <ElMenu
-      class="nursing-context-menu__items"
-      mode="horizontal"
-      :default-active="route.path"
-      :ellipsis="true"
-      @select="openNursingSheet"
-    >
-      <ElMenuItem v-for="item in nursingSheetNavigation" :key="item.key" :index="item.path">
+    <nav class="nursing-context-menu__items" aria-label="护理单切换">
+      <button
+        v-for="item in nursingSheetNavigation"
+        :key="item.key"
+        type="button"
+        class="nursing-context-menu__item"
+        :class="{'is-active': route.path === item.path}"
+        @click="openNursingSheet(item.path)"
+      >
         {{ item.title }}
-      </ElMenuItem>
-    </ElMenu>
+      </button>
+    </nav>
   </section>
 </template>
 
@@ -66,15 +67,31 @@ function openNursingSheet(path: string) {
 .nursing-context-menu__patient strong { color: #244650; font-size: 13px; }
 .nursing-context-menu__patient small { color: #77878e; font-size: 10px; }
 .nursing-context-menu__items {
+  display: flex;
   min-width: 0;
-  border-bottom: 0;
-  --el-menu-horizontal-height: 48px;
-  --el-menu-active-color: #0b67b2;
-  --el-menu-hover-bg-color: #f5f9fc;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
 }
-.nursing-context-menu__items :deep(.el-menu-item) { padding: 0 15px; font-size: 12px; }
+.nursing-context-menu__item {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid #d5e1e8;
+  border-radius: 999px;
+  color: #35515c;
+  background: #f7fafb;
+  font-size: 12px;
+  cursor: pointer;
+}
+.nursing-context-menu__item.is-active {
+  border-color: #0b67b2;
+  color: #0b67b2;
+  background: #eaf3fc;
+  font-weight: 650;
+}
 
-@media (max-width: 820px) {
+@media (max-width: 900px) {
   .nursing-context-menu { grid-template-columns: 1fr; }
   .nursing-context-menu__patient { border-right: 0; border-bottom: 1px solid #e5ebee; }
 }

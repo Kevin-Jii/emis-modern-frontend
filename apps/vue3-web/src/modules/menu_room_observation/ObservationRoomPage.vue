@@ -20,7 +20,9 @@ import {
   ElTableColumn
 } from 'element-plus';
 import {BedCardList, Pagination, WorkstationPatientOperations} from '@emis/ui-vue';
-import type {ObservationRoomApiContext} from './observation-room-api';
+import type {ObservationPatient, ObservationRoomApiContext} from './observation-room-api';
+import PatientDetailDrawer from '../patient-detail/PatientDetailDrawer.vue';
+import {patientGreenChannelFlag, patientListVersion} from '../patient-detail/patient-detail-write-api';
 import {
   bedGradeLabel,
   bedIsOccupied,
@@ -65,6 +67,19 @@ const {
 } = useObservationPatients(apiContext, section);
 
 const sectionTitle = computed(() => section.value === 'beds' ? '床位卡' : section.value === 'patients' ? '留观患者' : '待分配患者');
+const selectedPatientEmgSeq = ref<string | number>('');
+const selectedPatientName = ref('');
+const selectedPatientVersion = ref(0);
+const selectedGreenChannel = ref('');
+const detailOpen = ref(false);
+
+function openPatientDetail(row: ObservationPatient) {
+  selectedPatientEmgSeq.value = row.emgSeq ?? '';
+  selectedPatientName.value = String(row.cstNam || '');
+  selectedPatientVersion.value = patientListVersion(row);
+  selectedGreenChannel.value = patientGreenChannelFlag(row);
+  if (selectedPatientEmgSeq.value) detailOpen.value = true;
+}
 
 function switchSection(nextSection: Section) {
   section.value = nextSection;
@@ -240,6 +255,11 @@ onMounted(() => {
             <ElTableColumn prop="cstDspCodName" label="患者类型" min-width="100" show-overflow-tooltip />
             <ElTableColumn prop="preDgnCod" label="初步印象" min-width="180" show-overflow-tooltip />
             <ElTableColumn prop="doctorName" label="负责医生" min-width="100" show-overflow-tooltip />
+            <ElTableColumn label="操作" width="88" fixed="right">
+              <template #default="{row}">
+                <ElButton link type="primary" @click.stop="openPatientDetail(row)">详情</ElButton>
+              </template>
+            </ElTableColumn>
           </ElTable>
         </div>
       </section>
@@ -277,6 +297,18 @@ onMounted(() => {
       :access-token="accessToken"
       :hospital-code="user?.hospitalCode"
       @changed="handlePatientOperationChanged"
+    />
+    <PatientDetailDrawer
+      v-model="detailOpen"
+      :project-id="projectId"
+      :api-base-url="apiBaseUrl"
+      :access-token="accessToken"
+      :emg-seq="selectedPatientEmgSeq"
+      :patient-name="selectedPatientName"
+      :patient-version="selectedPatientVersion"
+      :green-channel="selectedGreenChannel"
+      :user="user"
+      @changed="loadPatients"
     />
   </section>
 </template>
