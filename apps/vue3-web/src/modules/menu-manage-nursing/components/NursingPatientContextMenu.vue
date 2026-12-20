@@ -74,8 +74,9 @@ function openNursingSheet(path: string) {
 }
 .nursing-context-menu__items :deep(.el-menu-item) { padding: 0 15px; font-size: 12px; }
 
-@media (max-width: 820px) {
+@media (max-width: 900px) {
   .nursing-context-menu { grid-template-columns: 1fr; }
   .nursing-context-menu__patient { border-right: 0; border-bottom: 1px solid #e5ebee; }
+  .nursing-context-menu__items { overflow-x: auto; }
 }
 </style>
