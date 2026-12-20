@@ -1,52 +1,64 @@
 export type NursingCreateMode = 'condition' | 'drug' | 'handover' | 'system';
 
+export type NursingCreateFieldType = 'text' | 'datetime' | 'number';
+
 export type NursingCreateField = {
   key: string;
   label: string;
   required?: boolean;
   textarea?: boolean;
+  type?: NursingCreateFieldType;
+  span?: 1 | 2;
+  hint?: string;
 };
 
 const createFields: Record<NursingCreateMode, NursingCreateField[]> = {
   condition: [
-    {key: 'hlDate', label: '记录时间'},
-    {key: 'tmpNbr', label: '体温'},
-    {key: 'hrtRte', label: '心率'},
-    {key: 'breNbr', label: '呼吸'},
-    {key: 'sbpupNbr', label: '收缩压'},
-    {key: 'sbpdownNbr', label: '舒张压'},
-    {key: 'xy', label: '血氧'},
-    {key: 'senRctCod', label: '意识'},
-    {key: 'bqgc', label: '护理观察', textarea: true}
+    {key: 'hlDate', label: '记录时间', type: 'datetime', span: 2},
+    {key: 'tmpNbr', label: '体温', type: 'number', hint: '℃'},
+    {key: 'hrtRte', label: '心率', type: 'number', hint: '次/分'},
+    {key: 'breNbr', label: '呼吸', type: 'number', hint: '次/分'},
+    {key: 'xy', label: '血氧', type: 'number', hint: '%'},
+    {key: 'sbpupNbr', label: '收缩压', type: 'number', hint: 'mmHg'},
+    {key: 'sbpdownNbr', label: '舒张压', type: 'number', hint: 'mmHg'},
+    {key: 'senRctCod', label: '意识', span: 2},
+    {key: 'bqgc', label: '护理观察', textarea: true, span: 2}
   ],
   drug: [
-    {key: 'fillDate', label: '日期'},
-    {key: 'jbmc', label: '疾病/手术名称'},
+    {key: 'fillDate', label: '日期', type: 'datetime'},
     {key: 'ypmc', label: '药品名称', required: true},
+    {key: 'jbmc', label: '疾病/手术名称', span: 2},
     {key: 'ypgg', label: '规格'},
-    {key: 'ypNum', label: '数量'},
-    {key: 'drugOcc', label: '用法与用量'},
+    {key: 'ypNum', label: '数量', type: 'number'},
+    {key: 'drugOcc', label: '用法与用量', span: 2},
     {key: 'physicianName', label: '处方医师'},
     {key: 'confirmOperName', label: '执行人'},
-    {key: 'checkName', label: '核对人'}
+    {key: 'checkName', label: '核对人', span: 2}
   ],
   handover: [
-    {key: 'hlDate', label: '填写时间'},
+    {key: 'hlDate', label: '填写时间', type: 'datetime'},
     {key: 'tempno', label: '表单类型编码'},
     {key: 'tempname', label: '表单名称'},
     {key: 'deptname', label: '转入科室'}
   ],
   system: [
-    {key: 'hlDate', label: '护理单时间'},
-    {key: 'xtpgJlhz', label: '评估情况', required: true, textarea: true},
+    {key: 'hlDate', label: '护理单时间', type: 'datetime', span: 2},
     {key: 'xtpgHs', label: '护士'},
     {key: 'xtpgSjhs', label: '上级护士'},
-    {key: 'xtpgAqcsCod', label: '安全措施', textarea: true}
+    {key: 'xtpgJlhz', label: '评估情况', required: true, textarea: true, span: 2},
+    {key: 'xtpgAqcsCod', label: '安全措施', textarea: true, span: 2}
   ]
 };
 
 export function nursingCreateFields(mode: NursingCreateMode) {
   return createFields[mode];
+}
+
+export function nursingCreateHint(mode: NursingCreateMode) {
+  if (mode === 'condition') return '至少填写一项生命体征或护理观察。';
+  if (mode === 'handover') return '表单名称和转入科室至少填写一项。';
+  if (mode === 'drug') return '药品名称必填，其余字段按实际登记填写。';
+  return '评估情况必填。';
 }
 
 export function emptyNursingCreateForm(mode: NursingCreateMode, now = new Date()) {
