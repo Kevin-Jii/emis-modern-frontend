@@ -41,6 +41,7 @@ Query/Create/Update/Delete 分别使用标准权限位。数据库迁移只给�
 | GET/PUT | `/first-aid/patients/{patientId}` | `FIRST_AID_PATIENT:Query/Update` |
 | GET/POST | `/first-aid/patients/{patientId}/encounters` | `FIRST_AID_PATIENT:Query/Create` |
 | POST | `/first-aid/encounters/{encounterId}/transitions` | `FIRST_AID_PATIENT:Update` |
+| GET | `/first-aid/encounters/{encounterId}/events` | `FIRST_AID_PATIENT:Query` |
 | GET | `/dynamic-forms` | `DYNAMIC_FORM_DESIGNER:Query` |
 | PUT | `/dynamic-forms/{formId}` | 新增使用 Create，更新使用 Update |
 | DELETE | `/dynamic-forms/{formId}?version=` | Delete |
@@ -114,10 +115,11 @@ COMPLETED -----------------> IN_TREATMENT
 
 原 `emgSeq` 以可空的 `legacyEmgSeq` 保留，新患者和就诊均使用服务端生成的稳定 ID。状态流转写入 `first_aid_encounter_events`，列表、详情和写操作同时执行项目隔离、业务权限、部门/本人数据范围、乐观锁与审计。
 
-以下资源仍待后续迁移，前端不得提前调用或模拟成功：
+就诊时间轴通过 `GET /first-aid/encounters/{encounterId}/events` 读取既有事件行，字段为 `eventId`、`encounterId`、`eventType`、`fromStatus`、`toStatus`、`note`、`actorId`、`actorName`、`occurredAt`、`createdAt`。无事件时返回空数组。患者详情仍附带事件列表，工作区时间轴以该专用读取接口为准。
+
+以下资源仍待后续迁移，前端不得提前调用或模拟成功。仓库中没有对应的急救随访、预后、附件或质控指标表：
 
 ```text
-GET/POST   /encounters/{encounterId}/timeline-events
 GET/POST   /encounters/{encounterId}/follow-ups
 GET/POST   /encounters/{encounterId}/attachments
 GET        /quality-indicators
