@@ -1,7 +1,9 @@
 import {computed, ref, type ComputedRef} from 'vue';
 import {
   getFirstAidPatient,
+  listFirstAidEncounterEvents,
   type FirstAidCenterType,
+  type FirstAidEncounterEvent,
   type FirstAidPatientDetail,
   type FirstAidPatientRecord
 } from '../../api/first-aid-patient-api';
@@ -20,23 +22,46 @@ export function usePatientDetail(deps: PatientDetailDeps) {
   const detailError = ref('');
   const detail = ref<FirstAidPatientDetail | null>(null);
   const selectedEncounterId = ref(0);
+  const timelineEvents = ref<FirstAidEncounterEvent[]>([]);
+  const timelineLoading = ref(false);
+  const timelineError = ref('');
 
   const selectedEncounter = computed(() => {
     const encounters = detail.value?.encounters || [];
     return encounters.find(item => item.encounterId === selectedEncounterId.value) || encounters[0] || null;
   });
-  const selectedEvents = computed(() => (detail.value?.events || []).filter(event => event.encounterId === selectedEncounter.value?.encounterId));
+  const selectedEvents = computed(() => timelineEvents.value);
   const availableTransitions = computed(() => selectedEncounter.value ? transitions[selectedEncounter.value.status] : []);
+
+  async function loadTimeline(encounterId: number) {
+    timelineLoading.value = true;
+    timelineError.value = '';
+    try {
+      timelineEvents.value = await listFirstAidEncounterEvents(apiContext.value, encounterId);
+    } catch (error) {
+      timelineEvents.value = [];
+      timelineError.value = apiErrorMessage(error, '查询就诊时间轴失败');
+    } finally {
+      timelineLoading.value = false;
+    }
+  }
 
   async function loadDetail(patientId: number, encounterId?: number) {
     if (!centerType.value) return;
     detailLoading.value = true;
     detailError.value = '';
+    timelineError.value = '';
     try {
       detail.value = await getFirstAidPatient(apiContext.value, patientId, centerType.value);
       selectedEncounterId.value = encounterId || detail.value.encounters[0]?.encounterId || 0;
+      if (selectedEncounterId.value) {
+        await loadTimeline(selectedEncounterId.value);
+      } else {
+        timelineEvents.value = [];
+      }
     } catch (error) {
       detail.value = null;
+      timelineEvents.value = [];
       detailError.value = apiErrorMessage(error, '查询患者详情失败');
     } finally {
       detailLoading.value = false;
@@ -61,6 +86,8 @@ export function usePatientDetail(deps: PatientDetailDeps) {
     selectedEncounterId,
     selectedEncounter,
     selectedEvents,
+    timelineLoading,
+    timelineError,
     availableTransitions,
     loadDetail,
     openDetail,
