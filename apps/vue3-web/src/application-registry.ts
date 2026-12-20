@@ -74,6 +74,7 @@ const SurgeryDictionaryPage = defineAsyncComponent(() => import('./modules/knowl
 const MedicationManagePage = defineAsyncComponent(() => import('./modules/medication-manage/MedicationManagePage.vue'));
 const BasicManageBedPage = defineAsyncComponent(() => import('./modules/menu-manage-basic/BasicManageBedPage.vue'));
 const KnowledgeBaseManagePage = defineAsyncComponent(() => import('./modules/knowledge-base-manage/KnowledgeBaseManagePage.vue'));
+const HealthEducationCatalogPage = defineAsyncComponent(() => import('./modules/health-education-catalog/HealthEducationCatalogPage.vue'));
 const EmergencyCoordinationPage = defineAsyncComponent(() => import('./modules/emergency-coordination/EmergencyCoordinationPage.vue'));
 const EmergencyHomepagePage = defineAsyncComponent(() => import('./modules/emergency-homepage/EmergencyHomepagePage.vue'));
 const RegistrationDogInjectionPage = defineAsyncComponent(() => import('./modules/registration/DogInjectionPage.vue'));
@@ -164,6 +165,7 @@ const componentRegistry: Record<string, Component> = {
   'medication-manage': MedicationManagePage,
   'basic-manage-bed': BasicManageBedPage,
   'knowledge-base-manage': KnowledgeBaseManagePage,
+  'health-education-catalog': HealthEducationCatalogPage,
   'emergency-patient-flow': EmergencyCoordinationPage,
   'emergency-triage-queue': EmergencyCoordinationPage,
   'emergency-green-pathway': EmergencyCoordinationPage,
@@ -228,7 +230,9 @@ const componentRegistry: Record<string, Component> = {
   'views/menu-basic-manage/basic-manage-medical/index.vue': MedicationManagePage,
   'views/menu-manage-basic/basic-manage-medical/index.vue': MedicationManagePage,
   'views/menu-basic-manage/basic-manage-bed/index.vue': BasicManageBedPage,
-  'views/menu-manage-basic/basic-manage-bed/index.vue': BasicManageBedPage
+  'views/menu-manage-basic/basic-manage-bed/index.vue': BasicManageBedPage,
+  'views/menu-basic-manage/basic-manage-education/index.vue': HealthEducationCatalogPage,
+  'views/menu-manage-basic/basic-manage-education/index.vue': HealthEducationCatalogPage
 };
 
 export const applicationIconOptions = [
@@ -262,6 +266,7 @@ export const applicationComponentOptions = [
   {key: 'medication-manage', label: '药品管理', permissionModule: ''},
   {key: 'basic-manage-bed', label: '床位管理', permissionModule: 'MENU_ROOM_OBSERVATION'},
   {key: 'knowledge-base-manage', label: '知识库', permissionModule: ''},
+  {key: 'health-education-catalog', label: '健康教育', permissionModule: 'PATIENT'},
   {key: 'emergency-patient-flow', label: '患者流转中心', permissionModule: 'EMERGENCY_FLOW'},
   {key: 'emergency-triage-queue', label: '候诊叫号与二次分诊', permissionModule: 'EMERGENCY_TRIAGE_QUEUE'},
   {key: 'emergency-green-pathway', label: '绿色通道路径', permissionModule: 'EMERGENCY_PATHWAY'},

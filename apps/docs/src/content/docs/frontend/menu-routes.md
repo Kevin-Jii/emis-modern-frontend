@@ -251,6 +251,7 @@ description: 五个前端应用的菜单配置入口、访问路径、Vue Router
 | `medication-manage` | 药品管理 | `modules/medication-manage/MedicationManagePage.vue` |
 | `basic-manage-bed` | 床位管理 | `modules/menu-manage-basic/BasicManageBedPage.vue` |
 | `knowledge-base-manage` | 知识库 | `modules/knowledge-base-manage/KnowledgeBaseManagePage.vue` |
+| `health-education-catalog` | 健康教育 | `modules/health-education-catalog/HealthEducationCatalogPage.vue` |
 | `emergency-patient-flow` | 患者流转中心 | `modules/emergency-coordination/EmergencyCoordinationPage.vue` |
 | `emergency-triage-queue` | 候诊叫号与二次分诊 | `modules/emergency-coordination/EmergencyCoordinationPage.vue` |
 | `emergency-green-pathway` | 绿色通道路径 | `modules/emergency-coordination/EmergencyCoordinationPage.vue` |
@@ -295,7 +296,7 @@ description: 五个前端应用的菜单配置入口、访问路径、Vue Router
 
 | 模块 | 规范路径或入口 | 兼容映射文件 | 规则/主要别名 |
 | --- | --- | --- | --- |
-| 基础管理 | `/basic-device-manage` | `modules/menu-manage-basic/basic-management-routes.ts` | 同时接受 `basicDeviceManage`、旧 route name 和三种组件路径前缀；表单、文书模板和文书打印别名归一到 `/basic-manage-form`、`/basic-manage-templates`、`/basic-doc-print`。`documentClassification` 没有分类目录契约，宿主通过 `resolveBasicManagementCompatibility` 进入迁移状态页 |
+| 基础管理 | `/basic-device-manage` | `modules/menu-manage-basic/basic-management-routes.ts` | 同时接受 `basicDeviceManage`、旧 route name 和三种组件路径前缀；表单、文书模板、文书打印和健康教育别名归一到 `/basic-manage-form`、`/basic-manage-templates`、`/basic-doc-print`、`/basic-manage-education`。`documentClassification` 没有分类目录契约，宿主通过 `resolveBasicManagementCompatibility` 进入迁移状态页 |
 | 人员维护 | `/personnel/*` | `modules/menu-personnel-maintain/personnel-maintain-routes.ts` | 每页接受规范路径、`legacyRouteName`、`/{componentPath}`、`/src/{componentPath}` |
 | 护士工作站 | `/nurse/*` | `modules/menu_workstation_nurse/nurse-workstation-routes.ts` | 每页接受规范路径、旧 route name 和三种组件路径形式；另保留 `/nurse`、`/nurse/detail` |
 | 护理管理 | `/nursingManage` | `modules/menu-manage-nursing/nursing-management-routes.ts` | 院区变体的病情记录、评估、毒麻登记复用已迁移页；血液、病重、压疮和专科交接单进入状态页。宿主通过 `resolveNursingCompatibility` 解析旧路径 |
