@@ -22,6 +22,7 @@ import {
   fetchApplicationCatalog
 } from './modules/application-center/application-center-api';
 import {resolveExternalMenuUrl} from './modules/application-center/external-menu';
+import {resolveNursingCompatibility} from './modules/menu-manage-nursing/nursing-compatibility';
 
 type SystemPageKind = 'not-found' | 'forbidden' | 'error';
 
@@ -46,8 +47,9 @@ const pageRenderAttempt = ref(0);
 const businessApplications = shallowRef<BusinessApplication[]>([]);
 let unsubscribeAuth: (() => void) | undefined;
 
-const currentApplication = computed(() => applicationByPath(businessApplications.value, route.path));
-const currentMenu = computed(() => menuByPath(businessApplications.value, route.path));
+const nursingCompatibility = computed(() => resolveNursingCompatibility(businessApplications.value, route.path));
+const currentApplication = computed(() => applicationByPath(businessApplications.value, route.path) || nursingCompatibility.value?.application);
+const currentMenu = computed(() => menuByPath(businessApplications.value, route.path) || nursingCompatibility.value?.menu);
 const missingPatientContext = computed(() => Boolean(
   currentMenu.value?.patientContextRequired && !String(route.query.emgSeq || '').trim()
 ));

@@ -269,6 +269,7 @@ description: 五个前端应用的菜单配置入口、访问路径、Vue Router
 | `nursing-management` | 护理管理 | `modules/menu-manage-nursing/NursingManagementPage.vue` |
 | `nursing-records` | 护理记录 | `modules/menu-manage-nursing/NursingRecordsPage.vue` |
 | `nursing-third-link` | 护理单链接 | `modules/menu-manage-nursing/NursingThirdLinkPage.vue` |
+| `nursing-unavailable` | 护理专科单状态页 | `modules/menu-manage-nursing/NursingUnavailablePage.vue` |
 | `notification-maintenance` | 消息通知维护 | `modules/notification-maintenance/NotificationMaintenancePage.vue` |
 | `timeline-maintenance` | 时间轴维护 | `modules/timeline-maintenance/TimelineMaintenancePage.vue` |
 | `observation-room` | 床位卡 | `modules/menu_room_observation/ObservationRoomPage.vue` |
@@ -293,7 +294,7 @@ description: 五个前端应用的菜单配置入口、访问路径、Vue Router
 | 基础管理 | `/basic-device-manage` | `modules/menu-manage-basic/basic-management-routes.ts` | 同时接受 `basicDeviceManage`、旧 route name 和三种组件路径前缀 |
 | 人员维护 | `/personnel/*` | `modules/menu-personnel-maintain/personnel-maintain-routes.ts` | 每页接受规范路径、`legacyRouteName`、`/{componentPath}`、`/src/{componentPath}` |
 | 护士工作站 | `/nurse/*` | `modules/menu_workstation_nurse/nurse-workstation-routes.ts` | 每页接受规范路径、旧 route name 和三种组件路径形式；另保留 `/nurse`、`/nurse/detail` |
-| 护理管理 | `/nursingManage` | `modules/menu-manage-nursing/nursing-management-routes.ts` | 维护全部院区历史护理单组件路径，并为每条生成三种前缀别名 |
+| 护理管理 | `/nursingManage` | `modules/menu-manage-nursing/nursing-management-routes.ts` | 院区变体的病情记录、评估、毒麻登记复用已迁移页；血液、病重、压疮和专科交接单进入状态页。宿主通过 `resolveNursingCompatibility` 解析旧路径 |
 | 登记编辑 | `/registration-edit/records` | `modules/menu_register_edit/register-edit-routes.ts` | 包含 `/registerEdit/edit`、`/menu_register_edit` 和旧组件路径 |
 | 模拟登录 | `/imitate-login` | `modules/not_menu_imitate_login/not-menu-imitate-login-routes.ts` | 包含 `/imitateLogin` 和旧组件路径 |
 | iframe 入口 | `/not-menu-iframe` | `modules/not_menu_iframe/not-menu-iframe-routes.ts` | 包含 `/not_menu_iframe` 和旧组件路径 |
@@ -301,7 +302,7 @@ description: 五个前端应用的菜单配置入口、访问路径、Vue Router
 | 第三方登录 | `/third-login` | `modules/not_third_login/not-third-login-routes.ts` | 包含 `/thirdLogin`、`/not-third-login` 和旧组件路径 |
 | 绍兴医院第三方登录 | `/third-login-for-szyyy` | `modules/third_login_for_szyyy/third-login-for-szyyy-routes.ts` | 兼容 `Syzyy`/`Szyyy` 拼写、下划线和旧组件路径 |
 
-护理管理含大量按院区区分的历史 `.vue` 路径，唯一完整清单是 `nursing-management-routes.ts` 中的 `legacyComponentPaths`。新增菜单不得继续复制 `index-yw.vue`、`index-yh.vue`、`index-xh.vue` 这类院区入口，应使用规范业务路径，把差异放入配置或 Schema。
+护理管理含大量按院区区分的历史 `.vue` 路径，唯一完整清单是 `nursing-sheet-contract.ts` 中的 `nursingLegacyComponentPaths`。`condition-record-sheet`、入院评估和系统评估的院区变体复用已迁移页；血液、病重、压疮、TMC 和专科交接/告知单没有对应 REST，进入 `NursingUnavailablePage.vue`。新增菜单不得继续复制 `index-yw.vue`、`index-yh.vue`、`index-xh.vue` 这类院区入口，应使用规范业务路径，把差异放入配置或 Schema。
 
 :::note[兼容映射的接线状态]
 上述 `*-routes.ts` 文件目前是模块内兼容清单，主 Router 仍只有 catch-all 路由。新增兼容条目后，还必须确认宿主页面或菜单解析链实际导入并使用了对应映射，不能仅以文件中存在记录判断路由已经生效。
