@@ -5,9 +5,10 @@ import NurseShiftChangePage from './NurseShiftChangePage.vue';
 import OrganizationConfigPage from './OrganizationConfigPage.vue';
 import PersonnelMeetingHandoverPage from './PersonnelMeetingHandoverPage.vue';
 import PersonnelShiftMaintenancePage from './PersonnelShiftMaintenancePage.vue';
+import PersonnelMaintainBlockedPage from './PersonnelMaintainBlockedPage.vue';
 import PersonnelMaintainUnavailablePage from './PersonnelMaintainUnavailablePage.vue';
 import ShiftDocumentChangePage from './ShiftDocumentChangePage.vue';
-import {personnelMaintainPageContracts} from './personnel-maintain-contract';
+import {personnelMaintainBlockedPage, personnelMaintainPageContracts} from './personnel-maintain-contract';
 
 const pageComponents: Record<string, Component> = {
   'maintain-basic-info': OrganizationConfigPage,
@@ -26,7 +27,8 @@ const pageComponents: Record<string, Component> = {
  */
 export const personnelMaintainRouteEntries: Record<string, Component> = Object.fromEntries(
   personnelMaintainPageContracts.flatMap((page) => {
-    const component = pageComponents[page.key] || PersonnelMaintainUnavailablePage;
+    const component = pageComponents[page.key]
+      || (personnelMaintainBlockedPage(page.key) ? PersonnelMaintainBlockedPage : PersonnelMaintainUnavailablePage);
     return [
       [page.routePath, component],
       [`/${page.legacyRouteName}`, component],
