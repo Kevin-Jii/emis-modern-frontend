@@ -15,6 +15,8 @@ import {Pagination, type PaginationModel} from '@emis/ui-vue';
 import type {AuthUser} from '@emis/shared-store';
 import PatientDetailDrawer from '../patient-detail/PatientDetailDrawer.vue';
 import {patientGreenChannelFlag, patientListVersion} from '../patient-detail/patient-detail-write-api';
+import PatientListStatistics from './PatientListStatistics.vue';
+import {getPatientListStatistics, type PatientStatistics} from './patient-list-statistics-api';
 
 type PatientRow = Record<string, unknown> & {
   emgSeq?: string | number;
@@ -145,6 +147,9 @@ const total = ref(0);
 const loading = ref(false);
 const errorMessage = ref('');
 const fieldError = ref('');
+const statistics = ref<PatientStatistics | null>(null);
+const statisticsError = ref('');
+const statisticsLoading = ref(false);
 const selectedEmgSeq = ref<string | number>('');
 const selectedPatientName = ref('');
 const selectedPatientVersion = ref(0);
@@ -280,6 +285,23 @@ async function loadFields() {
   }
 }
 
+async function loadStatistics() {
+  statisticsLoading.value = true;
+  statisticsError.value = '';
+  try {
+    statistics.value = await getPatientListStatistics({
+      apiBaseUrl: props.apiBaseUrl,
+      projectId: props.projectId,
+      accessToken: props.accessToken
+    }, buildQuery());
+  } catch (error) {
+    statistics.value = null;
+    statisticsError.value = error instanceof Error ? error.message : '患者统计请求失败';
+  } finally {
+    statisticsLoading.value = false;
+  }
+}
+
 async function loadPatients() {
   if (!patientUrl.value) {
     errorMessage.value = '当前菜单未提供项目 ID，无法请求患者列表';
@@ -316,9 +338,13 @@ async function loadPatients() {
   }
 }
 
+function reloadPatientList() {
+  void Promise.all([loadPatients(), loadStatistics()]);
+}
+
 function submitQuery() {
   filters.pageNum = 1;
-  void loadPatients();
+  reloadPatientList();
 }
 
 function resetFilters() {
@@ -327,7 +353,7 @@ function resetFilters() {
     usingBed: false, noWriteWs: false, lssyFlag: false, pageNum: 1, pageSize: 20
   });
   dateRange.value = defaultDateRange();
-  void loadPatients();
+  void Promise.all([loadPatients(), loadStatistics()]);
 }
 
 function handleFormEnter(event: KeyboardEvent) {
@@ -348,13 +374,13 @@ function handleDateRangeChange(value: string | string[] | null) {
 
 function handlePageChange(page: number) {
   filters.pageNum = page;
-  void loadPatients();
+  void Promise.all([loadPatients(), loadStatistics()]);
 }
 
 function handlePageSizeChange(size: number) {
   filters.pageSize = size;
   filters.pageNum = 1;
-  void loadPatients();
+  void Promise.all([loadPatients(), loadStatistics()]);
 }
 
 function rowNumber(index: number) {
@@ -392,11 +418,11 @@ watch(() => props.projectId, () => {
   rows.value = [];
   total.value = 0;
   selectedEmgSeq.value = '';
-  void Promise.all([loadFields(), loadPatients()]);
+  void Promise.all([loadFields(), loadPatients(), loadStatistics()]);
 });
 
 onMounted(() => {
-  void Promise.all([loadFields(), loadPatients()]);
+  void Promise.all([loadFields(), loadPatients(), loadStatistics()]);
 });
 </script>
 
@@ -459,6 +485,7 @@ onMounted(() => {
 
     <ElAlert v-if="errorMessage" class="patient-alert" type="error" :closable="false" :title="errorMessage" />
     <ElAlert v-if="fieldError" class="patient-alert" type="warning" :closable="false" :title="`字段权限元数据请求失败：${fieldError}`" />
+    <PatientListStatistics :statistics="statistics" :error-message="statisticsError" :loading="statisticsLoading" />
 
     <section class="patient-table-section">
       <div class="table-heading">
@@ -527,7 +554,7 @@ onMounted(() => {
       :patient-version="selectedPatientVersion"
       :green-channel="selectedGreenChannel"
       :user="user"
-      @changed="loadPatients"
+      @changed="reloadPatientList"
     />
   </section>
 </template>
