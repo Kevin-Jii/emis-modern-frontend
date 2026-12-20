@@ -12,6 +12,8 @@ import {
 } from 'element-plus';
 import type {PaginationModel} from '@emis/ui-vue';
 import type {AuthUser} from '@emis/shared-store';
+import PatientDetailDrawer from '../patient-detail/PatientDetailDrawer.vue';
+import {patientGreenChannelFlag, patientListVersion} from '../patient-detail/patient-detail-write-api';
 import RegistrationListFrame from '../registration/RegistrationListFrame.vue';
 import {
   listTriageTimeoutReminders,
@@ -47,6 +49,11 @@ const rows = ref<TriageTimeoutReminder[]>([]);
 const total = ref(0);
 const loading = ref(false);
 const errorMessage = ref('');
+const selectedEmgSeq = ref<string | number>('');
+const selectedPatientName = ref('');
+const selectedPatientVersion = ref(0);
+const selectedGreenChannel = ref('');
+const detailOpen = ref(false);
 
 const pageConfig = computed<PaginationModel>({
   get: () => ({total: total.value, currentPage: filters.pageNum, pageSize: filters.pageSize}),
@@ -115,6 +122,19 @@ function rowGrade(row: unknown) {
 function age(row: unknown) {
   const value = row as Partial<TriageTimeoutReminder>;
   return value.cstAge ? `${value.cstAge}${value.cstAgeCodeNam || '岁'}` : '';
+}
+
+function reminderFromRow(row: unknown) {
+  return row as TriageTimeoutReminder;
+}
+
+function openPatientDetail(row: unknown) {
+  const reminder = reminderFromRow(row);
+  selectedEmgSeq.value = reminder.emgSeq ?? '';
+  selectedPatientName.value = String(reminder.cstNam || '');
+  selectedPatientVersion.value = patientListVersion(reminder);
+  selectedGreenChannel.value = patientGreenChannelFlag(reminder);
+  if (selectedEmgSeq.value) detailOpen.value = true;
 }
 
 watch(() => props.projectId, () => {
@@ -186,8 +206,25 @@ onMounted(() => {
         <template #default="{row}"><span class="timeout-value">{{ row.outtime }} 分钟</span></template>
       </ElTableColumn>
       <ElTableColumn prop="timeoutMinutes" label="阈值" width="80" align="center" />
+      <ElTableColumn label="操作" width="88" fixed="right">
+        <template #default="{row}">
+          <ElButton link type="primary" @click.stop="openPatientDetail(row)">详情</ElButton>
+        </template>
+      </ElTableColumn>
     </ElTable>
   </RegistrationListFrame>
+  <PatientDetailDrawer
+    v-model="detailOpen"
+    :project-id="projectId"
+    :api-base-url="apiBaseUrl"
+    :access-token="accessToken"
+    :emg-seq="selectedEmgSeq"
+    :patient-name="selectedPatientName"
+    :patient-version="selectedPatientVersion"
+    :green-channel="selectedGreenChannel"
+    :user="user"
+    @changed="loadData"
+  />
 </template>
 
 <style scoped>

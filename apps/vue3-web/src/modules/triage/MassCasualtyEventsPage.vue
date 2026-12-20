@@ -17,6 +17,9 @@ import {
 import {EmisDrawer, type PaginationModel} from '@emis/ui-vue';
 import type {AuthUser} from '@emis/shared-store';
 import RegistrationListFrame from '../registration/RegistrationListFrame.vue';
+import MassCasualtyCoordinationsDrawer from './MassCasualtyCoordinationsDrawer.vue';
+import MassCasualtyMembersDrawer from './MassCasualtyMembersDrawer.vue';
+import MassCasualtyStatisticsDrawer from './MassCasualtyStatisticsDrawer.vue';
 import {
   createMassCasualtyEvent,
   deleteMassCasualtyEvent,
@@ -63,6 +66,10 @@ const formError = ref('');
 const drawer = ref(false);
 const editingId = ref(0);
 const formRef = ref();
+const selectedEvent = ref<MassCasualtyEvent | null>(null);
+const membersOpen = ref(false);
+const coordinationsOpen = ref(false);
+const statisticsOpen = ref(false);
 
 function formatDateTime(date: Date) {
   const parts = [
@@ -231,8 +238,26 @@ function eventTypeLabel(code: unknown) {
   return option ? optionLabel(option) : String(code ?? '-');
 }
 
-function unavailableAction() {
-  ElMessage.info('该关联功能尚未在当前页面接入');
+function eventTitle(row: MassCasualtyEvent) {
+  return `${eventTypeLabel(row.eventTypeCode)} ${row.location}`.trim();
+}
+
+function eventFromRow(row: unknown) {
+  return row as MassCasualtyEvent;
+}
+
+function openMembers(row: unknown) {
+  selectedEvent.value = eventFromRow(row);
+  membersOpen.value = true;
+}
+
+function openCoordinations(row: unknown) {
+  selectedEvent.value = eventFromRow(row);
+  coordinationsOpen.value = true;
+}
+
+function openStatistics() {
+  statisticsOpen.value = true;
 }
 
 onMounted(() => {
@@ -265,13 +290,6 @@ onMounted(() => {
       <ElButton @click="filters.condition = ''; query()">重置</ElButton>
     </template>
 
-    <ElAlert
-      class="mass-casualty-scope-alert"
-      type="info"
-      :closable="false"
-      title="人员查看、事件协调和统计入口将在对应查询接口接入后开放。"
-    />
-
     <ElTable :data="rows" border stripe row-key="id" empty-text="暂无群伤事件">
       <ElTableColumn type="index" label="#" width="52" />
       <ElTableColumn prop="occurredAt" label="时间" min-width="155" />
@@ -282,10 +300,10 @@ onMounted(() => {
       <ElTableColumn prop="content" label="事件内容" min-width="220" show-overflow-tooltip />
       <ElTableColumn prop="batchCount" label="批数" width="72" />
       <ElTableColumn prop="peopleCount" label="总人数" width="82" />
-      <ElTableColumn label="操作" fixed="right" width="250">
+      <ElTableColumn label="操作" fixed="right" width="280">
         <template #default="{row}">
-          <ElButton link type="primary" disabled title="当前页面尚未接入人员查询" @click="unavailableAction">人员查看</ElButton>
-          <ElButton link type="primary" disabled title="当前页面尚未接入协调记录" @click="unavailableAction">事件协调</ElButton>
+          <ElButton link type="primary" @click="openMembers(row)">人员查看</ElButton>
+          <ElButton link type="primary" @click="openCoordinations(row)">事件协调</ElButton>
           <ElButton link type="primary" @click="openEventForm(row)">编辑</ElButton>
           <ElButton link type="danger" @click="removeEvent(row)">删除</ElButton>
         </template>
@@ -293,9 +311,27 @@ onMounted(() => {
     </ElTable>
 
     <template #footer-actions>
-      <ElButton link type="primary" disabled title="当前页面尚未接入统计查询" @click="unavailableAction">统计</ElButton>
+      <ElButton link type="primary" @click="openStatistics">统计</ElButton>
     </template>
   </RegistrationListFrame>
+
+  <MassCasualtyMembersDrawer
+    v-model="membersOpen"
+    :context="apiContext"
+    :event-id="selectedEvent?.id || 0"
+    :event-title="selectedEvent ? eventTitle(selectedEvent) : ''"
+    @changed="loadData"
+  />
+  <MassCasualtyCoordinationsDrawer
+    v-model="coordinationsOpen"
+    :context="apiContext"
+    :event-id="selectedEvent?.id || 0"
+    :event-title="selectedEvent ? eventTitle(selectedEvent) : ''"
+  />
+  <MassCasualtyStatisticsDrawer
+    v-model="statisticsOpen"
+    :context="apiContext"
+  />
 
   <EmisDrawer v-model="drawer" :title="drawerTitle" size="460px" :before-close="beforeClose">
     <ElAlert v-if="formError" class="mass-casualty-form-alert" type="error" :closable="false" :title="formError" />
@@ -351,13 +387,9 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.mass-casualty-scope-alert { margin: 12px 0 0; }
 .mass-casualty-form-alert { margin-bottom: 14px; }
 .mass-casualty-form { padding: 2px 2px 20px; }
 .mass-casualty-form :deep(.el-form-item) { margin-bottom: 18px; }
 .mass-casualty-drawer-footer { display: flex; justify-content: flex-end; gap: 8px; }
 
-@media (max-width: 760px) {
-  .mass-casualty-scope-alert { margin-top: 10px; }
-}
 </style>
