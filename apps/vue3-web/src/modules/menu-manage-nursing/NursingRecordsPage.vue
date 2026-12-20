@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed, onMounted, reactive, ref, watch} from 'vue';
-import {useRoute} from 'vue-router';
+import {useRoute, useRouter} from 'vue-router';
+import {Plus} from '@element-plus/icons-vue';
 import {ElAlert, ElButton, ElDatePicker, ElEmpty, ElInput, ElMessage, ElMessageBox, ElPagination, ElSkeleton, ElTable, ElTableColumn} from 'element-plus';
 import type {AuthUser} from '@emis/shared-store';
 import NursingPatientContextMenu from './components/NursingPatientContextMenu.vue';
@@ -30,6 +31,7 @@ type RecordMode = 'condition' | 'drug' | 'handover';
 
 const props = defineProps<Props>();
 const route = useRoute();
+const router = useRouter();
 const context = computed<NursingApiContext>(() => ({apiBaseUrl: props.apiBaseUrl, projectId: props.projectId, accessToken: props.accessToken}));
 const currentPath = computed(() => route.path.toLowerCase());
 const mode = computed<RecordMode>(() => {
@@ -38,16 +40,29 @@ const mode = computed<RecordMode>(() => {
   return 'handover';
 });
 const title = computed(() => ({condition: '病情护理记录单', drug: '毒麻药品登记', handover: '交接单与告知书'}[mode.value]));
+const description = computed(() => ({
+  condition: '按时间记录生命体征和护理观察',
+  drug: '登记毒麻药品的处方、执行和核对信息',
+  handover: '查看并新增当前患者的交接单与告知书'
+}[mode.value]));
 const emptyDescription = computed(() => ({condition: '暂无病情护理记录', drug: '暂无毒麻药品登记', handover: '暂无交接单或告知书记录'}[mode.value]));
 const emgSeq = computed(() => String(route.query.emgSeq || '').trim());
 function dateString(date: Date) { return date.toISOString().slice(0, 10); }
 const defaultDrugDateRange = [dateString(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)), dateString(new Date())];
-const query = reactive({pageNum: 1, pageSize: 50, tempno: new URLSearchParams(window.location.search).get('tempno') || '', patientName: '', drugName: '', dateRange: defaultDrugDateRange});
+const query = reactive({
+  pageNum: 1,
+  pageSize: 50,
+  tempno: String(route.query.tempno || ''),
+  patientName: '',
+  drugName: '',
+  dateRange: defaultDrugDateRange
+});
 const rows = ref<NursingRecord[]>([]);
 const total = ref(0);
 const isLoading = ref(false);
 const deletingKey = ref<string | null>(null);
 const errorMessage = ref('');
+const createError = ref('');
 const createVisible = ref(false);
 const isSaving = ref(false);
 const createTitle = computed(() => `新增${title.value}`);
@@ -75,9 +90,18 @@ function rowKey(record: NursingRecord) { return String(record.drugId ?? record.b
 function errorText(error: unknown, fallback: string) { return error instanceof NursingApiError ? error.message : error instanceof Error ? error.message : fallback; }
 function isCancel(error: unknown) { return error === 'cancel' || error === 'close'; }
 
+function openNurseWorkstation() {
+  void router.push({path: '/nurse/order-execution', query: route.query});
+}
+
+function openCreate() {
+  createError.value = '';
+  createVisible.value = true;
+}
+
 async function loadRecords() {
   errorMessage.value = '';
-  if (!emgSeq.value.trim()) { rows.value = []; total.value = 0; errorMessage.value = '当前页面缺少患者就诊序号 emgSeq，请从患者详情进入。'; return; }
+  if (!emgSeq.value.trim()) { rows.value = []; total.value = 0; return; }
   isLoading.value = true;
   try {
     if (mode.value === 'condition') {
@@ -112,12 +136,12 @@ async function removeRecord(record: NursingRecord) {
 }
 
 async function submitCreate(form: Record<string, string>) {
-  if (!emgSeq.value.trim()) { errorMessage.value = '当前页面缺少患者就诊序号 emgSeq，请从患者详情进入。'; return; }
+  if (!emgSeq.value.trim()) { createError.value = '当前页面缺少患者就诊序号 emgSeq，请从患者详情进入。'; return; }
   const validationError = validateNursingCreateForm(mode.value, form);
-  if (validationError) { errorMessage.value = validationError; return; }
+  if (validationError) { createError.value = validationError; return; }
   if (isSaving.value) return;
   isSaving.value = true;
-  errorMessage.value = '';
+  createError.value = '';
   const input = {
     emgSeq: Number(emgSeq.value),
     patientName: String(route.query.patientName || route.query.cstNam || '').trim() || undefined,
@@ -135,7 +159,7 @@ async function submitCreate(form: Record<string, string>) {
     query.pageNum = 1;
     await loadRecords();
   } catch (error) {
-    errorMessage.value = errorText(error, `${title.value}保存失败`);
+    createError.value = errorText(error, `${title.value}保存失败`);
   } finally {
     isSaving.value = false;
   }
@@ -151,46 +175,94 @@ onMounted(loadRecords);
 <template>
   <section class="nursing-records-page">
     <NursingPatientContextMenu />
-    <div class="nursing-records-toolbar">
-      <template v-if="mode === 'drug'">
-        <ElDatePicker v-model="query.dateRange" type="daterange" value-format="YYYY-MM-DD" range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期" />
-        <ElInput v-model="query.patientName" class="nursing-records-filter" clearable placeholder="患者姓名" @keyup.enter="searchRecords" />
-        <ElInput v-model="query.drugName" class="nursing-records-filter" clearable placeholder="药品名称" @keyup.enter="searchRecords" />
-      </template>
-      <ElInput v-else v-model="query.tempno" class="nursing-records-filter" clearable placeholder="表单类型编码（可选）" @keyup.enter="searchRecords" />
-      <ElButton type="primary" @click="searchRecords">查询</ElButton>
-      <ElButton :loading="isLoading" @click="loadRecords">刷新</ElButton>
-      <ElButton type="primary" :disabled="!emgSeq" @click="createVisible = true">新增</ElButton>
-    </div>
-    <ElAlert v-if="errorMessage" class="nursing-records-alert" type="error" :closable="false" :title="errorMessage" />
-    <section class="nursing-records-table" :aria-busy="isLoading">
-      <ElSkeleton v-if="isLoading" :rows="7" animated />
-      <ElTable v-else-if="rows.length" :data="rows" :row-key="rowKey" border stripe>
-        <ElTableColumn type="index" label="#" width="52" />
-        <ElTableColumn v-for="column in columns" :key="column.key" :label="column.label" :min-width="column.minWidth" show-overflow-tooltip><template #default="{row}">{{ valueOf(row, column.key) }}</template></ElTableColumn>
-        <ElTableColumn label="操作" width="84" fixed="right"><template #default="{row}"><ElButton link type="danger" :loading="deletingKey === rowKey(row)" @click="removeRecord(row)">删除</ElButton></template></ElTableColumn>
-      </ElTable>
-      <ElEmpty v-else :description="emptyDescription" />
+    <header class="nursing-records-header">
+      <div>
+        <h1>{{ title }}</h1>
+        <p>{{ description }}</p>
+      </div>
+      <ElButton type="primary" :icon="Plus" :disabled="!emgSeq" @click="openCreate">新增</ElButton>
+    </header>
+
+    <section v-if="!emgSeq" class="nursing-records-missing">
+      <strong>请先选择患者</strong>
+      <span>护理记录必须携带患者就诊序号，请从护士工作站或患者详情进入。</span>
+      <ElButton type="primary" @click="openNurseWorkstation">进入护士工作站</ElButton>
     </section>
-    <ElPagination v-if="total" v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" :page-sizes="[50, 100]" layout="total, sizes, prev, pager, next" @current-change="changePage" @size-change="changePageSize" />
+
+    <template v-else>
+      <div class="nursing-records-toolbar">
+        <template v-if="mode === 'drug'">
+          <ElDatePicker v-model="query.dateRange" type="daterange" value-format="YYYY-MM-DD" range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期" />
+          <ElInput v-model="query.patientName" class="nursing-records-filter" clearable placeholder="患者姓名" @keyup.enter="searchRecords" />
+          <ElInput v-model="query.drugName" class="nursing-records-filter" clearable placeholder="药品名称" @keyup.enter="searchRecords" />
+        </template>
+        <ElInput v-else-if="mode === 'handover'" v-model="query.tempno" class="nursing-records-filter" clearable placeholder="表单类型编码（可选）" @keyup.enter="searchRecords" />
+        <div class="nursing-records-toolbar__actions">
+          <ElButton v-if="mode !== 'condition'" type="primary" @click="searchRecords">查询</ElButton>
+          <ElButton :loading="isLoading" @click="loadRecords">刷新</ElButton>
+        </div>
+      </div>
+      <ElAlert v-if="errorMessage" class="nursing-records-alert" type="error" :closable="false" :title="errorMessage" />
+      <section class="nursing-records-table" :aria-busy="isLoading">
+        <ElSkeleton v-if="isLoading" :rows="7" animated />
+        <ElTable v-else-if="rows.length" :data="rows" :row-key="rowKey" border stripe>
+          <ElTableColumn type="index" label="#" width="52" />
+          <ElTableColumn v-for="column in columns" :key="column.key" :label="column.label" :min-width="column.minWidth" show-overflow-tooltip><template #default="{row}">{{ valueOf(row, column.key) }}</template></ElTableColumn>
+          <ElTableColumn label="操作" width="84" fixed="right"><template #default="{row}"><ElButton link type="danger" :loading="deletingKey === rowKey(row)" @click="removeRecord(row)">删除</ElButton></template></ElTableColumn>
+        </ElTable>
+        <ElEmpty v-else :description="emptyDescription">
+          <ElButton type="primary" :icon="Plus" @click="openCreate">新增{{ title }}</ElButton>
+        </ElEmpty>
+      </section>
+      <ElPagination v-if="total" v-model:current-page="query.pageNum" v-model:page-size="query.pageSize" :total="total" :page-sizes="[50, 100]" layout="total, sizes, prev, pager, next" @current-change="changePage" @size-change="changePageSize" />
+    </template>
+
     <NursingRecordCreateDialog
       v-model="createVisible"
       :mode="mode"
       :title="createTitle"
       :saving="isSaving"
+      :error="createError"
       @submit="submitCreate"
     />
   </section>
 </template>
 
 <style scoped>
-.nursing-records-page { min-height: 100%; background: #fff; color: #172b36; }
+.nursing-records-page { display: grid; min-height: 100%; grid-template-rows: auto auto minmax(0, 1fr); background: #fff; color: #172b36; }
+.nursing-records-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 22px;
+  border-bottom: 1px solid #dbe4e8;
+}
+.nursing-records-header h1 { margin: 0; font-size: 17px; }
+.nursing-records-header p { margin: 4px 0 0; color: #6b7c84; font-size: 12px; }
+.nursing-records-missing {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 72px 24px;
+  color: #687981;
+  text-align: center;
+}
+.nursing-records-missing strong { color: #294752; font-size: 15px; }
+.nursing-records-missing span { max-width: 420px; font-size: 12px; line-height: 1.6; }
 .nursing-records-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 22px; border-bottom: 1px solid #dbe4e8; background: #f6f9fa; }
+.nursing-records-toolbar__actions { display: flex; gap: 8px; margin-left: auto; }
 .nursing-records-filter { width: 190px; }
 .nursing-records-alert { margin: 14px 22px 0; }
 .nursing-records-table { min-height: 300px; padding: 0 22px 14px; overflow: auto; }
 .nursing-records-table :deep(.el-table) { margin-top: 14px; }
 .nursing-records-table :deep(.el-skeleton) { padding-top: 20px; }
 .nursing-records-page > :deep(.el-pagination) { padding: 12px 22px 18px; }
-@media (max-width: 700px) { .nursing-records-toolbar, .nursing-records-table { padding-right: 16px; padding-left: 16px; } .nursing-records-alert { margin-right: 16px; margin-left: 16px; } .nursing-records-filter { width: min(100%, 220px); } }
+@media (max-width: 700px) {
+  .nursing-records-header, .nursing-records-toolbar, .nursing-records-table { padding-right: 16px; padding-left: 16px; }
+  .nursing-records-header { align-items: stretch; flex-direction: column; }
+  .nursing-records-alert { margin-right: 16px; margin-left: 16px; }
+  .nursing-records-filter { width: min(100%, 220px); }
+  .nursing-records-toolbar__actions { margin-left: 0; }
+}
 </style>
