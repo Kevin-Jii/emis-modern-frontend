@@ -4,7 +4,8 @@ import {useEmisLoading} from '@emis/ui-vue';
 import {
   listApplicationConfigurations,
   type ApplicationCenterContext,
-  type ApplicationConfiguration
+  type ApplicationConfiguration,
+  type ApplicationMenuConfiguration
 } from '../application-center-api';
 import {compareMenuOrder, type ApplicationMenuTreeRow} from './application-center-shared';
 

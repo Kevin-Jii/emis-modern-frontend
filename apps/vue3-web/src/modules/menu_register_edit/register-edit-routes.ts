@@ -1,5 +1,5 @@
 import type {Component} from 'vue';
-import RegisterEditUnavailablePage from './RegisterEditUnavailablePage.vue';
+import RegisterEditPage from './RegisterEditPage.vue';
 import {registerEditPageContracts} from './register-edit-contract';
 
 /**
@@ -8,11 +8,11 @@ import {registerEditPageContracts} from './register-edit-contract';
  */
 export const registerEditRouteEntries: Record<string, Component> = Object.fromEntries(
   registerEditPageContracts.flatMap((page) => [
-    [page.routePath, RegisterEditUnavailablePage],
-    ['/registerEdit/edit', RegisterEditUnavailablePage],
-    [`/${page.legacyRouteName}`, RegisterEditUnavailablePage],
-    [`/${page.componentPath}`, RegisterEditUnavailablePage],
-    [`/src/${page.componentPath}`, RegisterEditUnavailablePage],
-    [`/menu-register-edit/index.vue`, RegisterEditUnavailablePage]
+    [page.routePath, RegisterEditPage],
+    ['/registerEdit/edit', RegisterEditPage],
+    [`/${page.legacyRouteName}`, RegisterEditPage],
+    [`/${page.componentPath}`, RegisterEditPage],
+    [`/src/${page.componentPath}`, RegisterEditPage],
+    [`/menu-register-edit/index.vue`, RegisterEditPage]
   ])
 );

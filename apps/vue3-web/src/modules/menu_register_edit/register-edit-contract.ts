@@ -1,4 +1,4 @@
-export type RegisterEditApiStatus = 'ANALYZED';
+export type RegisterEditApiStatus = 'ANALYZED' | 'FRONTEND_MIGRATED';
 
 export type RegisterEditApiContract = {
   module: string;
@@ -56,7 +56,7 @@ export const registerEditApiContracts: RegisterEditApiContract[] = [
     inferredRestMethod: 'GET',
     inferredRestPath: '/pre-triage/empbyempseq',
     requestFields: ['emgSeq'],
-    status: 'ANALYZED'
+    status: 'FRONTEND_MIGRATED'
   },
   {
     module: 'menuPreExaminationTriage/preTriageRegister',
@@ -66,7 +66,7 @@ export const registerEditApiContracts: RegisterEditApiContract[] = [
     inferredRestMethod: 'GET',
     inferredRestPath: '/pre-triage/yyfz-dictionary-info-list',
     requestFields: ['emgSeq', 'type'],
-    status: 'ANALYZED'
+    status: 'FRONTEND_MIGRATED'
   },
   {
     module: 'menuGrabObservationRoom/grabPatientList',
@@ -76,7 +76,7 @@ export const registerEditApiContracts: RegisterEditApiContract[] = [
     inferredRestMethod: 'GET',
     inferredRestPath: '/rescue-observation/emis-bed-inf-by-type-code',
     requestFields: ['emgSeq', 'typeCode'],
-    status: 'ANALYZED'
+    status: 'FRONTEND_MIGRATED'
   },
   {
     module: 'menuRegisterEdit',
@@ -86,7 +86,7 @@ export const registerEditApiContracts: RegisterEditApiContract[] = [
     inferredRestMethod: 'PUT',
     inferredRestPath: '/registrations/emg-info',
     requestFields: ['emgSeq'],
-    status: 'ANALYZED'
+    status: 'FRONTEND_MIGRATED'
   },
   {
     module: 'menuRegisterEdit',
@@ -96,7 +96,7 @@ export const registerEditApiContracts: RegisterEditApiContract[] = [
     inferredRestMethod: 'GET',
     inferredRestPath: '/registrations/base-org-depart-list-by-page',
     requestFields: ['condition', 'pageNum', 'pageSize'],
-    status: 'ANALYZED'
+    status: 'FRONTEND_MIGRATED'
   },
   {
     module: 'menuRegisterEdit',
@@ -106,7 +106,7 @@ export const registerEditApiContracts: RegisterEditApiContract[] = [
     inferredRestMethod: 'GET',
     inferredRestPath: '/registrations/sql-info-by-emg-seq',
     requestFields: ['emgSeq'],
-    status: 'ANALYZED'
+    status: 'FRONTEND_MIGRATED'
   },
   {
     module: 'menuRegisterEdit',
@@ -116,7 +116,7 @@ export const registerEditApiContracts: RegisterEditApiContract[] = [
     inferredRestMethod: 'DELETE',
     inferredRestPath: '/registrations/sql-info-by-emg-seq',
     requestFields: ['sqlSeq'],
-    status: 'ANALYZED'
+    status: 'FRONTEND_MIGRATED'
   },
   {
     module: 'menuRegisterEdit',
@@ -126,7 +126,7 @@ export const registerEditApiContracts: RegisterEditApiContract[] = [
     inferredRestMethod: 'PUT',
     inferredRestPath: '/registrations/sql-info-by-emg-seq',
     requestFields: ['emgSeq', 'sqlDat', 'sqlSeq'],
-    status: 'ANALYZED'
+    status: 'FRONTEND_MIGRATED'
   },
   {
     module: 'menuRegisterEdit',
@@ -136,6 +136,6 @@ export const registerEditApiContracts: RegisterEditApiContract[] = [
     inferredRestMethod: 'GET',
     inferredRestPath: '/registrations/del-by-id',
     requestFields: ['sqlSeq'],
-    status: 'ANALYZED'
+    status: 'FRONTEND_MIGRATED'
   }
 ];

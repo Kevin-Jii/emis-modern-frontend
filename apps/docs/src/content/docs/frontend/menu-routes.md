@@ -262,6 +262,7 @@ description: 五个前端应用的菜单配置入口、访问路径、Vue Router
 | `personnel-schedule` | 护士排班 | `modules/menu-personnel-maintain/NurseSchedulingPage.vue` |
 | `personnel-shift-maintenance` | 班次维护 | `modules/menu-personnel-maintain/PersonnelShiftMaintenancePage.vue` |
 | `pre-triage-registration` | 预检登记 | `modules/pre-triage/PreTriageRegistrationPage.vue` |
+| `register-edit` | 登记编辑 | `modules/menu_register_edit/RegisterEditPage.vue` |
 
 `external-link` 是特殊菜单键，不在 `componentRegistry` 中。它由 `modules/application-center/external-menu.ts` 校验并生成外部 URL，随后由 `App.vue` 在进入组件渲染前处理。
 

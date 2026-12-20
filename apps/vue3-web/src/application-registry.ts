@@ -49,6 +49,7 @@ const DynamicFormDesignerPage = defineAsyncComponent(() => import('./modules/dyn
 const NotificationMaintenancePage = defineAsyncComponent(() => import('./modules/notification-maintenance/NotificationMaintenancePage.vue'));
 const TimelineMaintenancePage = defineAsyncComponent(() => import('./modules/timeline-maintenance/TimelineMaintenancePage.vue'));
 const PreTriageRegistrationPage = defineAsyncComponent(() => import('./modules/pre-triage/PreTriageRegistrationPage.vue'));
+const RegisterEditPage = defineAsyncComponent(() => import('./modules/menu_register_edit/RegisterEditPage.vue'));
 const ObservationRoomPage = defineAsyncComponent(() => import('./modules/menu_room_observation/ObservationRoomPage.vue'));
 const GradeformsRatingPage = defineAsyncComponent(() => import('./modules/gradeforms/RatingListPage.vue'));
 const GradeformsBradenPage = defineAsyncComponent(() => import('./modules/gradeforms/BradenListPage.vue'));
@@ -140,7 +141,9 @@ const componentRegistry: Record<string, Component> = {
   'personnel-maintenance': PersonnelMaintainPage,
   'personnel-schedule': NurseSchedulingPage,
   'personnel-shift-maintenance': PersonnelShiftMaintenancePage,
-  'pre-triage-registration': PreTriageRegistrationPage
+  'pre-triage-registration': PreTriageRegistrationPage,
+  'register-edit': RegisterEditPage,
+  'views/menu-register-edit/index.vue': RegisterEditPage
 };
 
 export const applicationIconOptions = [
@@ -190,7 +193,8 @@ export const applicationComponentOptions = [
   {key: 'personnel-maintenance', label: '人员维护', permissionModule: 'PERSONNEL_BASIC_INFO'},
   {key: 'personnel-schedule', label: '护士排班', permissionModule: 'PERSONNEL_SCHEDULE'},
   {key: 'personnel-shift-maintenance', label: '班次维护', permissionModule: 'PERSONNEL_SHIFT_MAINTENANCE'},
-  {key: 'pre-triage-registration', label: '预检登记', permissionModule: 'PRE_TRIAGE'}
+  {key: 'pre-triage-registration', label: '预检登记', permissionModule: 'PRE_TRIAGE'},
+  {key: 'register-edit', label: '登记编辑', permissionModule: 'REGISTRATION_EDIT'}
 ];
 
 export function applicationIcon(key: string): Component {
