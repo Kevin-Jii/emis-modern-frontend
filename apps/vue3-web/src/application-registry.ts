@@ -38,6 +38,7 @@ const NursingAssessmentPage = defineAsyncComponent(() => import('./modules/menu-
 const NursingManagementPage = defineAsyncComponent(() => import('./modules/menu-manage-nursing/NursingManagementPage.vue'));
 const NursingRecordsPage = defineAsyncComponent(() => import('./modules/menu-manage-nursing/NursingRecordsPage.vue'));
 const NursingThirdLinkPage = defineAsyncComponent(() => import('./modules/menu-manage-nursing/NursingThirdLinkPage.vue'));
+const NursingUnavailablePage = defineAsyncComponent(() => import('./modules/menu-manage-nursing/NursingUnavailablePage.vue'));
 const NurseWorkstationPage = defineAsyncComponent(() => import('./modules/menu_workstation_nurse/NurseWorkstationPage.vue'));
 const NursePatientDirectoryPage = defineAsyncComponent(() => import('./modules/workstation-patient-directory/NursePatientDirectoryPage.vue'));
 const InfusionLabelsPage = defineAsyncComponent(() => import('./modules/menu_workstation_nurse/InfusionLabelsPage.vue'));
@@ -186,6 +187,7 @@ const componentRegistry: Record<string, Component> = {
   'nursing-management': NursingManagementPage,
   'nursing-records': NursingRecordsPage,
   'nursing-third-link': NursingThirdLinkPage,
+  'nursing-unavailable': NursingUnavailablePage,
   'notification-maintenance': NotificationMaintenancePage,
   'timeline-maintenance': TimelineMaintenancePage,
   'observation-room': ObservationRoomPage,
