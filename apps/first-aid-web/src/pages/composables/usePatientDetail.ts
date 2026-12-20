@@ -51,13 +51,17 @@ export function usePatientDetail(deps: PatientDetailDeps) {
     detailLoading.value = true;
     detailError.value = '';
     timelineError.value = '';
+    timelineEvents.value = [];
+    timelineLoading.value = true;
     try {
       detail.value = await getFirstAidPatient(apiContext.value, patientId, centerType.value);
       selectedEncounterId.value = encounterId || detail.value.encounters[0]?.encounterId || 0;
+      detailLoading.value = false;
       if (selectedEncounterId.value) {
         await loadTimeline(selectedEncounterId.value);
       } else {
         timelineEvents.value = [];
+        timelineLoading.value = false;
       }
     } catch (error) {
       detail.value = null;
