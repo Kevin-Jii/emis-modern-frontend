@@ -6,6 +6,7 @@ import type {AuthUser} from '@emis/shared-store';
 import PatientConsultationPanel from './PatientConsultationPanel.vue';
 import PatientHealthEducationPanel from './PatientHealthEducationPanel.vue';
 import PatientOperationActions from './PatientOperationActions.vue';
+import PatientNursingLinks from './PatientNursingLinks.vue';
 import PatientOutcomePanel from './PatientOutcomePanel.vue';
 import {
   PatientDetailApiError,
@@ -132,6 +133,7 @@ watch(() => [props.modelValue, props.emgSeq, props.projectId, props.patientVersi
       @updated="handlePatientUpdated"
       @deleted="handlePatientDeleted"
     />
+    <PatientNursingLinks :emg-seq="emgSeq" :patient-name="patientName" />
     <ElAlert v-if="errorMessage" type="error" :closable="false" :title="errorMessage" />
     <div v-if="isLoading" class="detail-state" role="status">正在加载患者详情</div>
     <ElTabs v-else v-model="activeTab">

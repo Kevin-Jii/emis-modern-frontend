@@ -26,5 +26,6 @@ import './knowledge-base-manage-api.test.ts';
 import './emergency-coordination-api.test.ts';
 import './patient-detail-api.test.ts';
 import './patient-detail-write-api.test.ts';
+import './patient-nursing-links.test.ts';
 import './patient-list-statistics-api.test.ts';
 import './mass-casualty-related-api.test.ts';
