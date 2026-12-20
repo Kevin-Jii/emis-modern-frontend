@@ -265,7 +265,7 @@ onMounted(loadRecords);
 </template>
 
 <style scoped>
-.nursing-records-page { display: grid; min-height: 100%; grid-template-rows: auto auto minmax(0, 1fr); background: #fff; color: #172b36; }
+.nursing-records-page { display: grid; min-width: 0; min-height: 100%; grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; background: #fff; color: #172b36; }
 .nursing-records-header {
   display: flex;
   align-items: center;
@@ -286,19 +286,25 @@ onMounted(loadRecords);
 }
 .nursing-records-missing strong { color: #294752; font-size: 15px; }
 .nursing-records-missing span { max-width: 420px; font-size: 12px; line-height: 1.6; }
-.nursing-records-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 22px; border-bottom: 1px solid #dbe4e8; background: #f6f9fa; }
+.nursing-records-toolbar { display: flex; min-width: 0; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 22px; border-bottom: 1px solid #dbe4e8; background: #f6f9fa; }
+.nursing-records-toolbar :deep(.el-date-editor) { max-width: 100%; }
+.nursing-records-toolbar :deep(.el-range-editor) { padding: 0 8px; }
+.nursing-records-toolbar :deep(.el-range-input) { font-size: 12px; }
 .nursing-records-toolbar__actions { display: flex; gap: 8px; margin-left: auto; }
-.nursing-records-filter { width: 190px; }
-.nursing-records-alert { margin: 14px 22px 0; }
+.nursing-records-filter { width: min(190px, 100%); }
+.nursing-records-alert { max-width: 100%; margin: 14px 22px 0; overflow-wrap: anywhere; }
 .nursing-records-table { min-height: 300px; padding: 0 22px 14px; overflow: auto; }
 .nursing-records-table :deep(.el-table) { margin-top: 14px; }
 .nursing-records-table :deep(.el-skeleton) { padding-top: 20px; }
 .nursing-records-page > :deep(.el-pagination) { padding: 12px 22px 18px; }
-@media (max-width: 700px) {
-  .nursing-records-header, .nursing-records-toolbar, .nursing-records-table { padding-right: 16px; padding-left: 16px; }
+@media (max-width: 900px) {
+  .nursing-records-header, .nursing-records-toolbar, .nursing-records-table { padding-right: 12px; padding-left: 12px; }
   .nursing-records-header { align-items: stretch; flex-direction: column; }
-  .nursing-records-alert { margin-right: 16px; margin-left: 16px; }
-  .nursing-records-filter { width: min(100%, 220px); }
-  .nursing-records-toolbar__actions { margin-left: 0; }
+  .nursing-records-header :deep(.el-button),
+  .nursing-records-toolbar :deep(.el-date-editor),
+  .nursing-records-filter { width: 100%; }
+  .nursing-records-alert { margin-right: 12px; margin-left: 12px; }
+  .nursing-records-toolbar__actions { width: 100%; margin-left: 0; }
+  .nursing-records-toolbar__actions :deep(.el-button) { flex: 1; }
 }
 </style>
