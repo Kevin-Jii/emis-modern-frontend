@@ -60,6 +60,8 @@ const MenuQuotaQualityPage = defineAsyncComponent(() => import('./modules/menu_q
 const GrabObservationRoomPage = defineAsyncComponent(() => import('./modules/menu_grab_observation_room/GrabObservationRoomPage.vue'));
 const DiseaseDictionaryPage = defineAsyncComponent(() => import('./modules/knowledge-dictionary/DiseaseDictionaryPage.vue'));
 const SurgeryDictionaryPage = defineAsyncComponent(() => import('./modules/knowledge-dictionary/SurgeryDictionaryPage.vue'));
+const MedicationManagePage = defineAsyncComponent(() => import('./modules/medication-manage/MedicationManagePage.vue'));
+const BasicManageBedPage = defineAsyncComponent(() => import('./modules/menu-manage-basic/BasicManageBedPage.vue'));
 const GradeformsRatingPage = defineAsyncComponent(() => import('./modules/gradeforms/RatingListPage.vue'));
 const GradeformsBradenPage = defineAsyncComponent(() => import('./modules/gradeforms/BradenListPage.vue'));
 const GradeformsSysAssessPage = defineAsyncComponent(() => import('./modules/gradeforms/SysAssessPage.vue'));
@@ -135,6 +137,8 @@ const componentRegistry: Record<string, Component> = {
   'grab-observation-room': GrabObservationRoomPage,
   'disease-dictionary': DiseaseDictionaryPage,
   'surgery-dictionary': SurgeryDictionaryPage,
+  'medication-manage': MedicationManagePage,
+  'basic-manage-bed': BasicManageBedPage,
   'views/menu-data-list/index.vue': MenuDataListPage,
   'views/menu-quota-quality/index.vue': MenuQuotaQualityPage,
   'views/menu-grab-observation-room/grab-patient-list/index.vue': GrabObservationRoomPage,
@@ -173,7 +177,13 @@ const componentRegistry: Record<string, Component> = {
   'register-edit': RegisterEditPage,
   'views/menu-register-edit/index.vue': RegisterEditPage,
   'views/menu-basic-manage/basic-manage-dictionary/index.vue': BasicManageDictionaryPage,
-  'views/menu-manage-basic/basic-manage-dictionary/index.vue': BasicManageDictionaryPage
+  'views/menu-manage-basic/basic-manage-dictionary/index.vue': BasicManageDictionaryPage,
+  'views/menu-basic-manage/basic-manage-disease/index.vue': DiseaseDictionaryPage,
+  'views/menu-manage-basic/basic-manage-disease/index.vue': DiseaseDictionaryPage,
+  'views/menu-basic-manage/basic-manage-medical/index.vue': MedicationManagePage,
+  'views/menu-manage-basic/basic-manage-medical/index.vue': MedicationManagePage,
+  'views/menu-basic-manage/basic-manage-bed/index.vue': BasicManageBedPage,
+  'views/menu-manage-basic/basic-manage-bed/index.vue': BasicManageBedPage
 };
 
 export const applicationIconOptions = [
@@ -204,6 +214,8 @@ export const applicationComponentOptions = [
   {key: 'grab-observation-room', label: '抢救留观患者', permissionModule: 'PATIENT'},
   {key: 'disease-dictionary', label: '疾病字典', permissionModule: ''},
   {key: 'surgery-dictionary', label: '手术字典', permissionModule: ''},
+  {key: 'medication-manage', label: '药品管理', permissionModule: ''},
+  {key: 'basic-manage-bed', label: '床位管理', permissionModule: 'MENU_ROOM_OBSERVATION'},
   {key: 'doctor-patient-directory', label: '医生患者列表', permissionModule: 'PATIENT'},
   {key: 'doctor-order-entry', label: '开设医嘱', permissionModule: 'DOCTOR_ORDER'},
   {key: 'doctor-workstation', label: '医生工作站', permissionModule: 'DOCTOR_ORDER'},
