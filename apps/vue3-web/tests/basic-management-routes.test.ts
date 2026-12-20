@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   basicManagementCanonicalPath,
+  basicManagementEducationPaths,
   basicManagementFormPaths,
   basicManagementPrintPaths,
   basicManagementTemplateDesignerPaths,
@@ -45,6 +46,14 @@ test('pages without a verified backend contract stay on the migration status pag
   assert.equal(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-manage-dictionary/index.vue'), false);
   assert.equal(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-manage-disease/index.vue'), false);
   assert.equal(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-manage-medical/index.vue'), false);
+  assert.equal(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-manage-education/index.vue'), false);
+});
+
+test('health education catalog aliases resolve to the migrated maintenance page', () => {
+  assert.equal(basicManagementCanonicalPath('/basic-manage-education'), '/basic-manage-education');
+  assert.equal(basicManagementCanonicalPath('/menu-manage-basic/basic-manage-education/index.vue'), '/basic-manage-education');
+  assert.equal(basicManagementCanonicalPath('/src/views/menu-basic-manage/basic-manage-education/index.vue'), '/basic-manage-education');
+  assert.ok(basicManagementEducationPaths.includes('/basic-manage-education'));
 });
 
 test('document platform view follows basic management template and print paths', () => {

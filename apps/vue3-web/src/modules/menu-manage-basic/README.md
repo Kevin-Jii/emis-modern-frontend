@@ -15,8 +15,9 @@
 - `basic-manage-templates`：复用文书平台模板维护，读取真实 `/api/v1/projects/{projectId}/document-center/templates`。权限模块 `DOCUMENT_CENTER`。
 - `basic-manage-templates/designer`：复用文书模板设计器，保存、发布仍走文书中心 REST。
 - `basic-doc-print`：复用文书平台打印任务视图，读取真实 `/api/v1/projects/{projectId}/document-center/render-jobs`。缺少打印服务时展示真实错误。
+- `basic-manage-education`：维护健康教育目录，调用 `/api/v1/projects/{projectId}/health-education/items`。权限模块 `PATIENT`。患者详情抽屉继续读取 `/patients/health-education/catalog`。
 
-应用中心菜单路径为 `/basic-manage-form`、`/basic-manage-templates`、`/basic-manage-templates/designer`、`/basic-doc-print`。旧组件路径由 `basic-management-paths.ts` 归一到上述规范路径。
+应用中心菜单路径为 `/basic-manage-form`、`/basic-manage-templates`、`/basic-manage-templates/designer`、`/basic-doc-print`、`/basic-manage-education`。旧组件路径由 `basic-management-paths.ts` 归一到上述规范路径。
 
 当前阻塞：
 

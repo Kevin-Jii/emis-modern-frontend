@@ -19,11 +19,14 @@ const printComponentPaths = [
   'basic-doc-print/index.vue'
 ];
 
+const educationComponentPaths = [
+  'basic-manage-education/index.vue'
+];
+
 export const unavailableBasicManagementComponentPaths = [
   'basic-database-connection/index.vue',
   'basic-Instrument-maintenance/index.vue',
   'basic-Instrument-nursing/index.vue',
-  'basic-manage-education/index.vue',
   'basic-manage-group/index.vue',
   'basic-manage-handover/index.vue',
   'basic-manage-import/index.vue',
@@ -78,6 +81,13 @@ export const basicManagementPrintPaths = printComponentPaths.flatMap(componentPa
   '/menu_manage_basic_basic_doc_print'
 ]));
 
+export const basicManagementEducationPaths = educationComponentPaths.flatMap(componentPath => aliasesForBasicManagementComponent(componentPath, [
+  '/basic-manage-education',
+  '/basicManageEducation',
+  '/menu_manage_basic_basic_manage_education',
+  '/menu_basic_manage_basic_manage_education'
+]));
+
 export const unavailableBasicManagementPaths = unavailableBasicManagementComponentPaths.flatMap(componentPath => [
   `/menu-manage-basic/${componentPath}`,
   `/views/menu-manage-basic/${componentPath}`,
@@ -88,7 +98,8 @@ const canonicalPathByAlias = new Map<string, string>([
   ...basicManagementFormPaths.map(path => [path, '/basic-manage-form'] as const),
   ...basicManagementTemplateManagePaths.map(path => [path, '/basic-manage-templates'] as const),
   ...basicManagementTemplateDesignerPaths.map(path => [path, '/basic-manage-templates/designer'] as const),
-  ...basicManagementPrintPaths.map(path => [path, '/basic-doc-print'] as const)
+  ...basicManagementPrintPaths.map(path => [path, '/basic-doc-print'] as const),
+  ...basicManagementEducationPaths.map(path => [path, '/basic-manage-education'] as const)
 ]);
 
 export function basicManagementCanonicalPath(path: string) {
