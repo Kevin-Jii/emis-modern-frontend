@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import {computed, reactive, watch} from 'vue';
-import {ElButton, ElDialog, ElForm, ElFormItem, ElInput} from 'element-plus';
+import {ElAlert, ElButton, ElDatePicker, ElDialog, ElForm, ElFormItem, ElInput} from 'element-plus';
 import {
   emptyNursingCreateForm,
   nursingCreateFields,
+  nursingCreateHint,
   type NursingCreateMode
 } from './nursing-record-create';
 
@@ -12,6 +13,7 @@ const props = defineProps<{
   mode: NursingCreateMode;
   title: string;
   saving?: boolean;
+  error?: string;
 }>();
 
 const emit = defineEmits<{
@@ -21,6 +23,7 @@ const emit = defineEmits<{
 
 const form = reactive<Record<string, string>>({});
 const fields = computed(() => nursingCreateFields(props.mode));
+const hint = computed(() => nursingCreateHint(props.mode));
 
 function resetForm() {
   const next = emptyNursingCreateForm(props.mode);
@@ -37,16 +40,36 @@ watch(() => [props.modelValue, props.mode], () => {
   <ElDialog
     :model-value="modelValue"
     :title="title"
-    width="560px"
+    width="min(720px, 94vw)"
     destroy-on-close
+    class="nursing-create-dialog"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <ElForm label-width="108px">
-      <ElFormItem v-for="field in fields" :key="field.key" :label="field.label" :required="field.required">
+    <p class="nursing-create-hint">{{ hint }}</p>
+    <ElAlert v-if="error" class="nursing-create-error" type="error" :closable="false" :title="error" />
+    <ElForm label-position="top" class="nursing-create-form">
+      <ElFormItem
+        v-for="field in fields"
+        :key="field.key"
+        :label="field.hint ? `${field.label}（${field.hint}）` : field.label"
+        :required="field.required"
+        :class="{'is-span-2': field.span === 2 || field.textarea}"
+      >
+        <ElDatePicker
+          v-if="field.type === 'datetime'"
+          v-model="form[field.key]"
+          type="datetime"
+          value-format="YYYY-MM-DD HH:mm:ss"
+          format="YYYY-MM-DD HH:mm:ss"
+          :placeholder="`请选择${field.label}`"
+          style="width: 100%"
+        />
         <ElInput
+          v-else
           v-model="form[field.key]"
           :type="field.textarea ? 'textarea' : 'text'"
           :rows="field.textarea ? 3 : undefined"
+          :inputmode="field.type === 'number' ? 'decimal' : undefined"
           :placeholder="`请输入${field.label}`"
         />
       </ElFormItem>
@@ -57,3 +80,19 @@ watch(() => [props.modelValue, props.mode], () => {
     </template>
   </ElDialog>
 </template>
+
+<style scoped>
+.nursing-create-hint { margin: 0 0 12px; color: #5d717a; font-size: 12px; line-height: 1.5; }
+.nursing-create-error { margin-bottom: 12px; }
+.nursing-create-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 16px;
+}
+.nursing-create-form :deep(.el-form-item) { margin-bottom: 12px; }
+.nursing-create-form :deep(.el-form-item.is-span-2) { grid-column: 1 / -1; }
+@media (max-width: 640px) {
+  .nursing-create-form { grid-template-columns: minmax(0, 1fr); }
+  .nursing-create-form :deep(.el-form-item.is-span-2) { grid-column: auto; }
+}
+</style>

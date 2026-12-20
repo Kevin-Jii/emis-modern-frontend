@@ -8,6 +8,8 @@ import {
 } from '../src/modules/menu-manage-nursing/nursing-api.ts';
 import {
   emptyNursingCreateForm,
+  nursingCreateFields,
+  nursingCreateHint,
   nursingCreatePayloadFields,
   validateNursingCreateForm
 } from '../src/modules/menu-manage-nursing/nursing-record-create.ts';
@@ -25,6 +27,8 @@ test('nursing create validation keeps existing list fields', () => {
   assert.equal(validateNursingCreateForm('handover', {...emptyNursingCreateForm('handover'), tempname: '住院交接单'}), '');
   assert.equal(validateNursingCreateForm('system', {...emptyNursingCreateForm('system'), xtpgJlhz: '病情平稳'}), '');
   assert.deepEqual(nursingCreatePayloadFields({ypmc: ' 吗啡 ', ypgg: ''}), {ypmc: '吗啡'});
+  assert.equal(nursingCreateFields('condition').some(field => field.key === 'hlDate' && field.type === 'datetime'), true);
+  assert.match(nursingCreateHint('condition'), /生命体征/);
 });
 
 test('nursing create posts to existing management resources', async () => {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed, onMounted, ref, watch} from 'vue';
-import {useRoute} from 'vue-router';
+import {useRoute, useRouter} from 'vue-router';
 import {Plus, Printer, View} from '@element-plus/icons-vue';
 import {
   ElAlert,
@@ -48,6 +48,7 @@ import {
 type Props = {projectId: string; apiBaseUrl: string; accessToken?: string; user?: AuthUser | null};
 const props = defineProps<Props>();
 const route = useRoute();
+const router = useRouter();
 const context = computed<NursingApiContext>(() => ({apiBaseUrl: props.apiBaseUrl, projectId: props.projectId, accessToken: props.accessToken}));
 const formRepository = computed(() => createRemoteDynamicFormRepository({
   apiBaseUrl: props.apiBaseUrl,
@@ -77,6 +78,7 @@ const isFormLoading = ref(false);
 const formErrorMessage = ref('');
 const editorVisible = ref(false);
 const systemCreateVisible = ref(false);
+const systemCreateError = ref('');
 const detailVisible = ref(false);
 const selectedRecord = ref<NursingRecord>({});
 const editorInitialValues = ref<DynamicFormValues>({});
@@ -128,7 +130,7 @@ async function loadAssessment() {
   errorMessage.value = '';
   rows.value = [];
   total.value = 0;
-  if (!emgSeq.value) { errorMessage.value = '当前页面缺少患者就诊序号 emgSeq，请从患者详情进入。'; return; }
+  if (!emgSeq.value) { errorMessage.value = ''; return; }
   isLoading.value = true;
   try {
     const pageNum = Number(pagination.value.currentPage ?? pagination.value.pageNum ?? 1);
@@ -157,7 +159,20 @@ async function loadAdmissionPage(pageNum: number, pageSize: number) {
   }
 }
 
+function openNurseWorkstation() {
+  void router.push({path: '/nurse/order-execution', query: route.query});
+}
+
+function openSystemCreate() {
+  systemCreateError.value = '';
+  systemCreateVisible.value = true;
+}
+
 function openCreate() {
+  if (!emgSeq.value) {
+    ElMessage.warning('请先选择患者');
+    return;
+  }
   if (!assessmentForm.value) {
     ElMessage.error(formErrorMessage.value || `动态表单 ${ADMISSION_NURSING_ASSESSMENT_FORM_CODE} 尚未加载完成`);
     return;
@@ -274,11 +289,12 @@ async function printAssessment() {
 async function submitSystemAssessment(form: Record<string, string>) {
   const validationError = validateNursingCreateForm('system', form);
   if (validationError) {
-    ElMessage.error(validationError);
+    systemCreateError.value = validationError;
     return;
   }
   if (isSaving.value) return;
   isSaving.value = true;
+  systemCreateError.value = '';
   try {
     const patientIdValue = Number(patientId.value);
     const fields = nursingCreatePayloadFields(form);
@@ -297,7 +313,7 @@ async function submitSystemAssessment(form: Record<string, string>) {
     pagination.value = {...pagination.value, currentPage: 1};
     await loadAssessment();
   } catch (error) {
-    ElMessage.error(errorText(error, '系统评估保存失败'));
+    systemCreateError.value = errorText(error, '系统评估保存失败');
   } finally {
     isSaving.value = false;
   }
@@ -358,15 +374,18 @@ onMounted(() => {
   <section class="nursing-assessment-page">
     <NursingPatientContextMenu />
     <div class="nursing-assessment-toolbar">
-      <span>{{ isSystemAssessment ? '患者全部系统评估记录' : '患者全部入院评估记录' }}</span>
       <div>
-        <ElButton :loading="isLoading || isFormLoading" @click="refreshPage">刷新</ElButton>
+        <strong>{{ title }}</strong>
+        <span>{{ isSystemAssessment ? '患者全部系统评估记录' : '患者全部入院评估记录' }}</span>
+      </div>
+      <div>
+        <ElButton :loading="isLoading || isFormLoading" :disabled="!emgSeq" @click="refreshPage">刷新</ElButton>
         <ElButton
           v-if="!isSystemAssessment"
           type="primary"
           :icon="Plus"
           :loading="isFormLoading"
-          :disabled="!assessmentForm"
+          :disabled="!emgSeq || !assessmentForm"
           @click="openCreate"
         >新增评估单</ElButton>
         <ElButton
@@ -374,11 +393,16 @@ onMounted(() => {
           type="primary"
           :icon="Plus"
           :disabled="!emgSeq"
-          @click="systemCreateVisible = true"
+          @click="openSystemCreate"
         >新增系统评估</ElButton>
       </div>
     </div>
-    <section class="nursing-assessment-content" :aria-busy="isLoading">
+    <section v-if="!emgSeq" class="nursing-assessment-missing">
+      <strong>请先选择患者</strong>
+      <span>评估单必须携带患者就诊序号，请从护士工作站或患者详情进入。</span>
+      <ElButton type="primary" @click="openNurseWorkstation">进入护士工作站</ElButton>
+    </section>
+    <section v-else class="nursing-assessment-content" :aria-busy="isLoading">
       <ElAlert v-if="errorMessage" class="nursing-assessment-alert" type="error" :closable="false" :title="errorMessage" />
       <ElAlert
         v-if="formErrorMessage && !isSystemAssessment"
@@ -409,9 +433,23 @@ onMounted(() => {
           </ElTableColumn>
         </template>
       </ElTable>
-      <ElEmpty v-else :description="isSystemAssessment ? '暂无系统评估记录' : '当前患者暂无入院评估记录'" />
+      <ElEmpty v-else :description="isSystemAssessment ? '暂无系统评估记录' : '当前患者暂无入院评估记录'">
+        <ElButton
+          v-if="isSystemAssessment"
+          type="primary"
+          :icon="Plus"
+          @click="openSystemCreate"
+        >新增系统评估</ElButton>
+        <ElButton
+          v-else
+          type="primary"
+          :icon="Plus"
+          :disabled="!assessmentForm"
+          @click="openCreate"
+        >新增评估单</ElButton>
+      </ElEmpty>
     </section>
-    <footer class="nursing-assessment-footer">
+    <footer v-if="emgSeq" class="nursing-assessment-footer">
       <span v-if="isSystemAssessment">系统评估编辑和签名仍等待对应业务接口迁移。</span>
       <Pagination
         v-if="total > 0"
@@ -429,6 +467,7 @@ onMounted(() => {
       mode="system"
       title="新增系统评估"
       :saving="isSaving"
+      :error="systemCreateError"
       @submit="submitSystemAssessment"
     />
 
@@ -475,9 +514,14 @@ onMounted(() => {
 
 <style scoped>
 .nursing-assessment-page { display: grid; min-height: 100%; grid-template-rows: auto auto minmax(320px, 1fr) auto; background: #fff; color: #172b36; }
-.nursing-assessment-toolbar { display: flex; min-height: 52px; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 22px; border-bottom: 1px solid #dbe4e8; background: #fff; }
-.nursing-assessment-toolbar > span { color: #526873; font-size: 12px; }
-.nursing-assessment-toolbar > div { display: flex; gap: 8px; }
+.nursing-assessment-toolbar { display: flex; min-height: 52px; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 22px; border-bottom: 1px solid #dbe4e8; background: #fff; }
+.nursing-assessment-toolbar > div:first-child { display: grid; gap: 2px; }
+.nursing-assessment-toolbar strong { color: #1f3641; font-size: 16px; }
+.nursing-assessment-toolbar span { color: #526873; font-size: 12px; }
+.nursing-assessment-toolbar > div:last-child { display: flex; gap: 8px; }
+.nursing-assessment-missing { display: grid; justify-items: center; gap: 8px; padding: 72px 24px; color: #687981; text-align: center; }
+.nursing-assessment-missing strong { color: #294752; font-size: 15px; }
+.nursing-assessment-missing span { max-width: 420px; font-size: 12px; line-height: 1.6; }
 .nursing-assessment-alert { margin-bottom: 12px; }
 .nursing-assessment-content { min-height: 0; padding: 12px 22px 0; overflow: hidden; }
 .nursing-assessment-content :deep(.el-skeleton) { padding-top: 8px; }
@@ -492,7 +536,7 @@ onMounted(() => {
 .assessment-drawer-actions { display: flex; justify-content: flex-end; gap: 8px; }
 @media (max-width: 700px) {
   .nursing-assessment-toolbar { align-items: stretch; flex-direction: column; padding: 10px 16px; }
-  .nursing-assessment-toolbar > div { justify-content: flex-end; }
+  .nursing-assessment-toolbar > div:last-child { justify-content: flex-end; }
   .nursing-assessment-content { padding-right: 16px; padding-left: 16px; overflow: auto; }
   .nursing-assessment-footer { align-items: stretch; flex-direction: column; padding-right: 16px; padding-left: 16px; }
   .assessment-pagination { max-width: 100%; margin-left: 0; overflow-x: auto; }
