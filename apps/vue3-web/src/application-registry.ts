@@ -44,6 +44,10 @@ const BasicManageDictionaryPage = defineAsyncComponent(() => import('./modules/m
 const PersonnelMaintainPage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/PersonnelMaintainPage.vue'));
 const NurseSchedulingPage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/NurseSchedulingPage.vue'));
 const PersonnelShiftMaintenancePage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/PersonnelShiftMaintenancePage.vue'));
+const DoctorHandoverPage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/DoctorHandoverPage.vue'));
+const NurseShiftChangePage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/NurseShiftChangePage.vue'));
+const PersonnelMeetingHandoverPage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/PersonnelMeetingHandoverPage.vue'));
+const ShiftDocumentChangePage = defineAsyncComponent(() => import('./modules/menu-personnel-maintain/ShiftDocumentChangePage.vue'));
 const ApplicationCenterConfigPage = defineAsyncComponent(() => import('./modules/application-center/ApplicationCenterConfigPage.vue'));
 const DynamicFormDesignerPage = defineAsyncComponent(() => import('./modules/dynamic-form/DynamicFormWorkspacePage.vue'));
 const NotificationMaintenancePage = defineAsyncComponent(() => import('./modules/notification-maintenance/NotificationMaintenancePage.vue'));
@@ -141,6 +145,17 @@ const componentRegistry: Record<string, Component> = {
   'personnel-maintenance': PersonnelMaintainPage,
   'personnel-schedule': NurseSchedulingPage,
   'personnel-shift-maintenance': PersonnelShiftMaintenancePage,
+  'personnel-doctor-handover': DoctorHandoverPage,
+  'personnel-meeting-handover': PersonnelMeetingHandoverPage,
+  'personnel-shift-change': NurseShiftChangePage,
+  'personnel-shift-document': ShiftDocumentChangePage,
+  'views/menu-personnel-maintain/maintain-basic-info/index.vue': PersonnelMaintainPage,
+  'views/menu-personnel-maintain/maintain-doctor-handover/index.vue': DoctorHandoverPage,
+  'views/menu-personnel-maintain/maintain-meeting-handover/index.vue': PersonnelMeetingHandoverPage,
+  'views/menu-personnel-maintain/maintain-scheduling/index.vue': NurseSchedulingPage,
+  'views/menu-personnel-maintain/maintain-shift-change/index.vue': NurseShiftChangePage,
+  'views/menu-personnel-maintain/maintain-shift-docchange/index.vue': ShiftDocumentChangePage,
+  'views/menu-personnel-maintain/maintain-shift-maintenance/index.vue': PersonnelShiftMaintenancePage,
   'pre-triage-registration': PreTriageRegistrationPage,
   'register-edit': RegisterEditPage,
   'views/menu-register-edit/index.vue': RegisterEditPage
@@ -193,6 +208,10 @@ export const applicationComponentOptions = [
   {key: 'personnel-maintenance', label: '人员维护', permissionModule: 'PERSONNEL_BASIC_INFO'},
   {key: 'personnel-schedule', label: '护士排班', permissionModule: 'PERSONNEL_SCHEDULE'},
   {key: 'personnel-shift-maintenance', label: '班次维护', permissionModule: 'PERSONNEL_SHIFT_MAINTENANCE'},
+  {key: 'personnel-doctor-handover', label: '医生交接', permissionModule: 'PERSONNEL_DOCTOR_HANDOVER'},
+  {key: 'personnel-meeting-handover', label: '会议交接', permissionModule: 'PERSONNEL_MEETING_HANDOVER'},
+  {key: 'personnel-shift-change', label: '护士交接班', permissionModule: 'PERSONNEL_SHIFT_CHANGE'},
+  {key: 'personnel-shift-document', label: '排班文书变更', permissionModule: 'PERSONNEL_SHIFT_DOCUMENT_CHANGE'},
   {key: 'pre-triage-registration', label: '预检登记', permissionModule: 'PRE_TRIAGE'},
   {key: 'register-edit', label: '登记编辑', permissionModule: 'REGISTRATION_EDIT'}
 ];

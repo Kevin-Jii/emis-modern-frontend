@@ -14,4 +14,6 @@ import './document-center-api.test.ts';
 import './dynamic-form-template.test.ts';
 import './personnel-scheduling-api.test.ts';
 import './personnel-shift-maintenance-api.test.ts';
+import './personnel-handover-api.test.ts';
+import './personnel-meeting-api.test.ts';
 import './timeline-maintenance-api.test.ts';

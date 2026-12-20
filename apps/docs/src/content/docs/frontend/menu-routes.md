@@ -261,6 +261,10 @@ description: 五个前端应用的菜单配置入口、访问路径、Vue Router
 | `personnel-maintenance` | 人员维护 | `modules/menu-personnel-maintain/PersonnelMaintainPage.vue` |
 | `personnel-schedule` | 护士排班 | `modules/menu-personnel-maintain/NurseSchedulingPage.vue` |
 | `personnel-shift-maintenance` | 班次维护 | `modules/menu-personnel-maintain/PersonnelShiftMaintenancePage.vue` |
+| `personnel-doctor-handover` | 医生交接 | `modules/menu-personnel-maintain/DoctorHandoverPage.vue` |
+| `personnel-shift-change` | 护士交接班 | `modules/menu-personnel-maintain/NurseShiftChangePage.vue` |
+| `personnel-meeting-handover` | 会议交接 | `modules/menu-personnel-maintain/PersonnelMeetingHandoverPage.vue` |
+| `personnel-shift-document` | 排班文书变更 | `modules/menu-personnel-maintain/ShiftDocumentChangePage.vue` |
 | `pre-triage-registration` | 预检登记 | `modules/pre-triage/PreTriageRegistrationPage.vue` |
 | `register-edit` | 登记编辑 | `modules/menu_register_edit/RegisterEditPage.vue` |
 
