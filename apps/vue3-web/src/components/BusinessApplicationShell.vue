@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import {SwitchButton, TopRight} from '@element-plus/icons-vue';
+import {Back, FullScreen, SwitchButton, TopRight} from '@element-plus/icons-vue';
 import {ElMenu, ElMenuItem, ElSubMenu, ElTooltip} from 'element-plus';
 import {computed} from 'vue';
 import type {ApplicationMenu, BusinessApplication} from '../application-registry';
+import {isFullscreenMenuLayout, type MenuLayout} from '../menu-layout';
 import GlobalNotificationCenter from './GlobalNotificationCenter.vue';
 
 const props = withDefaults(defineProps<{
@@ -14,10 +15,13 @@ const props = withDefaults(defineProps<{
   accessToken?: string;
   notificationStreamUrl?: string;
   showNavigation?: boolean;
+  /** standard=顶栏+左侧菜单；fullscreen/bigscreen=单页全屏，仅悬浮返回入口。 */
+  layout?: MenuLayout;
 }>(), {
   accessToken: '',
   notificationStreamUrl: '',
-  showNavigation: true
+  showNavigation: true,
+  layout: 'standard'
 });
 
 const emit = defineEmits<{
@@ -54,6 +58,17 @@ const defaultOpeneds = computed(() => groupedMenus.value
   .filter(group => !group.singleMenu && group.menus.some(menu => menu.menuId === props.activeMenu.menuId))
   .map(group => group.key));
 
+const fullscreen = computed(() => isFullscreenMenuLayout(props.layout));
+
+/** 大屏/全屏页切换浏览器全屏，投屏时隐藏浏览器边框；失败时静默保持窗口内全屏。 */
+function toggleBrowserFullscreen() {
+  if (document.fullscreenElement) {
+    void document.exitFullscreen().catch(() => undefined);
+    return;
+  }
+  void document.documentElement.requestFullscreen?.().catch(() => undefined);
+}
+
 function handleMenuSelect(menuId: string) {
   const menu = props.application.menus.find(item => String(item.menuId) === menuId);
   if (menu) emit('navigate', menu);
@@ -65,8 +80,8 @@ function handleMenuSelect(menuId: string) {
     class="business-shell"
     :style="{'--app-color': application.color, '--app-soft': application.softColor}"
   >
-    <section class="business-main">
-      <header class="business-topbar">
+    <section class="business-main" :class="{fullscreen}">
+      <header v-if="!fullscreen" class="business-topbar">
         <button class="business-breadcrumb" type="button" title="返回工作台" aria-label="返回工作台" @click="emit('home')">
           <img class="business-suite-logo" src="/favicon.svg" alt="" />
           <span>{{ application.name }}</span>
@@ -88,8 +103,8 @@ function handleMenuSelect(menuId: string) {
         </div>
       </header>
 
-      <div class="business-workspace" :class="{'navigation-hidden': !showNavigation}">
-        <nav v-if="showNavigation" class="business-side-navigation" :aria-label="`${application.name}菜单`">
+      <div class="business-workspace" :class="{'navigation-hidden': fullscreen || !showNavigation, fullscreen}">
+        <nav v-if="!fullscreen && showNavigation" class="business-side-navigation" :aria-label="`${application.name}菜单`">
           <ElMenu
             :key="application.applicationId"
             class="business-vertical-menu"
@@ -141,6 +156,11 @@ function handleMenuSelect(menuId: string) {
         <main class="business-content">
           <slot />
         </main>
+        <div v-if="fullscreen" class="fullscreen-floating-actions" role="toolbar" aria-label="全屏页面操作">
+          <button type="button" title="返回工作台" aria-label="返回工作台" @click="emit('home')"><Back /></button>
+          <button type="button" title="浏览器全屏" aria-label="浏览器全屏" @click="toggleBrowserFullscreen"><FullScreen /></button>
+          <button type="button" title="退出登录" aria-label="退出登录" @click="emit('logout')"><SwitchButton /></button>
+        </div>
       </div>
     </section>
   </div>
@@ -222,6 +242,39 @@ function handleMenuSelect(menuId: string) {
 
 .business-workspace { display: grid; width: 100%; height: 100%; min-width: 0; min-height: 0; max-height: calc(100dvh - 56px); grid-template-columns: 192px minmax(0, 1fr); overflow: hidden; }
 .business-workspace.navigation-hidden { grid-template-columns: minmax(0, 1fr); }
+.business-main.fullscreen { grid-template-rows: minmax(0, 1fr); }
+.business-workspace.fullscreen { max-height: 100dvh; }
+.fullscreen-floating-actions {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 60;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgb(15 23 42 / 55%);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
+  opacity: 0.35;
+  transition: opacity 0.18s ease;
+}
+.fullscreen-floating-actions:hover,
+.fullscreen-floating-actions:focus-within { opacity: 1; }
+.fullscreen-floating-actions button {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: transparent;
+  cursor: pointer;
+}
+.fullscreen-floating-actions button:hover { background: rgb(255 255 255 / 18%); }
+.fullscreen-floating-actions button:focus-visible { outline: 2px solid rgb(255 255 255 / 85%); outline-offset: 2px; }
+.fullscreen-floating-actions svg { width: 16px; height: 16px; }
 .business-side-navigation { width: 100%; height: 100%; min-width: 0; min-height: 0; max-height: 100%; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; border-right: 1px solid #dfe5eb; background: #fff; scrollbar-gutter: stable; }
 .business-vertical-menu {
   min-height: 100%;

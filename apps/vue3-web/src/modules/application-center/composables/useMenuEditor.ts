@@ -1,6 +1,7 @@
 import {computed, reactive, ref, type ComputedRef, type Ref} from 'vue';
 import {ElMessage, ElMessageBox} from 'element-plus';
 import {applicationComponentOptions} from '../../../application-registry';
+import {normalizeMenuLayout} from '../../../menu-layout';
 import {
   createApplicationMenu,
   deleteApplicationMenu,
@@ -48,7 +49,7 @@ export function useMenuEditor(deps: MenuEditorDeps) {
     parentMenuId: null, nodeType: 'PAGE', menuKey: '', title: '', path: '', componentKey: '',
     iconKey: 'list', groupName: '', permissionModule: '', permissionMask: 0,
     buttonPermissions: [], orderNum: 10, enabled: true, navigationVisible: true,
-    patientContextRequired: false
+    patientContextRequired: false, layout: 'standard'
   });
   const customButtonPermissions = ref<ApplicationMenuButtonPermission[]>([]);
   const selectedFixedPermissions = computed<number[]>({
@@ -64,7 +65,7 @@ export function useMenuEditor(deps: MenuEditorDeps) {
       parentMenuId: null, nodeType: 'PAGE', menuKey: '', title: '', path: '', componentKey: '',
       iconKey: 'list', groupName: '', permissionModule: '', permissionMask: 0,
       buttonPermissions: [], orderNum: nextMenuOrder(), enabled: true, navigationVisible: true,
-      patientContextRequired: false, version: undefined
+      patientContextRequired: false, layout: 'standard', version: undefined
     });
     menuNodeType.value = 'PAGE';
     menuEntryType.value = 'internal';
@@ -93,6 +94,7 @@ export function useMenuEditor(deps: MenuEditorDeps) {
       enabled: menu.enabled,
       navigationVisible: menu.navigationVisible ?? true,
       patientContextRequired: menu.patientContextRequired ?? false,
+      layout: normalizeMenuLayout(menu.layout, menu.componentKey),
       version: menu.version
     });
     menuNodeType.value = menu.nodeType || 'PAGE';
@@ -110,7 +112,7 @@ export function useMenuEditor(deps: MenuEditorDeps) {
     if (menuNodeType.value === 'DIRECTORY') {
       Object.assign(menuForm, {
         parentMenuId: null, path: '', componentKey: '', groupName: '', permissionModule: '',
-        permissionMask: 0, patientContextRequired: false
+        permissionMask: 0, patientContextRequired: false, layout: 'standard'
       });
       menuEntryType.value = 'internal';
       externalTargetUrl.value = '';
@@ -135,6 +137,7 @@ export function useMenuEditor(deps: MenuEditorDeps) {
     if (menuEntryType.value === 'external') {
       menuForm.componentKey = EXTERNAL_MENU_COMPONENT_KEY;
       menuForm.patientContextRequired = false;
+      menuForm.layout = 'standard';
       return;
     }
     menuForm.componentKey = '';

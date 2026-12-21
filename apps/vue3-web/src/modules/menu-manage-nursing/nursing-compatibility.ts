@@ -31,6 +31,7 @@ export function resolveNursingCompatibility(applications: BusinessApplication[],
     permissionMask: 0,
     navigationVisible: false,
     patientContextRequired: disposition.patientContextRequired,
+    layout: 'standard',
     external: false,
     externalConfigured: false
   };

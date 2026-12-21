@@ -30,6 +30,9 @@ import {
 import {defineDocumentAsyncComponent} from './modules/document-center/document-async-component';
 import {isPatientNursingSheetMenu} from './modules/menu-manage-nursing/nursing-sheet-navigation';
 import {basicManagementCanonicalPath} from './modules/menu-manage-basic/basic-management-paths';
+import {normalizeMenuLayout, type MenuLayout} from './menu-layout';
+
+export type {MenuLayout};
 
 const DoctorWorkstationPage = defineAsyncComponent(() => import('../../doctor-remote/src/DoctorWorkstationPage.vue'));
 const DoctorOrderEntryPage = defineAsyncComponent(() => import('../../doctor-remote/src/DoctorOrderEntryPage.vue'));
@@ -112,6 +115,8 @@ export type ApplicationMenu = {
   permissionMask: number;
   navigationVisible: boolean;
   patientContextRequired: boolean;
+  /** standard=侧栏布局；fullscreen/bigscreen=单页全屏无左侧菜单。 */
+  layout: MenuLayout;
   external: boolean;
   externalConfigured: boolean;
 };
@@ -358,6 +363,7 @@ function resolveApplicationMenus(application: ApplicationConfiguration): Applica
       permissionMask: menu.permissionMask ?? 0,
       navigationVisible: menu.navigationVisible ?? !nursingPatientRoute,
       patientContextRequired: menu.patientContextRequired ?? nursingPatientRoute,
+      layout: normalizeMenuLayout(menu.layout, menu.componentKey),
       external,
       externalConfigured: external && externalMenuConfigured(menu.path)
     } satisfies ApplicationMenu;

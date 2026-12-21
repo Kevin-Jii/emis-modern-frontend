@@ -38,6 +38,7 @@ import {useApplicationCatalog} from './composables/useApplicationCatalog';
 import {useApplicationEditor} from './composables/useApplicationEditor';
 import {useMenuEditor} from './composables/useMenuEditor';
 import {useMenuDrag} from './composables/useMenuDrag';
+import {menuLayoutOptions, normalizeMenuLayout} from '../../menu-layout';
 
 const props = defineProps<{
   projectId: string;
@@ -211,6 +212,8 @@ onMounted(() => void loadConfigurations(false));
                   :type="externalMenuConfigured(row.path) ? 'success' : 'info'"
                   effect="plain"
                 >{{ externalMenuConfigured(row.path) ? '外部系统' : '待配参数' }}</ElTag>
+                <ElTag v-else-if="normalizeMenuLayout(row.layout, row.componentKey) === 'bigscreen'" size="small" type="primary" effect="plain">数据大屏</ElTag>
+                <ElTag v-else-if="normalizeMenuLayout(row.layout, row.componentKey) === 'fullscreen'" size="small" type="primary" effect="plain">全屏单页</ElTag>
                 <ElTag v-else-if="row.patientContextRequired" size="small" type="warning" effect="plain">患者入口</ElTag>
                 <ElTag v-else-if="row.navigationVisible" size="small" effect="plain">应用菜单</ElTag>
                 <ElTag v-else size="small" type="info" effect="plain">隐藏路由</ElTag>
@@ -355,6 +358,11 @@ onMounted(() => void loadConfigurations(false));
         <ElFormItem label="启用状态"><ElSwitch v-model="menuForm.enabled" /></ElFormItem>
         <ElFormItem label="显示在应用菜单"><ElSwitch v-model="menuForm.navigationVisible" /></ElFormItem>
         <ElFormItem v-if="menuNodeType === 'PAGE' && menuEntryType === 'internal'" label="需要患者上下文" class="form-wide"><ElSwitch v-model="menuForm.patientContextRequired" /></ElFormItem>
+        <ElFormItem v-if="menuNodeType === 'PAGE' && menuEntryType === 'internal'" label="页面布局" class="form-wide">
+          <ElSelect v-model="menuForm.layout">
+            <ElOption v-for="option in menuLayoutOptions" :key="option.key" :label="option.label" :value="option.key" />
+          </ElSelect>
+        </ElFormItem>
       </ElForm>
       <template #footer><ElButton @click="menuDialogVisible = false">取消</ElButton><ElButton type="primary" :loading="saving" @click="saveMenu">保存</ElButton></template>
     </EmisDialog>

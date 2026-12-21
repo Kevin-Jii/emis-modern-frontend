@@ -36,4 +36,5 @@ import './patient-list-statistics-api.test.ts';
 import './mass-casualty-related-api.test.ts';
 import './basic-management-routes.test.ts';
 import './health-education-catalog-api.test.ts';
+import './menu-layout.test.ts';
 
