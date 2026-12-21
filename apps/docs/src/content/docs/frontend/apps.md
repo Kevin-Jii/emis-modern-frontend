@@ -24,3 +24,9 @@ description: EMIS 前端应用清单、本地与生产端口。
 ## 部署
 
 推送前端仓库 master 后，GitHub Actions 经 turbo 构建五业务应用与文档站，rsync 到服务器 `/opt/emis-go/web/<app>/dist`，nginx 按上表端口提供静态服务。identity-web 不在前端仓库内，未纳入自动部署。
+
+## 认证桌面端与编辑器
+
+- **emis-desktop**（独立仓库）：原生桌面入口，登录滑块、工作台跳板、院区切换、平台管理与版本更新，跳板透传 `campus_id`。详见[认证桌面端](/guides/desktop/)。
+- **电子病历编辑器**：vue3-web 文书中心，正文内嵌结构化字段、数据元面板、续打修订；护理打印统一走后端 PDF 管线。详见[电子病历编辑器](/guides/medical-record-editor/)。
+- **院区上下文**：桌面端已透传当前院区；Web 业务应用透传 `X-Campus-ID` 待接入，未传时服务端不收窄。详见[多院区三级模型](/guides/campus-model/)。
