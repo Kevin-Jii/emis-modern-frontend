@@ -4,11 +4,13 @@ import BasicManageDictionaryPage from '../menu-basic-manage/BasicManageDictionar
 import DiseaseDictionaryPage from '../knowledge-dictionary/DiseaseDictionaryPage.vue';
 import MedicationManagePage from '../medication-manage/MedicationManagePage.vue';
 import BasicManageBedPage from './BasicManageBedPage.vue';
+import HealthEducationCatalogPage from '../health-education-catalog/HealthEducationCatalogPage.vue';
 import BasicManagementUnavailablePage from './BasicManagementUnavailablePage.vue';
 import DynamicFormWorkspacePage from '../dynamic-form/DynamicFormWorkspacePage.vue';
 import DocumentPlatformPage from '../document-center/DocumentPlatformPage.vue';
 import DocumentTemplateDesignerPage from '../document-center/DocumentTemplateDesignerPage.vue';
 import {
+  basicManagementEducationPaths,
   basicManagementFormPaths,
   basicManagementPrintPaths,
   basicManagementTemplateDesignerPaths,
@@ -67,6 +69,7 @@ export const basicManagementRouteEntries: Record<string, Component> = Object.fro
   ...basicManagementTemplateManagePaths.map(path => [path, DocumentPlatformPage]),
   ...basicManagementTemplateDesignerPaths.map(path => [path, DocumentTemplateDesignerPage]),
   ...basicManagementPrintPaths.map(path => [path, DocumentPlatformPage]),
+  ...basicManagementEducationPaths.map(path => [path, HealthEducationCatalogPage]),
   ...unavailableBasicManagementPaths.map(path => [path, BasicManagementUnavailablePage])
 ]);
 
