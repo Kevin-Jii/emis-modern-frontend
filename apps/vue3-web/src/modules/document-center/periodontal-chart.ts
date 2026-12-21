@@ -1313,7 +1313,49 @@ const PERMANENT_TOOTH_NAMES: Record<string, string> = {
   "5": "第二前磨牙", "6": "第一磨牙", "7": "第二磨牙", "8": "第三磨牙",
 };
 
-// 老版恒牙牙位图版式（ExpressionControl.vue exp-teeth）：牙名行 + 上下牙面矩阵 + 中间牙号
+// 恒牙牙位图打印版式：与 @emis/permanent-dentition 编辑版一致的 FDI 四象限 SVG
+// （右上 18~11 | 左上 21~28 / 右下 48~41 | 左下 31~38，医生视角），
+// 牙轮廓按切牙/尖牙/前磨牙/磨牙分型，牙面分区 B/P·L/M/D/O，选中牙面与牙号高亮。
+// 打印 HTML 只用内联样式与 SVG 属性，不依赖宿主 CSS，后端 PDF 渲染一致。
+const PERMANENT_QUADRANTS: ReadonlyArray<{
+  id: number;
+  label: string;
+  teeth: readonly PeriodontalToothCode[];
+  upper: boolean;
+  patientRight: boolean;
+}> = [
+  { id: 1, label: "右上", teeth: PERIODONTAL_UPPER_TEETH.slice(0, 8), upper: true, patientRight: true },
+  { id: 2, label: "左上", teeth: PERIODONTAL_UPPER_TEETH.slice(8), upper: true, patientRight: false },
+  { id: 4, label: "右下", teeth: PERIODONTAL_LOWER_TEETH.slice(0, 8), upper: false, patientRight: true },
+  { id: 3, label: "左下", teeth: PERIODONTAL_LOWER_TEETH.slice(8), upper: false, patientRight: false },
+];
+
+// 牙齿轮廓（viewBox 0 0 48 76）：牙根在上、牙冠在下（上颌），下颌整体翻转
+function permanentToothOutlinePath(position: string) {
+  const n = Number(position);
+  if (n >= 6)
+    return "M14 6 C13 18 13 26 12 34 L10 58 C10 68 16 72 20 66 C22 63 26 63 28 66 C32 72 38 68 38 58 L36 34 C35 26 35 18 34 6 C30 12 28 20 24 24 C20 20 18 12 14 6 Z";
+  if (n >= 4)
+    return "M19 4 C18 18 17 28 14 38 L12 56 C12 67 19 71 24 65 C29 71 36 67 36 56 L34 38 C31 28 30 18 29 4 C26 10 22 10 19 4 Z";
+  if (n === 3)
+    return "M21 2 C20 18 18 30 14 42 L13 54 C15 66 21 74 24 74 C27 74 33 66 35 54 L34 42 C30 30 28 18 27 2 C25 7 23 7 21 2 Z";
+  return "M20 4 C19 20 16 32 12 44 L11 64 C11 70 37 70 37 64 L36 44 C32 32 29 20 28 4 C25 9 23 9 20 4 Z";
+}
+
+// 牙面分区（牙冠区 x 10..38, y 38..68）：中心 O，四边 B/P·L/M/D，近中朝中线
+function permanentSurfaceZones(upper: boolean, patientRight: boolean) {
+  const inner = upper ? "P" : "L";
+  const left = patientRight ? "D" : "M";
+  const right = patientRight ? "M" : "D";
+  return [
+    { code: "B", points: "10,40 38,40 31,47 17,47", lx: 24, ly: 43.5 },
+    { code: inner, points: "10,66 38,66 31,59 17,59", lx: 24, ly: 62.5 },
+    { code: left, points: "10,40 17,47 17,59 10,66", lx: 13, ly: 53 },
+    { code: right, points: "38,40 31,47 31,59 38,66", lx: 35, ly: 53 },
+    { code: "O", points: "17,47 31,47 31,59 17,59", lx: 24, ly: 53 },
+  ] as const;
+}
+
 function renderPermanentDentitionHtml(payload: PeriodontalChartPayload) {
   const normalized = createPeriodontalChartPayload(
     Object.fromEntries(payload.teeth.map((item) => [item.tooth, item.surfaces])),
@@ -1323,37 +1365,42 @@ function renderPermanentDentitionHtml(payload: PeriodontalChartPayload) {
   );
   const encoded = encodePeriodontalChartPayload(normalized);
   const entries = new Map(normalized.teeth.map((item) => [item.tooth, item]));
-  const cell = "border:1px solid #c8d2d7;text-align:center;vertical-align:middle;padding:0";
-  const midline = (tooth: PeriodontalToothCode) =>
-    tooth === "21" || tooth === "31" ? "border-left:2px solid #52636e;" : "";
-  const nameRow = PERIODONTAL_UPPER_TEETH.map(
-    (tooth) =>
-      `<td data-tooth="${tooth}" style="${cell};${midline(tooth)}writing-mode:vertical-rl;height:52px;font-size:9px;letter-spacing:2px">${PERMANENT_TOOTH_NAMES[tooth[1]]}</td>`,
-  ).join("");
-  const surfaceRow = (teeth: readonly PeriodontalToothCode[]) =>
-    teeth
-      .map((tooth) => {
-        const entry = entries.get(tooth);
-        const boxes = PERIODONTAL_SURFACES.map((surface) => {
-          const on = entry?.surfaces.includes(surface.code);
-          return `<span data-tooth="${tooth}" data-surface="${surface.code}" data-selected="${Boolean(on)}" style="display:block;height:15px;line-height:15px;font-size:9px;${on ? "background:#409eff;color:#fff;font-weight:700;" : "color:#52636e;"}${surface.code !== "M" ? "border-bottom:1px solid #e1e7ea;" : ""}">${surface.code}</span>`;
-        }).join("");
-        return `<td data-tooth="${tooth}" data-selected="${Boolean(entry?.selected)}" style="${cell};${midline(tooth)}">${boxes}</td>`;
+
+  const toothCell = (
+    tooth: PeriodontalToothCode,
+    quadrant: (typeof PERMANENT_QUADRANTS)[number],
+  ) => {
+    const entry = entries.get(tooth);
+    const selected = Boolean(entry?.selected);
+    const flip = quadrant.upper ? "" : ` transform="translate(0 76) scale(1 -1)"`;
+    const zones = permanentSurfaceZones(quadrant.upper, quadrant.patientRight)
+      .map((zone) => {
+        const on = Boolean(entry?.surfaces.includes(zone.code));
+        const labelFlip = quadrant.upper
+          ? ""
+          : ` transform="translate(0 ${2 * zone.ly}) scale(1 -1)"`;
+        return `<path data-tooth="${tooth}" data-surface="${zone.code}" data-selected="${on}" d="M${zone.points.replaceAll(" ", " L")} Z" fill="${on ? "#409eff" : "rgba(255,255,255,.72)"}" stroke="#c0c4cc" stroke-width="1"/><text x="${zone.lx}" y="${zone.ly}"${labelFlip} font-size="9.5" fill="${on ? "#ffffff" : "#909399"}" font-weight="${on ? "700" : "400"}" text-anchor="middle" dominant-baseline="central">${zone.code}</text>`;
       })
       .join("");
-  const numberRow = (teeth: readonly PeriodontalToothCode[], side: string) =>
-    `<td style="${cell};font-weight:700;font-size:10px">${side}</td>` +
-    teeth
-      .map((tooth) => {
-        const on = entries.get(tooth)?.selected;
-        return `<td data-tooth="${tooth}" data-selected="${Boolean(on)}" style="${cell};${midline(tooth)}height:20px;font-size:11px;font-weight:700;${on ? "background:#409eff;color:#fff;" : ""}">${tooth[1]}</td>`;
-      })
-      .join("") +
-    `<td style="${cell};font-weight:700;font-size:10px">${side === "右" ? "左" : ""}</td>`;
+    const svg = `<svg viewBox="0 0 48 76" role="img" aria-label="牙位 ${tooth} ${PERMANENT_TOOTH_NAMES[tooth[1]]}" style="display:block;width:100%;max-width:56px;height:auto;margin:0 auto"><g${flip}><path d="${permanentToothOutlinePath(tooth[1])}" fill="#f4f6f9" stroke="${selected ? "#409eff" : "#a8abb2"}" stroke-width="${selected ? "2.2" : "1.4"}"/>${zones}</g></svg>`;
+    const name = `<div style="writing-mode:vertical-rl;letter-spacing:2px;color:#909399;height:58px;margin:0 auto;font-size:12px">${PERMANENT_TOOTH_NAMES[tooth[1]]}</div>`;
+    const num = `<div data-tooth="${tooth}" data-surface="num" data-selected="${selected}" style="display:inline-block;min-width:26px;height:22px;line-height:22px;padding:0 4px;border:1px solid ${selected ? "#409eff" : "#dcdfe6"};border-radius:2px;background:${selected ? "#409eff" : "#ffffff"};color:${selected ? "#ffffff" : "#606266"};font-size:12px;font-weight:700;text-align:center">${tooth[1]}</div>`;
+    // 上颌牙号朝中线（下），下颌牙号朝中线（上），与编辑版一致
+    const inner = quadrant.upper
+      ? `${name}${svg}<div style="margin-top:2px">${num}</div>`
+      : `<div style="margin-bottom:2px">${num}</div>${svg}${name}`;
+    return `<div data-tooth-cell="${tooth}" data-selected="${selected}" style="text-align:center">${inner}</div>`;
+  };
+
+  const quadrantHtml = PERMANENT_QUADRANTS.map(
+    (quadrant) =>
+      `<section aria-label="${quadrant.label}象限"><div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;font-size:12px;font-weight:700;color:#606266"><span style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:#ecf5ff;color:#409eff;font-size:11px">${quadrant.id}</span><span>${quadrant.label} · ${quadrant.teeth[0]}~${quadrant.teeth[7]}</span></div><div style="display:grid;grid-template-columns:repeat(8,1fr);gap:2px">${quadrant.teeth.map((tooth) => toothCell(tooth, quadrant)).join("")}</div></section>`,
+  ).join("");
+
   const legend = PERIODONTAL_SURFACES.map(
     (surface) => `<span style="white-space:nowrap"><b>${surface.code}</b>${surface.label}</span>`,
   ).join("　");
-  return `<figure data-periodontal-chart="${encoded}" data-periodontal-chart-type="permanent-dentition" data-schema-version="1" class="document-periodontal-chart" contenteditable="false" style="width:100%;max-width:100%;margin:10px 0;break-inside:avoid;color:#1f2f39;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif"><figcaption style="margin:0 0 5px;font-size:13px;font-weight:700;text-align:center">恒牙牙位图</figcaption><div style="text-align:center;font-size:10px;color:#52636e;margin-bottom:2px">上颚</div><table style="width:100%;border-collapse:collapse;table-layout:fixed"><colgroup><col style="width:28px"/>${"<col/>".repeat(16)}<col style="width:28px"/></colgroup><tbody><tr><td style="${cell}"></td>${nameRow}<td style="${cell}"></td></tr><tr><td style="${cell};font-size:10px">牙面</td>${surfaceRow(PERIODONTAL_UPPER_TEETH)}<td style="${cell}"></td></tr><tr>${numberRow(PERIODONTAL_UPPER_TEETH, "右")}</tr><tr>${numberRow(PERIODONTAL_LOWER_TEETH, "")}</tr><tr><td style="${cell};font-size:10px">牙面</td>${surfaceRow(PERIODONTAL_LOWER_TEETH)}<td style="${cell}"></td></tr></tbody></table><div style="text-align:center;font-size:10px;color:#52636e;margin-top:2px">下颚</div><div style="margin-top:3px;color:#647781;font-size:8px;line-height:11px;text-align:center">牙面：${legend}</div></figure>`;
+  return `<figure data-periodontal-chart="${encoded}" data-periodontal-chart-type="permanent-dentition" data-schema-version="1" class="document-periodontal-chart" contenteditable="false" style="width:100%;max-width:100%;margin:10px 0;break-inside:avoid;color:#1f2f39;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif"><figcaption style="margin:0 0 5px;font-size:13px;font-weight:700;text-align:center">恒牙牙位图</figcaption><div style="position:relative;display:grid;grid-template-columns:1fr 1fr;gap:28px 36px;padding:8px"><div aria-hidden="true" style="position:absolute;left:50%;top:4px;bottom:4px;width:2px;margin-left:-1px;background:#c0c4cc"></div><div aria-hidden="true" style="position:absolute;top:50%;left:4px;right:4px;height:2px;margin-top:-1px;background:#c0c4cc"></div>${quadrantHtml}</div><div style="margin-top:3px;color:#647781;font-size:8px;line-height:11px;text-align:center">牙面：${legend}</div></figure>`;
 }
 
 export function renderPeriodontalChartHtml(
