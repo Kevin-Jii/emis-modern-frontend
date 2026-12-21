@@ -26,6 +26,7 @@ export interface PermanentDentitionChart {
 export const PERMANENT_UPPER_TEETH: readonly PermanentToothCode[];
 export const PERMANENT_LOWER_TEETH: readonly PermanentToothCode[];
 export const PERMANENT_TEETH: readonly PermanentToothCode[];
+export const PERMANENT_QUADRANTS: ReadonlyArray<{ id: number; label: string; teeth: readonly PermanentToothCode[]; upper: boolean; patientRight: boolean }>;
 export const PERMANENT_SURFACES: ReadonlyArray<{ code: PermanentSurfaceCode; label: string }>;
 
 export function createPermanentDentitionChart(
