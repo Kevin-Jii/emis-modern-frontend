@@ -1,0 +1,17 @@
+{
+    "description": "恒牙牙位图：原生 JS/HTML、Shadow DOM 样式隔离、零框架依赖，每个项目都能调用",
+    "exports": {
+        ".": {
+            "default": "./src/index.js",
+            "types": "./src/index.d.ts"
+        }
+    },
+    "main": "./src/index.js",
+    "module": "./src/index.js",
+    "name": "@emis/permanent-dentition",
+    "private": true,
+    "sideEffects": false,
+    "type": "module",
+    "types": "./src/index.d.ts",
+    "version": "0.1.0"
+}
