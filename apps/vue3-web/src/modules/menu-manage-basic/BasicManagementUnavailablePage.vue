@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import {isDocumentClassificationPath, isMaterialManagementPath} from './basic-management-paths';
+import {isDocumentClassificationPath, isInspectItemCatalogPath, isMaterialManagementPath} from './basic-management-paths';
 
 const currentPath = window.location.pathname;
 const isDocumentClassification = isDocumentClassificationPath(currentPath);
 const isMaterialManagement = isMaterialManagementPath(currentPath);
+const isInspectItemCatalog = isInspectItemCatalogPath(currentPath);
 const pageTitle = isDocumentClassification
   ? '文书分类尚未接入当前后端'
   : isMaterialManagement
     ? '物资管理尚未接入当前后端'
-    : '该基础管理页面尚未接入当前后端';
+    : isInspectItemCatalog
+      ? '检查检验项目尚未接入当前后端'
+      : '该基础管理页面尚未接入当前后端';
 </script>
 
 <template>
@@ -22,17 +25,23 @@ const pageTitle = isDocumentClassification
       <p v-else-if="isMaterialManagement">
         旧版 `basic-manage-material` 是独立的物资管理页。当前迁移库只登记了该组件路径，没有物资表、领域模型、权限常量或项目级 REST。药品目录 `medications`、设备台账 `equipment_devices`、动态数据列表 `base_data_*` 以及医嘱里的给药途径字段都不能当作物资契约。本页不发送推断请求，也不展示模拟数据。
       </p>
+      <p v-else-if="isInspectItemCatalog">
+        旧版 `basic-manage-project` 维护检查检验项目目录，包含列表、编辑、部位和检查/检验页签。当前后端只有患者检查检验结果查询，以及护士工作站 `inspections` 记录、医生医嘱 `SERVICE`/`TEXT` 目录。这些都不是项目目录。没有检查检验项目表、目录 REST、维护权限或可验证的旧接口字段，因此本页不发送推断请求，也不展示模拟数据。
+      </p>
       <p v-else>旧版页面和接口契约已完成登记，但当前 Go 服务尚未提供对应的项目级 REST handler。页面暂不发送未经确认的请求，也不会展示模拟数据。</p>
       <dl>
         <div><dt>当前路径</dt><dd>{{ currentPath }}</dd></div>
         <div><dt>模块</dt><dd>menu_manage_basic</dd></div>
         <div v-if="isDocumentClassification"><dt>已核对契约</dt><dd>`/document-center/templates`、`/documents`、`/render-jobs`；`document_templates.template_type`</dd></div>
+        <div v-else-if="isMaterialManagement"><dt>已核对契约</dt><dd>旧路由仅登记 `basic-manage-material/index.vue`；邻近资源为药品、设备和动态数据列表</dd></div>
+        <div v-else-if="isInspectItemCatalog"><dt>已核对契约</dt><dd>`GET /patients/{emgSeq}/exam-results`、护士工作站 `inspections`、医生医嘱目录 `SERVICE`/`TEXT`、LIS/PACS 结果接口</dd></div>
         <div v-if="isDocumentClassification"><dt>缺失契约</dt><dd>文书分类表、分类目录 REST、分类维护权限和 OpenAPI 路径</dd></div>
-        <div v-if="isMaterialManagement"><dt>已核对契约</dt><dd>旧路由仅登记 `basic-manage-material/index.vue`；邻近资源为药品、设备和动态数据列表</dd></div>
-        <div v-if="isMaterialManagement"><dt>缺失契约</dt><dd>物资表、字段、项目隔离、`BASIC_MATERIAL` 权限和 OpenAPI 路径</dd></div>
-        <div v-if="!isDocumentClassification && !isMaterialManagement"><dt>后续条件</dt><dd>补齐对应 basic-management REST 资源、项目隔离和权限测试</dd></div>
+        <div v-else-if="isMaterialManagement"><dt>缺失契约</dt><dd>物资表、字段、项目隔离、`BASIC_MATERIAL` 权限和 OpenAPI 路径</dd></div>
+        <div v-else-if="isInspectItemCatalog"><dt>缺失契约</dt><dd>检查检验项目目录表、字段、项目隔离、维护权限、目录 REST 和 OpenAPI 路径</dd></div>
         <div v-if="isDocumentClassification"><dt>后续条件</dt><dd>先补齐可验证的文书分类表、字段、项目隔离、权限和 OpenAPI，再接入真实页面</dd></div>
-        <div v-if="isMaterialManagement"><dt>后续条件</dt><dd>先补齐可验证的物资表、字段、项目隔离、权限和 OpenAPI，再接入真实页面</dd></div>
+        <div v-else-if="isMaterialManagement"><dt>后续条件</dt><dd>先补齐可验证的物资表、字段、项目隔离、权限和 OpenAPI，再接入真实页面</dd></div>
+        <div v-else-if="isInspectItemCatalog"><dt>后续条件</dt><dd>先补齐可验证的检查检验项目目录表、字段、项目隔离、权限和 OpenAPI，再接入真实页面</dd></div>
+        <div v-else><dt>后续条件</dt><dd>补齐对应 basic-management REST 资源、项目隔离和权限测试</dd></div>
       </dl>
     </div>
   </section>

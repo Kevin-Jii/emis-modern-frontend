@@ -22,6 +22,7 @@
 当前阻塞：
 
 - 其余旧基础管理页面没有可验证的项目级 REST 或真实业务表契约；这些路径显示迁移状态页，不发送 inferred URL 请求，也不展示 mock 数据。
-- 打印机配置、仪器、检查检验项目、医嘱套餐、交接班模板、数据库连接等页面继续保持状态页。
+- 打印机配置、仪器、医嘱套餐、交接班模板、数据库连接等页面继续保持状态页。
 - `basic-manage-material` 继续显示迁移状态页。`migrations/002_emis_routes.sql` 只登记旧组件路径，没有物资表、领域模型、`BASIC_MATERIAL` 权限或项目级 REST。`medications` 是药品主数据，`equipment_devices` 是设备台账，`base_data_*` 是动态数据列表，医嘱字段 `supplyCode`/`supplyName` 是给药途径。这些都不能当作物资契约。旧仓库 `emis-Unified` 当前不可读取，因此不假设旧 `/emis/...` 字段，也不新增推断 CRUD。宿主通过 `resolveBasicManagementCompatibility` 打开该状态页。
 - `documentClassification` 继续显示迁移状态页。旧路由把文书分类和文书模板维护登记为不同页面。文书中心 REST 只有 `/document-center/templates`、`/documents` 和 `/render-jobs`。`document_templates.template_type` 是模板属性，模板维护页按类型筛选也不是分类目录。没有分类表、分类 REST 或 OpenAPI 路径，因此不把该页接到文书模板页，也不新增推断分类 CRUD。宿主通过 `resolveBasicManagementCompatibility` 打开该状态页。
+- `basic-manage-project`、`addEdit`、`addEditPosition`、`jcInspectTab`、`jyInspectTab` 继续显示迁移状态页。旧路由只登记了这些组件路径。当前后端没有检查检验项目目录表、领域模型、维护权限或目录 REST。`GET /patients/{emgSeq}/exam-results` 是患者检查检验结果；护士工作站 `inspections` 是患者记录；医生医嘱目录只包含 `SERVICE`/`TEXT`；LIS/PACS 只提供外部结果。这些都不能当作项目目录。宿主通过 `resolveBasicManagementCompatibility` 打开该状态页，不发送推断请求，也不展示模拟数据。
