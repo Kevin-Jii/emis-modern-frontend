@@ -89,6 +89,7 @@ export const basicManagementEducationPaths = educationComponentPaths.flatMap(com
 ]));
 
 const documentClassificationComponentPath = 'documentClassification/index.vue';
+const materialManagementComponentPath = 'basic-manage-material/index.vue';
 
 export const documentClassificationUnavailablePaths = aliasesForBasicManagementComponent(documentClassificationComponentPath, [
   '/documentClassification',
@@ -97,13 +98,21 @@ export const documentClassificationUnavailablePaths = aliasesForBasicManagementC
   '/menu_basic_manage_documentclassification'
 ]);
 
+export const materialManagementUnavailablePaths = aliasesForBasicManagementComponent(materialManagementComponentPath, [
+  '/basic-manage-material',
+  '/basicManageMaterial',
+  '/menu_manage_basic_basic_manage_material',
+  '/menu_basic_manage_basic_manage_material'
+]);
+
 export const unavailableBasicManagementPaths = [
   ...unavailableBasicManagementComponentPaths.flatMap(componentPath => [
     `/menu-manage-basic/${componentPath}`,
     `/views/menu-manage-basic/${componentPath}`,
     `/src/views/menu-manage-basic/${componentPath}`
   ]),
-  ...documentClassificationUnavailablePaths
+  ...documentClassificationUnavailablePaths,
+  ...materialManagementUnavailablePaths
 ];
 
 const canonicalPathByAlias = new Map<string, string>([
@@ -125,4 +134,8 @@ export function isUnavailableBasicManagementPath(path: string) {
 
 export function isDocumentClassificationPath(path: string) {
   return /document[-_]?classification/i.test(path);
+}
+
+export function isMaterialManagementPath(path: string) {
+  return /basic[-_]?manage[-_]?material/i.test(path) || /basicManageMaterial/i.test(path);
 }

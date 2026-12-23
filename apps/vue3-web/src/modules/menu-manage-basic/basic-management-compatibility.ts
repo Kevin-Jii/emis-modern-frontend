@@ -1,7 +1,7 @@
 import {Setting} from '@element-plus/icons-vue';
 import type {ApplicationMenu, BusinessApplication} from '../../application-registry';
 import {basicManagementComponentForPath} from './basic-management-routes';
-import {isDocumentClassificationPath, isUnavailableBasicManagementPath} from './basic-management-paths';
+import {isDocumentClassificationPath, isMaterialManagementPath, isUnavailableBasicManagementPath} from './basic-management-paths';
 
 function basicManagementHostApplication(applications: BusinessApplication[]) {
   return applications.find(application => application.menus.some(menu => (
@@ -23,7 +23,7 @@ export function resolveBasicManagementCompatibility(applications: BusinessApplic
     menuId: 0,
     parentMenuId: null,
     nodeType: 'PAGE',
-    title: isDocumentClassificationPath(path) ? '文书分类' : '基础管理',
+    title: basicManagementUnavailableTitle(path),
     path,
     componentKey: 'basic-management-unavailable',
     iconKey: 'setting',
@@ -39,4 +39,10 @@ export function resolveBasicManagementCompatibility(applications: BusinessApplic
   };
 
   return {application, menu};
+}
+
+function basicManagementUnavailableTitle(path: string) {
+  if (isDocumentClassificationPath(path)) return '文书分类';
+  if (isMaterialManagementPath(path)) return '物资管理';
+  return '基础管理';
 }
