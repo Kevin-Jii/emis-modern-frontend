@@ -22,5 +22,6 @@
 当前阻塞：
 
 - 其余旧基础管理页面没有可验证的项目级 REST 或真实业务表契约；这些路径显示迁移状态页，不发送 inferred URL 请求，也不展示 mock 数据。
-- 打印机配置、物资、仪器、检查检验项目、医嘱套餐、交接班模板、数据库连接等页面继续保持状态页。
+- 物资、仪器、检查检验项目、医嘱套餐、交接班模板、数据库连接等页面继续保持状态页。
+- `basic-manage-printer` 继续显示迁移状态页。旧路由把打印机配置和文书打印登记为不同页面。当前可核对的打印相关契约只有文书中心 `/document-center/render-jobs`、患者 `patient_print_jobs` 和 `PrintService` 适配。没有打印机配置表、目录字段、维护权限或 OpenAPI 路径，因此不把该页接到 `/basic-doc-print`，也不新增推断打印机 CRUD，不展示 mock 打印机数据。`menu-manage-basic` 与 `menu-basic-manage` 的旧组件路径都由 `resolveBasicManagementCompatibility` 打开该状态页。
 - `documentClassification` 继续显示迁移状态页。旧路由把文书分类和文书模板维护登记为不同页面。文书中心 REST 只有 `/document-center/templates`、`/documents` 和 `/render-jobs`。`document_templates.template_type` 是模板属性，模板维护页按类型筛选也不是分类目录。没有分类表、分类 REST 或 OpenAPI 路径，因此不把该页接到文书模板页，也不新增推断分类 CRUD。宿主通过 `resolveBasicManagementCompatibility` 打开该状态页。

@@ -9,7 +9,9 @@ import {
   basicManagementTemplateManagePaths,
   documentClassificationUnavailablePaths,
   isDocumentClassificationPath,
+  isPrinterConfigurationPath,
   isUnavailableBasicManagementPath,
+  printerConfigurationUnavailablePaths,
   unavailableBasicManagementPaths
 } from '../src/modules/menu-manage-basic/basic-management-paths.ts';
 import {viewForPath} from '../src/modules/document-center/composables/document-platform-shared.ts';
@@ -57,6 +59,22 @@ test('health education catalog aliases resolve to the migrated maintenance page'
   assert.equal(basicManagementCanonicalPath('/menu-manage-basic/basic-manage-education/index.vue'), '/basic-manage-education');
   assert.equal(basicManagementCanonicalPath('/src/views/menu-basic-manage/basic-manage-education/index.vue'), '/basic-manage-education');
   assert.ok(basicManagementEducationPaths.includes('/basic-manage-education'));
+});
+
+test('printer configuration stays blocked because there is no printer catalog contract', () => {
+  assert.equal(basicManagementCanonicalPath('/menu-manage-basic/basic-manage-printer/index.vue'), undefined);
+  assert.equal(basicManagementCanonicalPath('/basic-doc-print'), '/basic-doc-print');
+  assert.ok(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-manage-printer/index.vue'));
+  assert.ok(printerConfigurationUnavailablePaths.includes('/menu-basic-manage/basic-manage-printer/index.vue'));
+  assert.ok(printerConfigurationUnavailablePaths.includes('/src/views/menu-basic-manage/basic-manage-printer/index.vue'));
+  assert.ok(printerConfigurationUnavailablePaths.includes('/basic-manage-printer'));
+  assert.equal(unavailableBasicManagementPaths.includes('/basic-doc-print'), false);
+  assert.equal(isUnavailableBasicManagementPath('/menu-basic-manage/basic-manage-printer/index.vue'), true);
+  assert.equal(isPrinterConfigurationPath('/menu-manage-basic/basic-manage-printer/index.vue'), true);
+  assert.equal(isPrinterConfigurationPath('/basic-doc-print'), false);
+  assert.equal(isDocumentClassificationPath('/menu-manage-basic/basic-manage-printer/index.vue'), false);
+  assert.notEqual(viewForPath('/basic-doc-print'), viewForPath('/basic-manage-printer'));
+  assert.equal(viewForPath('/basic-doc-print'), 'rendering');
 });
 
 test('document classification stays blocked because document center has no classification contract', () => {

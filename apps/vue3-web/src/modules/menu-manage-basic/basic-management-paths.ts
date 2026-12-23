@@ -97,13 +97,23 @@ export const documentClassificationUnavailablePaths = aliasesForBasicManagementC
   '/menu_basic_manage_documentclassification'
 ]);
 
+const printerConfigurationComponentPath = 'basic-manage-printer/index.vue';
+
+export const printerConfigurationUnavailablePaths = aliasesForBasicManagementComponent(printerConfigurationComponentPath, [
+  '/basic-manage-printer',
+  '/basicManagePrinter',
+  '/menu_manage_basic_basic_manage_printer',
+  '/menu_basic_manage_basic_manage_printer'
+]);
+
 export const unavailableBasicManagementPaths = [
   ...unavailableBasicManagementComponentPaths.flatMap(componentPath => [
     `/menu-manage-basic/${componentPath}`,
     `/views/menu-manage-basic/${componentPath}`,
     `/src/views/menu-manage-basic/${componentPath}`
   ]),
-  ...documentClassificationUnavailablePaths
+  ...documentClassificationUnavailablePaths,
+  ...printerConfigurationUnavailablePaths
 ];
 
 const canonicalPathByAlias = new Map<string, string>([
@@ -125,4 +135,8 @@ export function isUnavailableBasicManagementPath(path: string) {
 
 export function isDocumentClassificationPath(path: string) {
   return /document[-_]?classification/i.test(path);
+}
+
+export function isPrinterConfigurationPath(path: string) {
+  return /basic[-_]?manage[-_]?printer|basicManagePrinter/i.test(path);
 }
