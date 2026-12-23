@@ -16,7 +16,9 @@ import {
   isInstrumentManagementPath,
   isInstrumentMaintenancePath,
   isInstrumentNursingPath,
+  isMaterialManagementPath,
   isUnavailableBasicManagementPath,
+  materialManagementUnavailablePaths,
   unavailableBasicManagementPaths
 } from '../src/modules/menu-manage-basic/basic-management-paths.ts';
 import {viewForPath} from '../src/modules/document-center/composables/document-platform-shared.ts';
@@ -64,6 +66,22 @@ test('health education catalog aliases resolve to the migrated maintenance page'
   assert.equal(basicManagementCanonicalPath('/menu-manage-basic/basic-manage-education/index.vue'), '/basic-manage-education');
   assert.equal(basicManagementCanonicalPath('/src/views/menu-basic-manage/basic-manage-education/index.vue'), '/basic-manage-education');
   assert.ok(basicManagementEducationPaths.includes('/basic-manage-education'));
+});
+
+test('material management stays blocked because there is no local material contract', () => {
+  assert.equal(basicManagementCanonicalPath('/menu-manage-basic/basic-manage-material/index.vue'), undefined);
+  assert.equal(basicManagementCanonicalPath('/medications'), undefined);
+  assert.ok(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-manage-material/index.vue'));
+  assert.ok(materialManagementUnavailablePaths.includes('/menu-basic-manage/basic-manage-material/index.vue'));
+  assert.ok(materialManagementUnavailablePaths.includes('/src/views/menu-basic-manage/basic-manage-material/index.vue'));
+  assert.ok(materialManagementUnavailablePaths.includes('/basic-manage-material'));
+  assert.equal(unavailableBasicManagementPaths.includes('/medications'), false);
+  assert.equal(unavailableBasicManagementPaths.includes('/basic-device-manage'), false);
+  assert.equal(isUnavailableBasicManagementPath('/menu-basic-manage/basic-manage-material/index.vue'), true);
+  assert.equal(isMaterialManagementPath('/menu-basic-manage/basic-manage-material/index.vue'), true);
+  assert.equal(isMaterialManagementPath('/medications'), false);
+  assert.equal(isMaterialManagementPath('/basic-device-manage'), false);
+  assert.equal(isUnavailableBasicManagementPath('/medications'), false);
 });
 
 test('instrument maintenance and nursing stay blocked and do not reuse the device ledger', () => {

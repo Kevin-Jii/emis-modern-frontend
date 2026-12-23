@@ -23,6 +23,8 @@
 
 `documentClassification/index.vue` 在本模块也有旧动态路由。文书中心没有分类目录契约，该路径继续进入基础管理迁移状态页，不复用文书模板页，也不调用推断分类接口。
 
+`basic-manage-material/index.vue` 在本模块也有旧动态路由。当前后端没有物资表或物资 REST，该路径继续进入基础管理迁移状态页，不复用药品管理或设备台账页，也不调用推断物资接口。
+
 `basic-Instrument-maintenance/index.vue` 在本模块也有旧动态路由。该页与 `menu-manage-basic` 的仪器维护、仪器护理是同一组阻塞页面。当前只有设备台账 `BASIC_DEVICE` / `/equipment/devices` 契约，旧路由把 `basic-device-manage` 与仪器页分开登记，因此仪器维护继续进入基础管理迁移状态页，不复用设备台账，也不调用推断仪器接口。
 
 `basic-manage-project` 及其 `addEdit`、`addEditPosition`、`jcInspectTab`、`jyInspectTab` 在本模块也有旧动态路由。当前没有检查检验项目目录表或目录 REST，这些路径继续进入基础管理迁移状态页，不复用患者检查检验结果，也不调用推断目录接口。

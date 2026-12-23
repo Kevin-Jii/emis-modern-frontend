@@ -6,6 +6,7 @@ import {
   isInspectItemCatalogPath,
   isInstrumentMaintenancePath,
   isInstrumentNursingPath,
+  isMaterialManagementPath,
   isUnavailableBasicManagementPath
 } from './basic-management-paths';
 
@@ -19,6 +20,7 @@ function basicManagementHostApplication(applications: BusinessApplication[]) {
 
 function basicManagementUnavailableTitle(path: string) {
   if (isDocumentClassificationPath(path)) return '文书分类';
+  if (isMaterialManagementPath(path)) return '物资管理';
   if (isInstrumentMaintenancePath(path)) return '仪器维护';
   if (isInstrumentNursingPath(path)) return '仪器护理';
   if (isInspectItemCatalogPath(path)) return '检查检验项目';
