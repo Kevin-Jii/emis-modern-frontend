@@ -8,9 +8,11 @@ import {
   basicManagementTemplateDesignerPaths,
   basicManagementTemplateManagePaths,
   documentClassificationUnavailablePaths,
+  inspectItemCatalogUnavailablePaths,
   instrumentMaintenanceUnavailablePaths,
   instrumentNursingUnavailablePaths,
   isDocumentClassificationPath,
+  isInspectItemCatalogPath,
   isInstrumentManagementPath,
   isInstrumentMaintenancePath,
   isInstrumentNursingPath,
@@ -83,6 +85,22 @@ test('instrument maintenance and nursing stay blocked and do not reuse the devic
   assert.equal(isInstrumentNursingPath('/menu-manage-basic/basic-Instrument-nursing/index.vue'), true);
   assert.equal(isInstrumentManagementPath('/basic-device-manage'), false);
   assert.equal(isInstrumentManagementPath('/menu-manage-basic/basic-device-manage/index.vue'), false);
+});
+
+test('inspect item catalog stays blocked because patient exam results are not a project catalog', () => {
+  assert.equal(basicManagementCanonicalPath('/menu-manage-basic/basic-manage-project/index.vue'), undefined);
+  assert.equal(basicManagementCanonicalPath('/basic-manage-education'), '/basic-manage-education');
+  assert.ok(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-manage-project/index.vue'));
+  assert.ok(inspectItemCatalogUnavailablePaths.includes('/menu-basic-manage/basic-manage-project/index.vue'));
+  assert.ok(inspectItemCatalogUnavailablePaths.includes('/src/views/menu-basic-manage/basic-manage-project/jcInspectTab/index.vue'));
+  assert.ok(inspectItemCatalogUnavailablePaths.includes('/menu-manage-basic/basic-manage-project/jyInspectTab/index.vue'));
+  assert.ok(inspectItemCatalogUnavailablePaths.includes('/menu-manage-basic/basic-manage-project/addEdit/index.vue'));
+  assert.ok(inspectItemCatalogUnavailablePaths.includes('/menu-manage-basic/basic-manage-project/addEditPosition/index.vue'));
+  assert.ok(inspectItemCatalogUnavailablePaths.includes('/basic-manage-project'));
+  assert.equal(isUnavailableBasicManagementPath('/menu-basic-manage/basic-manage-project/index.vue'), true);
+  assert.equal(isInspectItemCatalogPath('/menu-basic-manage/basic-manage-project/jcInspectTab/index.vue'), true);
+  assert.equal(isInspectItemCatalogPath('/basic-manage-education'), false);
+  assert.equal(isUnavailableBasicManagementPath('/patients/1/exam-results'), false);
 });
 
 test('document classification stays blocked because document center has no classification contract', () => {

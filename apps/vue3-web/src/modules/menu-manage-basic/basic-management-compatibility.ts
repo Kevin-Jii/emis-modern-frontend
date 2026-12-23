@@ -3,6 +3,7 @@ import type {ApplicationMenu, BusinessApplication} from '../../application-regis
 import {basicManagementComponentForPath} from './basic-management-routes';
 import {
   isDocumentClassificationPath,
+  isInspectItemCatalogPath,
   isInstrumentMaintenancePath,
   isInstrumentNursingPath,
   isUnavailableBasicManagementPath
@@ -20,6 +21,7 @@ function basicManagementUnavailableTitle(path: string) {
   if (isDocumentClassificationPath(path)) return '文书分类';
   if (isInstrumentMaintenancePath(path)) return '仪器维护';
   if (isInstrumentNursingPath(path)) return '仪器护理';
+  if (isInspectItemCatalogPath(path)) return '检查检验项目';
   return '基础管理';
 }
 
