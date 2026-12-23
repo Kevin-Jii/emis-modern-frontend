@@ -1,7 +1,14 @@
 import {Setting} from '@element-plus/icons-vue';
 import type {ApplicationMenu, BusinessApplication} from '../../application-registry';
 import {basicManagementComponentForPath} from './basic-management-routes';
-import {isDocumentClassificationPath, isInspectItemCatalogPath, isMaterialManagementPath, isUnavailableBasicManagementPath} from './basic-management-paths';
+import {
+  isDocumentClassificationPath,
+  isInspectItemCatalogPath,
+  isInstrumentMaintenancePath,
+  isInstrumentNursingPath,
+  isMaterialManagementPath,
+  isUnavailableBasicManagementPath
+} from './basic-management-paths';
 
 function basicManagementHostApplication(applications: BusinessApplication[]) {
   return applications.find(application => application.menus.some(menu => (
@@ -9,6 +16,15 @@ function basicManagementHostApplication(applications: BusinessApplication[]) {
     || menu.path === '/basic-manage-dictionary'
     || menu.path === '/basic-manage-templates'
   ))) || applications.find(application => application.id === 'system-settings');
+}
+
+function basicManagementUnavailableTitle(path: string) {
+  if (isDocumentClassificationPath(path)) return '文书分类';
+  if (isMaterialManagementPath(path)) return '物资管理';
+  if (isInstrumentMaintenancePath(path)) return '仪器维护';
+  if (isInstrumentNursingPath(path)) return '仪器护理';
+  if (isInspectItemCatalogPath(path)) return '检查检验项目';
+  return '基础管理';
 }
 
 /** 把尚未接入契约的旧基础管理路径解析成迁移状态页，避免旧组件路径直接落到 404。 */
@@ -39,11 +55,4 @@ export function resolveBasicManagementCompatibility(applications: BusinessApplic
   };
 
   return {application, menu};
-}
-
-function basicManagementUnavailableTitle(path: string) {
-  if (isDocumentClassificationPath(path)) return '文书分类';
-  if (isMaterialManagementPath(path)) return '物资管理';
-  if (isInspectItemCatalogPath(path)) return '检查检验项目';
-  return '基础管理';
 }
