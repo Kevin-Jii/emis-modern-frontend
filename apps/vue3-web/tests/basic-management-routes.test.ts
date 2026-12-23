@@ -9,8 +9,13 @@ import {
   basicManagementTemplateManagePaths,
   documentClassificationUnavailablePaths,
   inspectItemCatalogUnavailablePaths,
+  instrumentMaintenanceUnavailablePaths,
+  instrumentNursingUnavailablePaths,
   isDocumentClassificationPath,
   isInspectItemCatalogPath,
+  isInstrumentManagementPath,
+  isInstrumentMaintenancePath,
+  isInstrumentNursingPath,
   isPrinterConfigurationPath,
   isUnavailableBasicManagementPath,
   printerConfigurationUnavailablePaths,
@@ -77,6 +82,27 @@ test('printer configuration stays blocked because there is no printer catalog co
   assert.equal(isDocumentClassificationPath('/menu-manage-basic/basic-manage-printer/index.vue'), false);
   assert.notEqual(viewForPath('/basic-doc-print'), viewForPath('/basic-manage-printer'));
   assert.equal(viewForPath('/basic-doc-print'), 'rendering');
+});
+
+test('instrument maintenance and nursing stay blocked and do not reuse the device ledger', () => {
+  assert.equal(basicManagementCanonicalPath('/menu-manage-basic/basic-Instrument-maintenance/index.vue'), undefined);
+  assert.equal(basicManagementCanonicalPath('/menu-manage-basic/basic-Instrument-nursing/index.vue'), undefined);
+  assert.equal(basicManagementCanonicalPath('/basic-device-manage'), undefined);
+  assert.ok(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-Instrument-maintenance/index.vue'));
+  assert.ok(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-Instrument-nursing/index.vue'));
+  assert.ok(instrumentMaintenanceUnavailablePaths.includes('/menu-basic-manage/basic-Instrument-maintenance/index.vue'));
+  assert.ok(instrumentMaintenanceUnavailablePaths.includes('/src/views/menu-basic-manage/basic-Instrument-maintenance/index.vue'));
+  assert.ok(instrumentMaintenanceUnavailablePaths.includes('/menu_basic_manage_basic_instrument_maintenance'));
+  assert.ok(instrumentNursingUnavailablePaths.includes('/views/menu-manage-basic/basic-Instrument-nursing/index.vue'));
+  assert.ok(instrumentNursingUnavailablePaths.includes('/menu_manage_basic_basic_instrument_nursing'));
+  assert.equal(unavailableBasicManagementPaths.includes('/basic-device-manage'), false);
+  assert.equal(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-device-manage/index.vue'), false);
+  assert.equal(isUnavailableBasicManagementPath('/menu-basic-manage/basic-Instrument-maintenance/index.vue'), true);
+  assert.equal(isUnavailableBasicManagementPath('/menu-manage-basic/basic-Instrument-nursing/index.vue'), true);
+  assert.equal(isInstrumentMaintenancePath('/menu-basic-manage/basic-Instrument-maintenance/index.vue'), true);
+  assert.equal(isInstrumentNursingPath('/menu-manage-basic/basic-Instrument-nursing/index.vue'), true);
+  assert.equal(isInstrumentManagementPath('/basic-device-manage'), false);
+  assert.equal(isInstrumentManagementPath('/menu-manage-basic/basic-device-manage/index.vue'), false);
 });
 
 test('inspect item catalog stays blocked because patient exam results are not a project catalog', () => {
