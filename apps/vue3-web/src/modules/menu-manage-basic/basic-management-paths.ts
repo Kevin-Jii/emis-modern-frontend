@@ -36,11 +36,6 @@ export const unavailableBasicManagementComponentPaths = [
   'basic-manage-nurse-medical/index.vue',
   'basic-manage-order/index.vue',
   'basic-manage-printer/index.vue',
-  'basic-manage-project/index.vue',
-  'basic-manage-project/addEdit/index.vue',
-  'basic-manage-project/addEditPosition/index.vue',
-  'basic-manage-project/jcInspectTab/index.vue',
-  'basic-manage-project/jyInspectTab/index.vue',
   'basic-manage-rules/index.vue',
   'basic-manage-standard/index.vue',
   'documentClassification/index.vue'
@@ -106,6 +101,31 @@ export const printerConfigurationUnavailablePaths = aliasesForBasicManagementCom
   '/menu_basic_manage_basic_manage_printer'
 ]);
 
+const inspectItemCatalogComponentPaths = [
+  'basic-manage-project/index.vue',
+  'basic-manage-project/addEdit/index.vue',
+  'basic-manage-project/addEditPosition/index.vue',
+  'basic-manage-project/jcInspectTab/index.vue',
+  'basic-manage-project/jyInspectTab/index.vue'
+];
+
+export const inspectItemCatalogUnavailablePaths = inspectItemCatalogComponentPaths.flatMap(componentPath => (
+  aliasesForBasicManagementComponent(componentPath)
+)).concat([
+  '/basic-manage-project',
+  '/basicManageProject',
+  '/menu_manage_basic_basic_manage_project',
+  '/menu_basic_manage_basic_manage_project',
+  '/menu_manage_basic_basic_manage_project_addedit',
+  '/menu_basic_manage_basic_manage_project_addedit',
+  '/menu_manage_basic_basic_manage_project_addeditposition',
+  '/menu_basic_manage_basic_manage_project_addeditposition',
+  '/menu_manage_basic_basic_manage_project_jcinspecttab',
+  '/menu_basic_manage_basic_manage_project_jcinspecttab',
+  '/menu_manage_basic_basic_manage_project_jyinspecttab',
+  '/menu_basic_manage_basic_manage_project_jyinspecttab'
+]);
+
 export const unavailableBasicManagementPaths = [
   ...unavailableBasicManagementComponentPaths.flatMap(componentPath => [
     `/menu-manage-basic/${componentPath}`,
@@ -113,7 +133,8 @@ export const unavailableBasicManagementPaths = [
     `/src/views/menu-manage-basic/${componentPath}`
   ]),
   ...documentClassificationUnavailablePaths,
-  ...printerConfigurationUnavailablePaths
+  ...printerConfigurationUnavailablePaths,
+  ...inspectItemCatalogUnavailablePaths
 ];
 
 const canonicalPathByAlias = new Map<string, string>([
@@ -139,4 +160,8 @@ export function isDocumentClassificationPath(path: string) {
 
 export function isPrinterConfigurationPath(path: string) {
   return /basic[-_]?manage[-_]?printer|basicManagePrinter/i.test(path);
+}
+
+export function isInspectItemCatalogPath(path: string) {
+  return /basic[-_]?manage[-_]?project/i.test(path) || /jcInspectTab|jyInspectTab/i.test(path);
 }

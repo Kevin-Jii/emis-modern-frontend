@@ -24,3 +24,5 @@
 `basic-manage-printer/index.vue` 在本模块也有旧动态路由。当前没有打印机配置表、目录 REST 或 OpenAPI 路径。文书打印任务和 `PrintService` 适配不能当作打印机目录，该路径继续进入基础管理迁移状态页，不复用 `/basic-doc-print`，也不调用推断打印机接口。
 
 `documentClassification/index.vue` 在本模块也有旧动态路由。文书中心没有分类目录契约，该路径继续进入基础管理迁移状态页，不复用文书模板页，也不调用推断分类接口。
+
+`basic-manage-project` 及其 `addEdit`、`addEditPosition`、`jcInspectTab`、`jyInspectTab` 在本模块也有旧动态路由。当前没有检查检验项目目录表或目录 REST，这些路径继续进入基础管理迁移状态页，不复用患者检查检验结果，也不调用推断目录接口。

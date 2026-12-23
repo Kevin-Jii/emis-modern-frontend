@@ -334,7 +334,11 @@ onMounted(() => {
         />
       </aside>
       <div class="health-education-table-wrap">
-        <div v-if="visibleItems.length === 0" class="health-education-state">
+        <div v-if="errorMessage" class="health-education-state">
+          <strong>目录加载失败</strong>
+          <span>请查看上方错误信息后刷新。</span>
+        </div>
+        <div v-else-if="visibleItems.length === 0" class="health-education-state">
           <strong>暂无目录条目</strong>
           <span>当前节点下没有符合条件的健康教育条目。</span>
         </div>
@@ -409,14 +413,16 @@ onMounted(() => {
 .health-education-header p { margin: 4px 0 0; color: #64748b; font-size: 12px; }
 .health-education-toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 22px; }
 .health-education-toolbar :deep(.el-input), .health-education-toolbar :deep(.el-select) { width: 220px; }
-.health-education-alert { margin: 0 22px 12px; }
+.health-education-alert { margin: 0 22px 12px; max-width: calc(100% - 44px); box-sizing: border-box; }
 .health-education-body { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 12px; padding: 0 22px 18px; min-height: 360px; }
 .health-education-tree { padding: 12px; background: #fff; border: 1px solid #dbe3ec; border-radius: 8px; overflow: auto; }
 .health-education-table-wrap { min-width: 0; }
 .health-education-state { display: grid; min-height: 280px; place-items: center; align-content: center; gap: 8px; color: #64748b; text-align: center; }
 .health-education-table { width: 100%; }
 @media (max-width: 800px) {
-  .health-education-body { grid-template-columns: 1fr; }
+  .health-education-header, .health-education-toolbar { padding-left: 12px; padding-right: 12px; }
+  .health-education-alert { margin-left: 12px; margin-right: 12px; max-width: calc(100% - 24px); }
+  .health-education-body { grid-template-columns: 1fr; padding-left: 12px; padding-right: 12px; }
   .health-education-toolbar :deep(.el-input), .health-education-toolbar :deep(.el-select) { width: 100%; }
 }
 </style>
