@@ -33,6 +33,7 @@ export function resolveBasicManagementCompatibility(applications: BusinessApplic
     permissionMask: 0,
     navigationVisible: false,
     patientContextRequired: false,
+    layout: 'standard',
     external: false,
     externalConfigured: false
   };

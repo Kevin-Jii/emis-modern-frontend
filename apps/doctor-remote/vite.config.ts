@@ -2,13 +2,13 @@ import vue from "@vitejs/plugin-vue";
 import { defineConfig, loadEnv } from "vite";
 
 export default defineConfig(({ mode }) => {
-  base: "/doctor/";
   const env = loadEnv(mode, process.cwd(), "");
   const apiTarget = env.VITE_EMIS_API_TARGET || "http://127.0.0.1:8921";
   const applicationOrigin =
     env.VITE_EMIS_DOCTOR_APP_ORIGIN || "http://127.0.0.1:8710";
 
   return {
+    base: "/doctor/",
     plugins: [
       vue({
         template: {

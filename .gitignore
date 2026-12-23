@@ -10,3 +10,5 @@ apps/vue3-web/dist
 .DS_Store
 
 .impeccable/
+.idea/
+.idea/**/

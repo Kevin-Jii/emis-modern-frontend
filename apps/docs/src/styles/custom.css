@@ -70,3 +70,80 @@ flow-diagram > .flow-diagram-source {
 flow-diagram:defined > .flow-diagram-source {
   display: none;
 }
+
+/* 首页（splash 落地页） */
+.emis-home h2 {
+  margin-top: 3rem;
+}
+
+.emis-arch {
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 12px;
+  padding: 1.25rem;
+  background: var(--sl-color-gray-6);
+}
+
+.emis-arch-client {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: center;
+}
+
+.emis-arch-client span {
+  border: 1px solid var(--sl-color-gray-4);
+  border-radius: 999px;
+  padding: 0.25rem 0.9rem;
+  font-size: 0.875rem;
+  background: var(--sl-color-black);
+}
+
+.emis-arch-arrow {
+  text-align: center;
+  color: var(--sl-color-accent);
+  font-size: 0.875rem;
+  font-weight: 600;
+  padding: 0.9rem 0;
+}
+
+.emis-arch-arrow::before,
+.emis-arch-arrow::after {
+  content: '↓';
+  margin: 0 0.5rem;
+}
+
+.emis-arch-services {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.75rem;
+}
+
+.emis-svc {
+  border: 1px solid var(--sl-color-gray-5);
+  border-top: 3px solid var(--sl-color-gray-4);
+  border-radius: 8px;
+  padding: 0.85rem 1rem;
+  background: var(--sl-color-black);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.emis-svc strong {
+  font-size: 1rem;
+}
+
+.emis-svc span {
+  font-size: 0.8rem;
+  color: var(--sl-color-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.emis-svc small {
+  font-size: 0.8rem;
+  color: var(--sl-color-gray-2);
+}
+
+.emis-svc-platform {
+  border-top-color: var(--sl-color-accent);
+}

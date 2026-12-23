@@ -1,3 +1,7 @@
+import type {MenuLayout} from '../../menu-layout';
+
+export type {MenuLayout};
+
 export type ApplicationCenterContext = {
   apiBaseUrl: string;
   projectId: string;
@@ -23,6 +27,8 @@ export type ApplicationMenuConfiguration = {
   enabled: boolean;
   navigationVisible: boolean;
   patientContextRequired: boolean;
+  /** 页面布局，后端未下发/存量菜单缺失时前端按 standard 兼容。 */
+  layout?: MenuLayout;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -67,7 +73,7 @@ export type ApplicationMenuInput = Pick<ApplicationMenuConfiguration,
   'parentMenuId' | 'nodeType' | 'menuKey' | 'title' | 'path' | 'componentKey' |
   'iconKey' | 'groupName' | 'permissionModule' | 'permissionMask' |
   'buttonPermissions' | 'orderNum' | 'enabled' | 'navigationVisible' |
-  'patientContextRequired'> & {version?: number};
+  'patientContextRequired' | 'layout'> & {version?: number};
 
 export type ApplicationMenuReorderItem = Pick<ApplicationMenuConfiguration,
   'menuId' | 'parentMenuId' | 'orderNum' | 'version'>;

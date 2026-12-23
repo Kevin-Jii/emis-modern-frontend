@@ -49,10 +49,18 @@ export default defineConfig({
         {
           label: '开始',
           items: [
-            {label: '项目总览', link: '/'},
+            {label: '首页', link: '/'},
             {label: '本地启动', link: '/guides/getting-started/'},
             {label: '系统架构', link: '/guides/architecture/'},
             {label: '目录与边界', link: '/guides/project-structure/'}
+          ]
+        },
+        {
+          label: '平台专题',
+          items: [
+            {label: '多院区三级模型', link: '/guides/campus-model/'},
+            {label: '电子病历编辑器', link: '/guides/medical-record-editor/'},
+            {label: '认证桌面端', link: '/guides/desktop/'}
           ]
         },
         {

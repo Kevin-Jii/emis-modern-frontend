@@ -1,3 +1,10 @@
+import {
+  isStructuredField, normalizeFieldDef,
+  type DocumentFieldDef, type DocumentFieldOption, type FieldValues
+} from './document-schema';
+
+export type {DocumentFieldDef, DocumentFieldOption, FieldValues} from './document-schema';
+
 export type DocumentCenterContext = {
   apiBaseUrl: string;
   projectId: string;
@@ -140,6 +147,11 @@ export type DocumentRecord = {
   status: DocumentStatus;
   version: number;
   contentHtml: string;
+  fieldValues?: FieldValues;
+  signedAt?: string;
+  signedBy?: string;
+  revisionOfId?: number;
+  revisionReason?: string;
   pdfUrl?: string;
   updatedAt: string;
   updatedBy: string;
@@ -163,7 +175,12 @@ export type RenderJob = {
 export type DocumentPage<T> = {rows: T[]; total: number; pageNum: number; pageSize: number};
 
 export class DocumentCenterApiError extends Error {
-  constructor(public status: number, public code: string, message: string) {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+    public data: Record<string, unknown> = {}
+  ) {
     super(message);
   }
 }
@@ -196,7 +213,10 @@ async function requestUrl<T>(context: DocumentCenterContext, url: string, init: 
   let payload: {code?: number | string; errorCode?: string; message?: string; msg?: string; data?: T} | undefined;
   try { payload = await response.json(); } catch { payload = undefined; }
   if (!response.ok || (payload?.code !== undefined && payload.code !== 200 && payload.code !== '200' && payload.code !== 'OK')) {
-    throw new DocumentCenterApiError(response.status, String(payload?.errorCode || payload?.code || response.status), payload?.message || payload?.msg || `${label}接口请求失败（HTTP ${response.status}）`);
+    const data = payload?.data && typeof payload.data === 'object' && !Array.isArray(payload.data)
+      ? payload.data as Record<string, unknown>
+      : {};
+    throw new DocumentCenterApiError(response.status, String(payload?.errorCode || payload?.code || response.status), payload?.message || payload?.msg || `${label}接口请求失败（HTTP ${response.status}）`, data);
   }
   return (payload?.data === undefined ? payload as T : payload.data) as T;
 }
@@ -383,7 +403,7 @@ export function getDocument(context: DocumentCenterContext, id: number) {
   return request<DocumentRecord>(context, `/documents/${id}`);
 }
 
-export function saveDocument(context: DocumentCenterContext, input: Partial<DocumentRecord> & {templateId: number; contentHtml: string}) {
+export function saveDocument(context: DocumentCenterContext, input: Partial<DocumentRecord> & {templateId: number; contentHtml: string; fieldValues?: FieldValues}) {
   const method = input.id ? 'PUT' : 'POST';
   const path = input.id ? `/documents/${input.id}` : '/documents';
   const payload = {
@@ -394,14 +414,27 @@ export function saveDocument(context: DocumentCenterContext, input: Partial<Docu
     patientName: input.patientName || '',
     visitNo: input.visitNo || '',
     contentHtml: input.contentHtml,
+    ...(input.fieldValues ? {fieldValues: input.fieldValues} : {}),
     status: input.status === 'FINAL' || input.status === 'VOID' ? input.status : 'DRAFT',
     ...(input.id ? {version: input.version} : {})
   };
   return request<DocumentRecord>(context, path, {method, body: JSON.stringify(payload)});
 }
 
-export function renderDocument(context: DocumentCenterContext, id: number) {
-  return request<RenderJob & {hasOutput?: boolean}>(context, `/documents/${id}/render`, {method: 'POST', body: JSON.stringify({})}).then(job => normalizeRenderJob(context, job));
+export type DocumentRenderOptions = {
+  /** full = whole document; continuation = 续打 only content added since sinceVersion. */
+  mode?: 'full' | 'continuation';
+  sinceVersion?: number;
+  /** Blank offset (mm) left at the top of the first continuation page. */
+  topBlankMm?: number;
+};
+
+export function renderDocument(context: DocumentCenterContext, id: number, options: DocumentRenderOptions = {}) {
+  const payload: Record<string, unknown> = {};
+  if (options.mode) payload.mode = options.mode;
+  if (options.sinceVersion !== undefined) payload.sinceVersion = options.sinceVersion;
+  if (options.topBlankMm !== undefined) payload.topBlankMm = options.topBlankMm;
+  return request<RenderJob & {hasOutput?: boolean}>(context, `/documents/${id}/render`, {method: 'POST', body: JSON.stringify(payload)}).then(job => normalizeRenderJob(context, job));
 }
 
 export function getRenderJob(context: DocumentCenterContext, id: string | number) {
@@ -496,4 +529,142 @@ function normalizeRenderJob(context: DocumentCenterContext, job: RenderJob & {ha
     hasOutput,
     pdfUrl: hasOutput ? `${baseUrl(context)}/render-jobs/${encodeURIComponent(String(job.id))}/file` : job.pdfUrl
   };
+}
+
+// ---------------------------------------------------------------------------
+// Structured document (EMR) endpoints: bootstrap / draft / sign / versions /
+// revise. Backends that predate them answer 404/405; callers degrade
+// gracefully (template-local fields, plain save, hint message).
+
+export type EditorBootstrap = {
+  fields: DocumentFieldDef[];
+  sections: Array<{key?: string; label?: string; title?: string}>;
+  optionSources: Record<string, DocumentFieldOption[]>;
+  editable: boolean;
+  document?: Partial<DocumentRecord> & {fieldValues?: FieldValues};
+  template?: DocumentTemplate;
+};
+
+function normalizeOptionList(value: unknown): DocumentFieldOption[] {
+  if (!Array.isArray(value)) return [];
+  return value.map(option => {
+    if (option && typeof option === 'object') {
+      const row = option as Record<string, unknown>;
+      return {label: String(row.label ?? row.text ?? row.name ?? row.value ?? ''), value: String(row.value ?? row.code ?? row.label ?? '')};
+    }
+    return {label: String(option), value: String(option)};
+  }).filter(option => option.value !== '');
+}
+
+export async function getEditorBootstrap(
+  context: DocumentCenterContext,
+  query: {templateId: number; documentId?: number}
+): Promise<EditorBootstrap> {
+  const params = new URLSearchParams({templateId: String(query.templateId)});
+  if (query.documentId) params.set('documentId', String(query.documentId));
+  const raw = await request<Record<string, unknown>>(context, `/editor/bootstrap?${params}`);
+  const rawFields = Array.isArray(raw.fields) ? raw.fields : [];
+  const fields = rawFields.filter(isStructuredField)
+    .map(field => normalizeFieldDef(field as unknown as Record<string, unknown>));
+  const optionSources: Record<string, DocumentFieldOption[]> = {};
+  const rawSources = raw.optionSources && typeof raw.optionSources === 'object'
+    ? raw.optionSources as Record<string, unknown>
+    : {};
+  Object.entries(rawSources).forEach(([key, value]) => {
+    const options = normalizeOptionList(value);
+    if (options.length) optionSources[key] = options;
+  });
+  const document = raw.document && typeof raw.document === 'object'
+    ? raw.document as EditorBootstrap['document']
+    : undefined;
+  return {
+    fields,
+    sections: Array.isArray(raw.sections) ? raw.sections as EditorBootstrap['sections'] : [],
+    optionSources,
+    editable: raw.editable !== false,
+    document,
+    template: raw.template && typeof raw.template === 'object'
+      ? normalizeTemplate(raw.template as DocumentTemplatePayload)
+      : undefined
+  };
+}
+
+export async function saveDocumentDraft(
+  context: DocumentCenterContext,
+  id: number,
+  input: {version: number; title?: string; contentHtml: string; fieldValues: FieldValues}
+) {
+  try {
+    return await request<DocumentRecord>(context, `/documents/${id}/draft`, {
+      method: 'PUT',
+      body: JSON.stringify(input)
+    });
+  } catch (error) {
+    // Older backend without the draft endpoint: fall back to plain save so
+    // autosave still persists (fieldValues ride along in the payload).
+    if (error instanceof DocumentCenterApiError && (error.status === 404 || error.status === 405)) {
+      const current = await getDocument(context, id);
+      return saveDocument(context, {
+        ...current,
+        title: input.title ?? current.title,
+        contentHtml: input.contentHtml,
+        fieldValues: input.fieldValues,
+        version: input.version
+      });
+    }
+    throw error;
+  }
+}
+
+export function signDocument(context: DocumentCenterContext, id: number, input: {version: number}) {
+  return request<DocumentRecord>(context, `/documents/${id}/sign`, {
+    method: 'POST',
+    body: JSON.stringify(input)
+  });
+}
+
+export type DocumentVersion = {
+  version: number;
+  status?: string;
+  title?: string;
+  contentHtml?: string;
+  fieldValues?: FieldValues;
+  signedAt?: string;
+  signedBy?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+  revisionReason?: string;
+};
+
+export async function listDocumentVersions(context: DocumentCenterContext, id: number): Promise<DocumentVersion[]> {
+  const result = await request<unknown>(context, `/documents/${id}/versions`);
+  return recordsFrom<DocumentVersion>(result)
+    .map(version => ({...version, version: Number(version.version)}))
+    .filter(version => Number.isFinite(version.version))
+    .sort((a, b) => b.version - a.version);
+}
+
+export function getDocumentVersion(context: DocumentCenterContext, id: number, version: number) {
+  return request<DocumentVersion>(context, `/documents/${id}/versions/${version}`);
+}
+
+/**
+ * 修订: create a revision draft from a signed/final document. The original
+ * stays locked; the returned record is the editable revision. Backends
+ * without the endpoint answer 404/405/501 — caller shows a degrade hint.
+ */
+export function reviseDocument(
+  context: DocumentCenterContext,
+  id: number,
+  input: {version?: number; reason?: string} = {}
+) {
+  return request<DocumentRecord>(context, `/documents/${id}/revise`, {
+    method: 'POST',
+    body: JSON.stringify(input)
+  });
+}
+
+export function isEndpointUnavailable(error: unknown) {
+  return error instanceof DocumentCenterApiError
+    && (error.status === 404 || error.status === 405 || error.status === 501);
 }

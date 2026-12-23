@@ -1,26 +1,110 @@
 ---
 title: EMIS 工程文档
-description: EMIS 五服务微服务、前端应用与接口契约的统一工程文档。
+description: EMIS 医疗平台工程文档：五服务微服务、多院区三级模型、电子病历编辑器、认证桌面端与接口契约。
+template: splash
+hero:
+  title: EMIS 医疗平台
+  tagline: 一套统一认证，五服务微服务，多院区数据隔离——急诊、院前急救、医美与动态表单的统一工程文档。
+  actions:
+    - text: 快速开始
+      link: /guides/getting-started/
+      icon: right-arrow
+    - text: 系统架构
+      link: /guides/architecture/
+      icon: puzzle
+      variant: secondary
+    - text: API 参考
+      link: /api/reference/
+      icon: open-book
+      variant: minimal
 ---
 
-EMIS 已完成从模块化单体到粗粒度微服务的拆分：统一身份平台 + 急诊 / 院前急救 / 医美 / 动态表单四个业务服务，一套认证，五库独立。
+import {Card, CardGrid, LinkCard} from '@astrojs/starlight/components';
 
-## 服务一览
+<div class="emis-home">
 
-| 服务 | 入口 | 端口 | 数据库 | 职责 |
-| --- | --- | ---: | --- | --- |
-| 平台 platform | `cmd/platform` | 8921 | `emis_auth` | 登录、用户、组织、项目、角色、权限、菜单、Token、JWKS、introspection、项目文件、业务反向代理 |
-| 急诊 emergency | `cmd/emergency` | 8922 | `emis_emergency` | 院内急诊 API |
-| 急救 firstaid | `cmd/firstaid` | 8923 | `emis_firstaid` | 院前急救 API |
-| 医美 aesthetic | `cmd/aesthetic` | 8924 | `emis_aesthetic` | 医美门诊 API |
-| 动态表单 forms | `cmd/forms` | 8900 | `emis_forms` | 平台共享动态表单能力，各项目可调用 |
+## 平台能力
 
-## 关键设计
+<CardGrid>
+  <Card title="统一认证" icon="approve-check-circle">
+    Ed25519 JWT + JWKS 本地验签，权限靠 introspection（60 秒缓存），服务间内网 mTLS。一套账号登录全部业务系统，桌面端与 Web 端共用。
+  </Card>
+  <Card title="五服务微服务" icon="puzzle">
+    platform 认证平台 + 急诊 / 院前急救 / 医美 / 动态表单四个业务服务，独立进程、独立数据库，nginx 网关按路由归属分发。
+  </Card>
+  <Card title="多院区三级模型" icon="random">
+    项目 × 院区 × 菜单 / 角色 / 部门 / 数据。同一医院多分院共用一套系统，菜单、授权与业务数据按当前院区隔离，汇总走显式权限。
+  </Card>
+  <Card title="电子病历编辑器" icon="pencil">
+    正文内嵌结构化字段、数据元面板插入、续打与修订、签名定稿锁定；护理文书统一走文书模板 + 后端 PDF 渲染管线。
+  </Card>
+  <Card title="认证桌面端" icon="laptop">
+    Go + MyGo 原生桌面程序（无 WebView）：登录滑块、工作台项目跳板、院区切换、平台管理、通知 SSE 与版本更新提示。
+  </Card>
+  <Card title="动态表单" icon="list-format">
+    独立服务 forms（8900）：设计器、记录与审计，各项目可调用，也可私有化部署到第三方医院内网（离线授权）。
+  </Card>
+</CardGrid>
 
-- **一套认证**：Ed25519 JWT + JWKS 本地验签，权限靠 introspection（60 秒缓存），服务间内网 mTLS。
-- **网关分发**：生产 nginx 按路由归属把 `/api` 分发到对应服务，前端同源访问、零改动。
-- **自动部署**：Podman Compose + GHCR 镜像，GitHub Actions 构建后端五镜像与前端应用并自动部署。
-- **公共响应**：JSON 返回统一带 `requestId` 与毫秒级 `timestamp`，便于按日志定位问题。
+## 服务架构
+
+<div class="emis-arch" role="img" aria-label="EMIS 服务架构：浏览器与桌面端经 nginx 网关分发到五个服务">
+  <div class="emis-arch-client">
+    <span>Web 应用</span>
+    <span>认证桌面端</span>
+    <span>第三方系统</span>
+  </div>
+  <div class="emis-arch-arrow">nginx 网关 · 按路由归属分发 /api</div>
+  <div class="emis-arch-services">
+    <div class="emis-svc emis-svc-platform">
+      <strong>platform</strong>
+      <span>8921 · emis_auth</span>
+      <small>认证 / 用户 / 角色 / 菜单 / 院区</small>
+    </div>
+    <div class="emis-svc">
+      <strong>emergency</strong>
+      <span>8922 · emis_emergency</span>
+      <small>院内急诊</small>
+    </div>
+    <div class="emis-svc">
+      <strong>firstaid</strong>
+      <span>8923 · emis_firstaid</span>
+      <small>院前急救</small>
+    </div>
+    <div class="emis-svc">
+      <strong>aesthetic</strong>
+      <span>8924 · emis_aesthetic</span>
+      <small>医美门诊</small>
+    </div>
+    <div class="emis-svc">
+      <strong>forms</strong>
+      <span>8900 · emis_forms</span>
+      <small>动态表单</small>
+    </div>
+  </div>
+</div>
+
+## 快速入口
+
+<CardGrid>
+  <LinkCard title="本地启动" href="/guides/getting-started/" description="五服务 + 前端应用的本地启动顺序与端口。" />
+  <LinkCard title="多院区三级模型" href="/guides/campus-model/" description="院区如何隔离菜单、角色、部门与业务数据。" />
+  <LinkCard title="电子病历编辑器" href="/guides/medical-record-editor/" description="结构化字段、数据元、续打修订与护理打印管线。" />
+  <LinkCard title="认证桌面端" href="/guides/desktop/" description="原生桌面端功能、跳板契约与版本更新。" />
+  <LinkCard title="后端服务总览" href="/backend/overview/" description="五服务职责、认证接入与常用地址。" />
+  <LinkCard title="接口使用说明" href="/api/" description="公共响应、鉴权方式与 OpenAPI 参考。" />
+</CardGrid>
+
+## 文档导航
+
+| 分区 | 内容 |
+| --- | --- |
+| 开始 | [本地启动](/guides/getting-started/) · [系统架构](/guides/architecture/) · [目录与边界](/guides/project-structure/) |
+| 专题 | [多院区三级模型](/guides/campus-model/) · [电子病历编辑器](/guides/medical-record-editor/) · [认证桌面端](/guides/desktop/) |
+| 前端工程 | [业务应用](/frontend/apps/) · [菜单与路由](/frontend/menu-routes/) · [共享包与插件](/frontend/packages-and-plugins/) · [开发约定](/frontend/development/) |
+| Go 后端 | [服务总览](/backend/overview/) · [开发与部署](/backend/development/) · 后端专题文档（侧边栏自动生成） |
+| API | [接口使用说明](/api/) · [OpenAPI 接口参考](/api/reference/) |
+| 维护 | [文档维护](/maintenance/docs/) |
 
 ## 生产入口
 
@@ -35,10 +119,4 @@ EMIS 已完成从模块化单体到粗粒度微服务的拆分：统一身份平
 | 18714 | 本文档站（Astro Starlight） |
 | 18921 | 后端统一入口（转 platform 8921） |
 
-## 从这里开始
-
-- [本地启动](/guides/getting-started/)
-- [系统架构](/guides/architecture/)
-- [目录与边界](/guides/project-structure/)
-- [后端服务总览](/backend/overview/)
-- [API 使用说明](/api/)
+</div>

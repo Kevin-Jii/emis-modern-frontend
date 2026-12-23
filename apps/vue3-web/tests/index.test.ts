@@ -5,6 +5,7 @@ import './notification-maintenance.test.ts';
 import './document-async-component.test.ts';
 import './document-editor-extensions.test.ts';
 import './document-rendering.test.ts';
+import './document-field-node.test.ts';
 import './observation-room-api.test.ts';
 import './knowledge-import.test.ts';
 import './score-import.test.ts';
@@ -34,4 +35,6 @@ import './workstation-patient-detail.test.ts';
 import './patient-list-statistics-api.test.ts';
 import './mass-casualty-related-api.test.ts';
 import './basic-management-routes.test.ts';
+import './health-education-catalog-api.test.ts';
+import './menu-layout.test.ts';
 

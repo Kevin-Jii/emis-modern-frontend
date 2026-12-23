@@ -35,3 +35,15 @@ description: EMIS 后端五服务职责、端口、数据库与技术栈。
 - 巨型文件已清零：后端无超 800 行非测试文件。
 - 跨域重复 helper 收敛到 `httpresponse` / `apihelper` / `storehelper` 公共包，净删约 1500 行。
 - 列表查询等骨架用泛型 helper，平行映射表合并为登记表。
+
+## 多院区与平台数据
+
+院区三级模型一至三期已实施：菜单院区标签与用户归属（迁移 088）、角色/部门院区限定（089）、业务数据 `campus_id` 与平台七类数据项目 + 院区隔离（090 及各业务库迁移）。当前院区经 `X-Campus-ID` 透传、服务端校验归属，汇总走 `campus:summary:read` 显式权限。详见[多院区三级模型](/guides/campus-model/)。
+
+## 文书与护理打印
+
+文书中心提供结构化字段契约、草稿自动保存（乐观锁）、签名定稿、修订与版本历史、续打渲染；护理四类单（入院评估/病情/交接/系统评估）统一经 `POST /nursing-management/print` 绑文书模板走后端 PDF。详见[电子病历编辑器](/guides/medical-record-editor/)。
+
+## 桌面端版本发布
+
+platform 托管桌面端更新：配置段 `desktop_update` + 公开接口 `GET /api/v1/desktop/version` 与签名清单 `GET /api/v1/desktop/updates/{file}`，发布改配置放清单后重启 platform。详见[认证桌面端](/guides/desktop/)。

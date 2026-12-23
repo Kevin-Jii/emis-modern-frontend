@@ -52,6 +52,7 @@ const nursingCompatibility = computed(() => resolveNursingCompatibility(business
 const basicManagementCompatibility = computed(() => resolveBasicManagementCompatibility(businessApplications.value, route.path));
 const currentApplication = computed(() => applicationByPath(businessApplications.value, route.path) || nursingCompatibility.value?.application || basicManagementCompatibility.value?.application);
 const currentMenu = computed(() => menuByPath(businessApplications.value, route.path) || nursingCompatibility.value?.menu || basicManagementCompatibility.value?.menu);
+const currentLayout = computed(() => currentMenu.value?.layout || 'standard');
 const missingPatientContext = computed(() => Boolean(
   currentMenu.value?.patientContextRequired && !String(route.query.emgSeq || '').trim()
 ));
@@ -173,6 +174,8 @@ function navigate(menu: ApplicationMenu) {
     window.open(href, '_blank', 'noopener,noreferrer');
     return;
   }
+  // fullscreen/bigscreen 与 standard 一样走单页路由：直接 push 菜单 path，
+  // 布局由目标菜单 layout 决定，刷新/直达链接时按 path 重新解析菜单即可。
   if (route.path !== menu.path) void router.push({path: menu.path, query: route.query});
 }
 
@@ -300,7 +303,8 @@ onBeforeUnmount(() => {
       :api-base-url="apiBaseUrl"
       :access-token="authSnapshot.token"
       :notification-stream-url="notificationStreamUrl"
-      :show-navigation="!['doctor-order-entry', 'document-template-designer'].includes(currentMenu.componentKey)"
+      :layout="currentLayout"
+      :show-navigation="currentLayout === 'standard' && !['doctor-order-entry', 'document-template-designer'].includes(currentMenu.componentKey)"
       @home="goHome"
       @navigate="navigate"
       @logout="logout"

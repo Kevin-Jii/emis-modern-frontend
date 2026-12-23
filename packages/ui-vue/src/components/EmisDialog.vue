@@ -74,7 +74,7 @@ watch(() => props.modelValue, value => {
 </template>
 
 <style>
-.emis-dialog.el-dialog { padding: 0; }
+.emis-dialog.el-dialog { padding: 0; background: #ffffff; }
 .emis-dialog .el-dialog__header { margin: 0 !important; padding: 0 !important; }
 .emis-dialog .el-dialog__body { padding: 20px; }
 .emis-dialog .el-dialog__footer { padding: 0 20px 18px; }

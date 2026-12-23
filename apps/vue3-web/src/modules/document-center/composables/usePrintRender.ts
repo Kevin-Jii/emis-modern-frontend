@@ -1,6 +1,6 @@
 import {computed, ref, type ComputedRef, type Ref} from 'vue';
 import {ElMessage, ElMessageBox} from 'element-plus';
-import {getRenderJob, getRenderJobFile, listRenderJobs, renderDocument, type DocumentCenterContext, type DocumentRecord, type RenderJob} from '../document-center-api';
+import {getRenderJob, getRenderJobFile, isEndpointUnavailable, listRenderJobs, renderDocument, type DocumentCenterContext, type DocumentRecord, type DocumentRenderOptions, type RenderJob} from '../document-center-api';
 import {renderPageTokens} from '../document-rendering';
 import {DOCUMENT_FOOTER_HEIGHT_MM, DOCUMENT_HEADER_HEIGHT_MM} from '../template-paper-layout';
 import {errorText, resolveTemplateFragment, type DocumentDraft, type ViewKey} from './document-platform-shared';
@@ -69,7 +69,7 @@ async function saveCurrentDocument() {
     serviceError.value = errorText(error, 'PDF 文件读取失败');
   }
 }
-async function performCurrentDocumentRender() {
+async function performCurrentDocumentRender(options: DocumentRenderOptions = {}) {
   if (isRendering.value) return undefined;
   if (isDirty.value || !documentDraft.id) {
     const saved = await persistCurrentDocument();
@@ -79,10 +79,11 @@ async function performCurrentDocumentRender() {
   isRendering.value = true;
   serviceError.value = '';
   try {
-    const job = await renderDocument(context.value, documentDraft.id);
+    const job = await renderDocument(context.value, documentDraft.id, options);
     renderJobs.value = [job, ...renderJobs.value.filter(item => item.id !== job.id)];
     return await pollRenderJob(String(job.id));
   } catch (error) {
+    if (options.mode === 'continuation' && isEndpointUnavailable(error)) throw error;
     serviceError.value = errorText(error, 'PDF 渲染任务提交失败');
     await loadRenderJobs();
     return undefined;
@@ -226,9 +227,42 @@ async function printPdf(job: RenderJob) {
   }
   catch (error) { popup.close(); serviceError.value = errorText(error, 'PDF 文件读取失败'); }
 }
+/** Print the current document; continuation = 续打新增内容 (server-side). */
+async function printCurrentDocument(options: DocumentRenderOptions = {}) {
+  const popup = openPrintWindow(`${documentDraft.title || '患者文书'} - ${options.mode === 'continuation' ? '续打' : '打印'}`);
+  if (!popup) return;
+  appendPrintLoading(popup, options.mode === 'continuation' ? '正在生成续打 PDF，请稍候...' : '正在生成 PDF，请稍候...');
+  let job: RenderJob | undefined;
+  try {
+    job = await performCurrentDocumentRender(options);
+  } catch (error) {
+    popup.close();
+    if (options.mode === 'continuation' && isEndpointUnavailable(error)) {
+      try {
+        await ElMessageBox.confirm(
+          '后端续打接口尚未就绪（render mode=continuation）。是否改为全文打印？',
+          '续打不可用', {type: 'warning', confirmButtonText: '全文打印', cancelButtonText: '取消'});
+      } catch { return; }
+      await printCurrentDocument({mode: 'full'});
+      return;
+    }
+    serviceError.value = errorText(error, 'PDF 渲染失败');
+    return;
+  }
+  if (!job) { popup.close(); return; }
+  try {
+    const blob = await loadPdfPreview(job);
+    if (popup.closed) return;
+    popup.document.body.replaceChildren();
+    mountPdfPrintHost(popup, blob, job);
+  } catch (error) {
+    popup.close();
+    serviceError.value = errorText(error, 'PDF 文件读取失败');
+  }
+}
 function disposePrintRender() {
   if (pdfObjectUrl.value) URL.revokeObjectURL(pdfObjectUrl.value);
 }
   return {renderJobs, isRendering, pdfUrl, pdfObjectUrl, previewJobId, previewJob, loadRenderJobs,
-    saveCurrentDocument, renderCurrentDocument, printCurrentTemplate, previewPdf, printPdf, disposePrintRender};
+    saveCurrentDocument, renderCurrentDocument, printCurrentDocument, printCurrentTemplate, previewPdf, printPdf, disposePrintRender};
 }

@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.2",
+    "@emis/permanent-dentition": "workspace:*",
     "@emis/plugin-contract": "workspace:*",
     "@emis/plugin-gradeforms": "workspace:*",
     "@emis/plugin-runtime": "workspace:*",

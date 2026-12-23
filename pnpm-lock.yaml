@@ -248,6 +248,9 @@ importers:
       '@emis/dynamic-form-vue':
         specifier: workspace:*
         version: link:../../packages/dynamic-form-vue
+      '@emis/permanent-dentition':
+        specifier: workspace:*
+        version: link:../../packages/permanent-dentition
       '@emis/plugin-contract':
         specifier: workspace:*
         version: link:../../packages/plugin-contract
@@ -360,6 +363,8 @@ importers:
       vue-tsc:
         specifier: ^2.2.0
         version: 2.2.12(typescript@5.9.3)
+
+  packages/permanent-dentition: {}
 
   packages/plugin-contract:
     devDependencies:

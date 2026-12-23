@@ -93,10 +93,10 @@ const emit = defineEmits<{
   border-radius: 5px;
 }
 
-.emis-overlay-title-text {
+.emis-overlay-header .emis-overlay-title-text {
   display: block;
   overflow: hidden;
-  color: #fff;
+  color: #fff !important;
   font-size: 15px;
   font-weight: 650;
   line-height: 1.25;
