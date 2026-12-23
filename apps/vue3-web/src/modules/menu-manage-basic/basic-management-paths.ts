@@ -82,6 +82,7 @@ export const basicManagementEducationPaths = educationComponentPaths.flatMap(com
 ]));
 
 const documentClassificationComponentPath = 'documentClassification/index.vue';
+const printerConfigurationComponentPath = 'basic-manage-printer/index.vue';
 const instrumentMaintenanceComponentPath = 'basic-Instrument-maintenance/index.vue';
 const instrumentNursingComponentPath = 'basic-Instrument-nursing/index.vue';
 
@@ -90,6 +91,13 @@ export const documentClassificationUnavailablePaths = aliasesForBasicManagementC
   '/document-classification',
   '/menu_manage_basic_documentclassification',
   '/menu_basic_manage_documentclassification'
+]);
+
+export const printerConfigurationUnavailablePaths = aliasesForBasicManagementComponent(printerConfigurationComponentPath, [
+  '/basic-manage-printer',
+  '/basicManagePrinter',
+  '/menu_manage_basic_basic_manage_printer',
+  '/menu_basic_manage_basic_manage_printer'
 ]);
 
 export const instrumentMaintenanceUnavailablePaths = aliasesForBasicManagementComponent(instrumentMaintenanceComponentPath, [
@@ -137,6 +145,7 @@ export const unavailableBasicManagementPaths = [
     `/src/views/menu-manage-basic/${componentPath}`
   ]),
   ...documentClassificationUnavailablePaths,
+  ...printerConfigurationUnavailablePaths,
   ...instrumentMaintenanceUnavailablePaths,
   ...instrumentNursingUnavailablePaths,
   ...inspectItemCatalogUnavailablePaths
@@ -161,6 +170,10 @@ export function isUnavailableBasicManagementPath(path: string) {
 
 export function isDocumentClassificationPath(path: string) {
   return /document[-_]?classification/i.test(path);
+}
+
+export function isPrinterConfigurationPath(path: string) {
+  return /basic[-_]?manage[-_]?printer|basicManagePrinter/i.test(path);
 }
 
 export function isInstrumentMaintenancePath(path: string) {

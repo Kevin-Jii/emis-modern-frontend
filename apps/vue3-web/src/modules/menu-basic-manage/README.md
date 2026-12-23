@@ -21,6 +21,8 @@
 
 其余旧基础管理页面的后端业务契约尚未在当前 Go API 中提供，暂不注册为可运行页面；避免用 mock 或把旧接口当作已迁移契约。表单管理、文书模板、文书打印和健康教育目录由 `menu-manage-basic` 接到已有或新增 REST，不在本模块重复实现。
 
+`basic-manage-printer/index.vue` 在本模块也有旧动态路由。当前没有打印机配置表、目录 REST 或 OpenAPI 路径。文书打印任务和 `PrintService` 适配不能当作打印机目录，该路径继续进入基础管理迁移状态页，不复用 `/basic-doc-print`，也不调用推断打印机接口。
+
 `documentClassification/index.vue` 在本模块也有旧动态路由。文书中心没有分类目录契约，该路径继续进入基础管理迁移状态页，不复用文书模板页，也不调用推断分类接口。
 
 `basic-Instrument-maintenance/index.vue` 在本模块也有旧动态路由。该页与 `menu-manage-basic` 的仪器维护、仪器护理是同一组阻塞页面。当前只有设备台账 `BASIC_DEVICE` / `/equipment/devices` 契约，旧路由把 `basic-device-manage` 与仪器页分开登记，因此仪器维护继续进入基础管理迁移状态页，不复用设备台账，也不调用推断仪器接口。
