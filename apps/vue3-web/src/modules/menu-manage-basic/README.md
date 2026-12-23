@@ -22,5 +22,6 @@
 当前阻塞：
 
 - 其余旧基础管理页面没有可验证的项目级 REST 或真实业务表契约；这些路径显示迁移状态页，不发送 inferred URL 请求，也不展示 mock 数据。
-- 打印机配置、物资、仪器、检查检验项目、医嘱套餐、交接班模板、数据库连接等页面继续保持状态页。
+- 打印机配置、物资、检查检验项目、医嘱套餐、交接班模板、数据库连接等页面继续保持状态页。
+- `basic-Instrument-maintenance` 与 `basic-Instrument-nursing` 继续显示迁移状态页。旧路由把这两页与 `basic-device-manage` 分开登记：`menu_manage_basic` 同时有设备台账、仪器维护和仪器护理；`menu_basic_manage` 另有仪器维护。当前已迁移契约只有 `/equipment/devices`、`equipment_devices`、`equipment_loans`、`equipment_repairs`，权限是 `BASIC_DEVICE` 与 `PRE_TRIAGE_LEASE`。设备台账字段是 `deviceTypeCode`、`deviceNumber`、`orderNumber` 和 `AVAILABLE/LOANED/REPAIRING` 状态，服务租借库存，不能当作仪器维护或仪器护理。没有仪器专用表、字段、权限模块、REST 或 OpenAPI 路径。旧 Vue 仓库 `emis-Unified` 不在本机，GitHub 上 `Kevin-Jii` 可访问仓库也不包含该旧项目，因此不能从旧页面反推字段。本页不复用设备台账，不新增推断 CRUD，也不展示模拟数据。宿主通过 `resolveBasicManagementCompatibility` 打开该状态页。
 - `documentClassification` 继续显示迁移状态页。旧路由把文书分类和文书模板维护登记为不同页面。文书中心 REST 只有 `/document-center/templates`、`/documents` 和 `/render-jobs`。`document_templates.template_type` 是模板属性，模板维护页按类型筛选也不是分类目录。没有分类表、分类 REST 或 OpenAPI 路径，因此不把该页接到文书模板页，也不新增推断分类 CRUD。宿主通过 `resolveBasicManagementCompatibility` 打开该状态页。

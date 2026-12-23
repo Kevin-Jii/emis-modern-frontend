@@ -8,7 +8,12 @@ import {
   basicManagementTemplateDesignerPaths,
   basicManagementTemplateManagePaths,
   documentClassificationUnavailablePaths,
+  instrumentMaintenanceUnavailablePaths,
+  instrumentNursingUnavailablePaths,
   isDocumentClassificationPath,
+  isInstrumentManagementPath,
+  isInstrumentMaintenancePath,
+  isInstrumentNursingPath,
   isUnavailableBasicManagementPath,
   unavailableBasicManagementPaths
 } from '../src/modules/menu-manage-basic/basic-management-paths.ts';
@@ -57,6 +62,27 @@ test('health education catalog aliases resolve to the migrated maintenance page'
   assert.equal(basicManagementCanonicalPath('/menu-manage-basic/basic-manage-education/index.vue'), '/basic-manage-education');
   assert.equal(basicManagementCanonicalPath('/src/views/menu-basic-manage/basic-manage-education/index.vue'), '/basic-manage-education');
   assert.ok(basicManagementEducationPaths.includes('/basic-manage-education'));
+});
+
+test('instrument maintenance and nursing stay blocked and do not reuse the device ledger', () => {
+  assert.equal(basicManagementCanonicalPath('/menu-manage-basic/basic-Instrument-maintenance/index.vue'), undefined);
+  assert.equal(basicManagementCanonicalPath('/menu-manage-basic/basic-Instrument-nursing/index.vue'), undefined);
+  assert.equal(basicManagementCanonicalPath('/basic-device-manage'), undefined);
+  assert.ok(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-Instrument-maintenance/index.vue'));
+  assert.ok(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-Instrument-nursing/index.vue'));
+  assert.ok(instrumentMaintenanceUnavailablePaths.includes('/menu-basic-manage/basic-Instrument-maintenance/index.vue'));
+  assert.ok(instrumentMaintenanceUnavailablePaths.includes('/src/views/menu-basic-manage/basic-Instrument-maintenance/index.vue'));
+  assert.ok(instrumentMaintenanceUnavailablePaths.includes('/menu_basic_manage_basic_instrument_maintenance'));
+  assert.ok(instrumentNursingUnavailablePaths.includes('/views/menu-manage-basic/basic-Instrument-nursing/index.vue'));
+  assert.ok(instrumentNursingUnavailablePaths.includes('/menu_manage_basic_basic_instrument_nursing'));
+  assert.equal(unavailableBasicManagementPaths.includes('/basic-device-manage'), false);
+  assert.equal(unavailableBasicManagementPaths.includes('/menu-manage-basic/basic-device-manage/index.vue'), false);
+  assert.equal(isUnavailableBasicManagementPath('/menu-basic-manage/basic-Instrument-maintenance/index.vue'), true);
+  assert.equal(isUnavailableBasicManagementPath('/menu-manage-basic/basic-Instrument-nursing/index.vue'), true);
+  assert.equal(isInstrumentMaintenancePath('/menu-basic-manage/basic-Instrument-maintenance/index.vue'), true);
+  assert.equal(isInstrumentNursingPath('/menu-manage-basic/basic-Instrument-nursing/index.vue'), true);
+  assert.equal(isInstrumentManagementPath('/basic-device-manage'), false);
+  assert.equal(isInstrumentManagementPath('/menu-manage-basic/basic-device-manage/index.vue'), false);
 });
 
 test('document classification stays blocked because document center has no classification contract', () => {

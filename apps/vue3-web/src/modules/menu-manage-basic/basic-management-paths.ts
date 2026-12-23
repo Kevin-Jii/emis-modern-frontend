@@ -25,8 +25,6 @@ const educationComponentPaths = [
 
 export const unavailableBasicManagementComponentPaths = [
   'basic-database-connection/index.vue',
-  'basic-Instrument-maintenance/index.vue',
-  'basic-Instrument-nursing/index.vue',
   'basic-manage-group/index.vue',
   'basic-manage-handover/index.vue',
   'basic-manage-import/index.vue',
@@ -89,6 +87,8 @@ export const basicManagementEducationPaths = educationComponentPaths.flatMap(com
 ]));
 
 const documentClassificationComponentPath = 'documentClassification/index.vue';
+const instrumentMaintenanceComponentPath = 'basic-Instrument-maintenance/index.vue';
+const instrumentNursingComponentPath = 'basic-Instrument-nursing/index.vue';
 
 export const documentClassificationUnavailablePaths = aliasesForBasicManagementComponent(documentClassificationComponentPath, [
   '/documentClassification',
@@ -97,13 +97,28 @@ export const documentClassificationUnavailablePaths = aliasesForBasicManagementC
   '/menu_basic_manage_documentclassification'
 ]);
 
+export const instrumentMaintenanceUnavailablePaths = aliasesForBasicManagementComponent(instrumentMaintenanceComponentPath, [
+  '/basic-Instrument-maintenance',
+  '/basicInstrumentMaintenance',
+  '/menu_manage_basic_basic_instrument_maintenance',
+  '/menu_basic_manage_basic_instrument_maintenance'
+]);
+
+export const instrumentNursingUnavailablePaths = aliasesForBasicManagementComponent(instrumentNursingComponentPath, [
+  '/basic-Instrument-nursing',
+  '/basicInstrumentNursing',
+  '/menu_manage_basic_basic_instrument_nursing'
+]);
+
 export const unavailableBasicManagementPaths = [
   ...unavailableBasicManagementComponentPaths.flatMap(componentPath => [
     `/menu-manage-basic/${componentPath}`,
     `/views/menu-manage-basic/${componentPath}`,
     `/src/views/menu-manage-basic/${componentPath}`
   ]),
-  ...documentClassificationUnavailablePaths
+  ...documentClassificationUnavailablePaths,
+  ...instrumentMaintenanceUnavailablePaths,
+  ...instrumentNursingUnavailablePaths
 ];
 
 const canonicalPathByAlias = new Map<string, string>([
@@ -125,4 +140,16 @@ export function isUnavailableBasicManagementPath(path: string) {
 
 export function isDocumentClassificationPath(path: string) {
   return /document[-_]?classification/i.test(path);
+}
+
+export function isInstrumentMaintenancePath(path: string) {
+  return /basic[-_]?instrument[-_]?maintenance/i.test(path);
+}
+
+export function isInstrumentNursingPath(path: string) {
+  return /basic[-_]?instrument[-_]?nursing/i.test(path);
+}
+
+export function isInstrumentManagementPath(path: string) {
+  return isInstrumentMaintenancePath(path) || isInstrumentNursingPath(path);
 }
